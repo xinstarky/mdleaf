@@ -42,7 +42,6 @@
           <div class="menu-sep"></div>
           <button type="button" class="menu-row" role="menuitem" data-menu-id="export"><span class="menu-check"></span><span class="menu-label">导出 HTML…</span><span class="menu-accel">Ctrl Shift E</span></button>
           <button type="button" class="menu-row" role="menuitem" data-menu-id="export-themed"><span class="menu-check"></span><span class="menu-label">导出主题 HTML…</span></button>
-          <button type="button" class="menu-row" role="menuitem" data-menu-id="share-gist"><span class="menu-check"></span><span class="menu-label">分享为 Gist…</span></button>
           <button type="button" class="menu-row" role="menuitem" data-menu-id="export-bilingual"><span class="menu-check"></span><span class="menu-label">导出双语对照…</span></button>
           <button type="button" class="menu-row" role="menuitem" data-menu-id="print"><span class="menu-check"></span><span class="menu-label">打印预览 / 保存为 PDF…</span><span class="menu-accel">Ctrl P</span></button>
           <div class="menu-sep desktop-only"></div>
@@ -358,11 +357,7 @@
             <span data-icon="sparkles" data-icon-size="15"></span>
             <span class="settings-tab-label">翻译与 AI</span>
           </button>
-          <button type="button" class="settings-tab" role="tab" id="settings-tab-sharing" aria-selected="false" aria-controls="settings-panel-sharing" tabindex="-1" data-settings-tab="sharing">
-            <span data-icon="share" data-icon-size="15"></span>
-            <span class="settings-tab-label">分享与发布</span>
-          </button>
-          <button type="button" class="settings-tab" role="tab" id="settings-tab-license" aria-selected="false" aria-controls="settings-panel-license" tabindex="-1" data-settings-tab="license">
+                    <button type="button" class="settings-tab" role="tab" id="settings-tab-license" aria-selected="false" aria-controls="settings-panel-license" tabindex="-1" data-settings-tab="license">
             <span data-icon="key" data-icon-size="15"></span>
             <span class="settings-tab-label">许可</span>
           </button>
@@ -703,23 +698,7 @@
             </section>
           </section>
 
-          <section class="settings-panel" role="tabpanel" id="settings-panel-sharing" aria-labelledby="settings-tab-sharing" data-settings-panel="sharing" hidden>
-            <section class="setting-group">
-              <h3>分享与发布</h3>
-              <div class="setting-field setting-field-wide">
-                <div class="setting-field-head">
-                  <label for="github-token">GitHub Token</label>
-                  <span class="setting-field-note">用于分享为 GitHub Gist，仅保存在本机；需要 gist 权限</span>
-                </div>
-                <div class="translate-key-row">
-                  <input id="github-token" class="setting-input" type="password" data-setting="githubToken" placeholder="ghp_… 或 github_pat_…" autocomplete="off" spellcheck="false" />
-                  <button type="button" id="github-token-toggle" class="translate-field-toggle" aria-label="显示 GitHub Token" aria-pressed="false">显示</button>
-                </div>
-                <p class="translate-settings-note">创建 Gist 时会把当前文档内容与 Token 发送到 api.github.com；Token 只保存在本机设置中。</p>
-              </div>
-            </section>
-          </section>
-
+          
           <section class="settings-panel" role="tabpanel" id="settings-panel-license" aria-labelledby="settings-tab-license" data-settings-panel="license" hidden>
             <section class="setting-group">
               <h3>许可与激活</h3>
@@ -1010,41 +989,7 @@
     </div>
   </dialog>
 
-  <dialog id="share-dialog" class="dialog translate-dialog share-dialog" aria-label="分享为 Gist">
-    <header class="dialog-head">
-      <h2>分享为 Gist</h2>
-      <button type="button" id="share-close" class="icon-button" aria-label="关闭分享">
-        <span data-icon="x"></span>
-      </button>
-    </header>
-    <div class="field">
-      <label for="share-filename">文件名</label>
-      <input id="share-filename" type="text" placeholder="note.md" autocomplete="off" spellcheck="false" />
-    </div>
-    <div class="field">
-      <label for="share-description">描述（可选）</label>
-      <input id="share-description" type="text" placeholder="来自 Mdleaf 的分享" autocomplete="off" />
-    </div>
-    <label class="share-public-option">
-      <input type="checkbox" id="share-public" />
-      <span>公开 Gist（任何人可见）</span>
-    </label>
-    <p id="share-error" class="translate-error" role="alert" hidden></p>
-    <p id="share-status" class="translate-status" role="status" hidden></p>
-    <div id="share-result" class="translate-result share-result" hidden>
-      <p id="share-result-title" class="translate-result-title" data-no-translate>Gist 已创建</p>
-      <p id="share-result-url" class="share-result-url" data-no-translate></p>
-      <div class="dialog-actions share-result-actions">
-        <button type="button" id="share-open-link" class="btn ghost">打开链接</button>
-        <button type="button" id="share-copy-link" class="btn primary">复制链接</button>
-      </div>
-    </div>
-    <div id="share-actions" class="dialog-actions">
-      <button type="button" id="share-cancel" class="btn ghost">取消</button>
-      <button type="button" id="share-submit" class="btn primary">创建 Gist</button>
-    </div>
-  </dialog>
-
+  
   <dialog id="export-theme-dialog" class="dialog export-theme-dialog" aria-label="导出主题 HTML">
     <header class="dialog-head">
       <h2>导出主题 HTML</h2>

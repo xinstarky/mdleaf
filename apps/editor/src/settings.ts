@@ -52,7 +52,6 @@ export interface Settings {
   translateModel: string;
   translateTarget: string;
   translateGlossary: string;
-  githubToken: string;
   workspaceFolder: string;
 }
 
@@ -88,7 +87,6 @@ export const DEFAULT_SETTINGS: Settings = {
   translateModel: '',
   translateTarget: '',
   translateGlossary: '',
-  githubToken: '',
   workspaceFolder: '',
 };
 
@@ -159,7 +157,6 @@ function normalize(raw: unknown): Settings {
     translateModel: asString(value.translateModel, DEFAULT_SETTINGS.translateModel),
     translateTarget: asString(value.translateTarget, DEFAULT_SETTINGS.translateTarget),
     translateGlossary: asString(value.translateGlossary, DEFAULT_SETTINGS.translateGlossary),
-    githubToken: asString(value.githubToken, DEFAULT_SETTINGS.githubToken),
     workspaceFolder: asString(value.workspaceFolder, DEFAULT_SETTINGS.workspaceFolder),
   };
 }

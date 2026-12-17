@@ -11,7 +11,6 @@ export interface MenuHandlers {
   onHistory(): void;
   onExport(): void;
   onExportThemed(): void;
-  onShareGist(): void;
   onExportBilingual(): void;
   onPrint(): void;
   onQuit(): void;
@@ -77,7 +76,6 @@ export const MENU_IDS = [
   'history',
   'export',
   'export-themed',
-  'share-gist',
   'export-bilingual',
   'print',
   'quit',
@@ -139,7 +137,6 @@ export function createMenuRouter(handlers: MenuHandlers): (id: string) => boolea
     ['history', handlers.onHistory],
     ['export', handlers.onExport],
     ['export-themed', handlers.onExportThemed],
-    ['share-gist', handlers.onShareGist],
     ['export-bilingual', handlers.onExportBilingual],
     ['print', handlers.onPrint],
     ['quit', handlers.onQuit],

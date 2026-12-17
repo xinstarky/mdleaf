@@ -264,35 +264,20 @@ describe('i18n', () => {
     expect(document.querySelector('#lint-list button')?.textContent).toBe('标题缺少文字');
   });
 
-  it('分享与导出主题对话框文案会翻译，Gist 结果链接不会被误翻', () => {
+  it('导出主题对话框文案会翻译', () => {
     const body = /<body[^>]*>([\s\S]*)<\/body>/iu.exec(indexHtml)?.[1] ?? '';
     document.body.innerHTML = body.replace(/<(link|script)\b[^>]*>/giu, '');
-    const url = document.getElementById('share-result-url');
-    if (url !== null) url.textContent = '保存';
 
     setUiLanguage('en');
     translateStaticDom();
 
-    expect(document.querySelector('#settings-dialog h3:nth-of-type(1)')).not.toBeNull();
-    expect(document.getElementById('settings-dialog')?.textContent).toContain(
-      'Sharing & publishing',
-    );
-    expect(document.getElementById('github-token-toggle')?.getAttribute('aria-label')).toBe(
-      'Show GitHub token',
-    );
-    expect(document.getElementById('share-dialog')?.getAttribute('aria-label')).toBe(
-      'Share as Gist',
-    );
-    expect(document.getElementById('share-close')?.getAttribute('aria-label')).toBe(
-      'Close share dialog',
-    );
-    expect(document.getElementById('share-submit')?.textContent).toBe('Create Gist');
     expect(document.getElementById('export-theme-dialog')?.getAttribute('aria-label')).toBe(
       'Export themed HTML',
     );
+    expect(document.querySelector('#export-theme-dialog h2')?.textContent).toBe(
+      'Export themed HTML',
+    );
     expect(document.getElementById('export-theme-run')?.textContent).toBe('Export');
-    // 结果链接是动态用户内容，不能被当成界面文案翻译
-    expect(url?.textContent).toBe('保存');
   });
 
   it('来回切换语言后静态属性回到中文', () => {
@@ -327,7 +312,6 @@ describe('i18n', () => {
       'Edit',
       'Markdown & preview',
       'Translation & AI',
-      'Sharing & publishing',
       'License',
     ]);
     expect(dialog?.querySelector('.settings-nav')?.getAttribute('aria-label')).toBe(

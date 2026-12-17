@@ -55,7 +55,7 @@ const scriptHash = (body) => `sha256-${createHash('sha256').update(body, 'utf8')
 /**
  * default-src 'none' 让 object / frame / worker 等未列出的指令全部落到最严一档。
  * style 必须放 'unsafe-inline'：内联 <style> 与文档渲染出的 style 属性都依赖它。
- * connect-src 放行用户配置的翻译 / AI API 与 Gist 分享（https 与本地 HTTP 服务，如 Ollama；
+ * connect-src 放行用户配置的翻译 / AI API（https 与本地 HTTP 服务，如 Ollama；
  * 草稿与会话走 IndexedDB，不受 CSP 约束），
  * 翻译请求只在用户明确触发时发出。
  */

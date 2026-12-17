@@ -5299,42 +5299,7 @@ body.presenting {
   background: var(--line);
 }
 
-/* ---------- 分享为 Gist / 导出主题 HTML ---------- */
-.share-dialog .field input {
-  width: 100%;
-  box-sizing: border-box;
-}
-
-.share-public-option {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  margin: 2px 0 4px;
-  color: var(--fg-muted);
-  font-size: 12.5px;
-  cursor: pointer;
-}
-
-.share-public-option input {
-  accent-color: var(--accent);
-}
-
-.share-result-url {
-  margin: 0;
-  padding: 12px 14px;
-  color: var(--fg);
-  font-family: var(--mono);
-  font-size: 12px;
-  line-height: 1.6;
-  overflow-wrap: anywhere;
-  user-select: all;
-}
-
-.share-result-actions {
-  margin: 0;
-  padding: 0 14px 12px;
-}
-
+/* ---------- 导出主题 HTML ---------- */
 .export-theme-dialog {
   width: min(440px, calc(100vw - 32px));
 }

@@ -117,8 +117,6 @@ import {
   frontmatterCard,
   frontmatterEl,
   gfmBadge,
-  githubTokenInput,
-  githubTokenToggle,
   headingMenu,
   headingTool,
   historyBody,
@@ -209,21 +207,6 @@ import {
   settingInputs,
   settingsButton,
   settingsDialog,
-  shareActions,
-  shareCancel,
-  shareClose,
-  shareCopyLink,
-  shareDescriptionInput,
-  shareDialog,
-  shareError,
-  shareFilenameInput,
-  shareOpenLink,
-  sharePublicInput,
-  shareResult,
-  shareResultTitle,
-  shareResultUrl,
-  shareStatus,
-  shareSubmit,
   shortcutsButton,
   shortcutsDialog,
   statsEl,
@@ -361,7 +344,6 @@ import {
   watchSystemTheme,
 } from './settings.js';
 import { createSettingsNav, type SettingsNavController } from './settings-nav.js';
-import { createShareDialog } from './share-dialog.js';
 import { bindEditorShortcuts } from './shortcuts.js';
 import { createSpeechController, markdownToSpeech, type SpeechState } from './speech.js';
 import { createSplitDrag } from './split-drag.js';
@@ -1322,45 +1304,6 @@ const batchDialogBox = createBatchTranslateDialog({
   onTargetUsed: (target) => rememberTranslateTarget(target),
   notify: (message, kind) => toast(message, kind ?? 'info', kind === 'error' ? 4200 : 2400),
 });
-
-const shareDialogBox = createShareDialog({
-  elements: {
-    dialog: shareDialog,
-    closeButton: shareClose,
-    filenameInput: shareFilenameInput,
-    descriptionInput: shareDescriptionInput,
-    publicInput: sharePublicInput,
-    errorEl: shareError,
-    statusEl: shareStatus,
-    resultEl: shareResult,
-    resultTitleEl: shareResultTitle,
-    resultUrlEl: shareResultUrl,
-    openLinkButton: shareOpenLink,
-    copyLinkButton: shareCopyLink,
-    actionsEl: shareActions,
-    cancelButton: shareCancel,
-    submitButton: shareSubmit,
-  },
-  getToken: () => settings.githubToken,
-  getDefaultFileName: () => fileName,
-  getContent: () => editor.getValue(),
-  copyText: (text) => writeClipboard(text),
-  openExternal: (url) => openExternal(url),
-  notify: (message, kind) => toast(message, kind ?? 'info', kind === 'error' ? 4200 : 2400),
-});
-
-function openShareDialog(): void {
-  if (!requireLicense()) return;
-  if (settings.githubToken.trim() === '') {
-    showNotice(
-      t('请先在设置中配置 GitHub Token（需要 gist 权限）'),
-      { label: t('打开设置'), run: () => openSettings() },
-      'info',
-    );
-    return;
-  }
-  shareDialogBox.open();
-}
 
 const exportThemeDialogBox = createExportThemeDialog({
   elements: {
@@ -2493,21 +2436,6 @@ function refreshCustomCssStatus(): void {
   delete customCssStatus.dataset.tone;
 }
 
-function syncGitHubTokenToggle(): void {
-  const hidden = githubTokenInput.type === 'password';
-  githubTokenToggle.textContent = t(hidden ? '显示' : '隐藏');
-  githubTokenToggle.setAttribute(
-    'aria-label',
-    t(hidden ? '显示 GitHub Token' : '隐藏 GitHub Token'),
-  );
-  githubTokenToggle.setAttribute('aria-pressed', String(!hidden));
-}
-
-githubTokenToggle.addEventListener('click', () => {
-  githubTokenInput.type = githubTokenInput.type === 'password' ? 'text' : 'password';
-  syncGitHubTokenToggle();
-});
-
 function syncSettingsUI(): void {
   for (const input of settingInputs) {
     const key = input.dataset.setting as keyof Settings | undefined;
@@ -2539,7 +2467,6 @@ function syncSettingsUI(): void {
     button.setAttribute('aria-checked', String(active));
   }
   translateSettingsController?.refresh();
-  syncGitHubTokenToggle();
   updateBadges();
   refreshCustomCssStatus();
   syncLicenseUI();
@@ -3604,7 +3531,7 @@ settingInputs.forEach((input) => {
     }
     if (input instanceof HTMLInputElement && input.type === 'checkbox') {
       setSetting(key, input.checked);
-    } else if (key === 'customCss' || key === 'githubToken') {
+    } else if (key === 'customCss') {
       setSetting(key, input.value);
     } else if (key === 'writingGoal') {
       setSetting(key, normalizeWritingGoal(Number(input.value)));
@@ -3949,7 +3876,6 @@ const routeMenu = createMenuRouter({
   onHistory: () => openHistoryDialog(),
   onExport: () => exportDocument(),
   onExportThemed: () => exportThemedDocument(),
-  onShareGist: () => openShareDialog(),
   onExportBilingual: () => void exportBilingual(),
   onPrint: () => openPrintPreview(),
   onQuit: () => void requestQuit(),
@@ -4070,12 +3996,6 @@ function paletteCommands(): readonly PaletteCommand[] {
       hint: '',
       keywords: 'export theme html template',
       run: () => routeMenu('export-themed'),
-    },
-    {
-      label: t('分享为 GitHub Gist…'),
-      hint: '',
-      keywords: 'share gist github publish',
-      run: () => routeMenu('share-gist'),
     },
     {
       label: t('导出双语对照…'),

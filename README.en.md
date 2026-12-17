@@ -170,11 +170,6 @@ should use `html: 'allow'` or the CLI's `--no-sanitize`.
   manual save, and before restoring; use File → History… or the command palette to browse, preview,
   and restore a version (undoable with Ctrl+Z). Up to 30 snapshots are kept per document, evicting
   the oldest. Snapshots stay in local IndexedDB and are never uploaded.
-- **Share as GitHub Gist**: configure a GitHub Token under Settings → Sharing & publishing (stored
-  only on this device; requires gist scope), then use File → Share as Gist… or the command palette
-  to edit the file name and description, choose a secret or public Gist, and create it in one
-  click with buttons to open or copy the link. Document content, description, and token are sent to
-  `api.github.com` only when you click Create; see [PRIVACY.md](PRIVACY.md).
 - **Export themed HTML**: use File → Export themed HTML… or the command palette to choose the
   Default (follow system) / Warm paper reading / Dark presentation template and export a
   single-file HTML with inline styles (same export CSP, no scripts); the existing Export HTML… /
@@ -285,7 +280,7 @@ its own two inline scripts via per-script sha256 hashes; `script-src` does not u
 
 ## Tests and known gaps
 
-- `pnpm test`: 87 test files, 989 cases — the 652-case CommonMark 0.31.2 comparison, the official
+- `pnpm test`: 85 test files, 967 cases — the 652-case CommonMark 0.31.2 comparison, the official
   GFM corpus gate (`gfm-official.test.ts`), fixed-seed fuzz and incremental-vs-full comparisons,
   editor unit tests (text operations, menu routing, edit range derivation, partial preview updates /
   decoration cache, session storage and migration, tables and dialogs, settings migration, outline,

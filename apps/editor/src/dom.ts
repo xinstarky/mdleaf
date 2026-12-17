@@ -163,24 +163,6 @@ export const translateApiKeyInput: HTMLInputElement = byId<HTMLInputElement>('tr
 export const translateApiKeyToggle: HTMLButtonElement = byId<HTMLButtonElement>(
   'translate-api-key-toggle',
 );
-export const githubTokenInput: HTMLInputElement = byId<HTMLInputElement>('github-token');
-export const githubTokenToggle: HTMLButtonElement = byId<HTMLButtonElement>('github-token-toggle');
-export const shareDialog: HTMLDialogElement = byId<HTMLDialogElement>('share-dialog');
-export const shareClose: HTMLButtonElement = byId<HTMLButtonElement>('share-close');
-export const shareFilenameInput: HTMLInputElement = byId<HTMLInputElement>('share-filename');
-export const shareDescriptionInput: HTMLInputElement = byId<HTMLInputElement>('share-description');
-export const sharePublicInput: HTMLInputElement = byId<HTMLInputElement>('share-public');
-export const shareError: HTMLParagraphElement = byId<HTMLParagraphElement>('share-error');
-export const shareStatus: HTMLParagraphElement = byId<HTMLParagraphElement>('share-status');
-export const shareResult: HTMLDivElement = byId<HTMLDivElement>('share-result');
-export const shareResultTitle: HTMLParagraphElement =
-  byId<HTMLParagraphElement>('share-result-title');
-export const shareResultUrl: HTMLParagraphElement = byId<HTMLParagraphElement>('share-result-url');
-export const shareOpenLink: HTMLButtonElement = byId<HTMLButtonElement>('share-open-link');
-export const shareCopyLink: HTMLButtonElement = byId<HTMLButtonElement>('share-copy-link');
-export const shareActions: HTMLDivElement = byId<HTMLDivElement>('share-actions');
-export const shareCancel: HTMLButtonElement = byId<HTMLButtonElement>('share-cancel');
-export const shareSubmit: HTMLButtonElement = byId<HTMLButtonElement>('share-submit');
 export const exportThemeDialog: HTMLDialogElement = byId<HTMLDialogElement>('export-theme-dialog');
 export const exportThemeClose: HTMLButtonElement = byId<HTMLButtonElement>('export-theme-close');
 export const exportThemeSelect: HTMLSelectElement = byId<HTMLSelectElement>('export-theme-select');

@@ -45,8 +45,6 @@ const EN: Record<string, string> = {
   '另存为…': 'Save as…',
   '导出 HTML…': 'Export HTML…',
   '导出主题 HTML…': 'Export themed HTML…',
-  '分享为 Gist…': 'Share as Gist…',
-  '分享为 GitHub Gist…': 'Share as GitHub Gist…',
   '导出双语对照…': 'Export bilingual comparison…',
   '导出独立 HTML…': 'Export standalone HTML…',
   '打印预览 / 保存为 PDF…': 'Print preview / Save as PDF…',
@@ -667,46 +665,6 @@ const EN: Record<string, string> = {
   '{count} 字符': '{count} characters',
   未找到该版本: 'Snapshot not found',
 
-  // ---------- 分享与发布 ----------
-  分享与发布: 'Sharing & publishing',
-  'GitHub Token': 'GitHub Token',
-  '用于分享为 GitHub Gist，仅保存在本机；需要 gist 权限':
-    'Used for sharing as a GitHub Gist; stored only on this device and requires gist scope',
-  '显示 GitHub Token': 'Show GitHub token',
-  '隐藏 GitHub Token': 'Hide GitHub token',
-  '创建 Gist 时会把当前文档内容与 Token 发送到 api.github.com；Token 只保存在本机设置中。':
-    'When you create a Gist, the current document content and the token are sent to api.github.com; the token is stored only in local settings.',
-  分享为: 'Share as',
-  '分享为 Gist': 'Share as Gist',
-  关闭分享: 'Close share dialog',
-  文件名: 'File name',
-  '描述（可选）': 'Description (optional)',
-  '来自 Mdleaf 的分享': 'Shared from Mdleaf',
-  '公开 Gist（任何人可见）': 'Public Gist (visible to anyone)',
-  'Gist 已创建': 'Gist created',
-  复制链接: 'Copy link',
-  '创建 Gist': 'Create Gist',
-  '创建中…': 'Creating…',
-  '正在创建 Gist…': 'Creating Gist…',
-  取消请求: 'Cancel request',
-  已创建: 'Created',
-  '已创建 Gist': 'Gist created',
-  已复制链接: 'Link copied',
-  '请先在设置中配置 GitHub Token（需要 gist 权限）':
-    'Configure a GitHub Token first (gist scope required)',
-  'GitHub 鉴权失败，请检查 Token 是否有效且具备 gist 权限':
-    'GitHub authentication failed; check that the token is valid and has gist scope',
-  'GitHub 请求过于频繁，请稍后重试': 'GitHub is rate limiting requests; try again later',
-  'GitHub 拒绝了 Gist 内容，请检查文件名、描述与内容':
-    'GitHub rejected the Gist content; check the file name, description, and content',
-  'GitHub 返回错误（HTTP {status}）：{detail}': 'GitHub error (HTTP {status}): {detail}',
-  'GitHub 返回错误（HTTP {status}）': 'GitHub error (HTTP {status})',
-  '无法连接 GitHub，请检查网络连接': 'Cannot reach GitHub; check your network connection',
-  'GitHub 返回了无法解析的结果': 'GitHub returned an unreadable response',
-  'GitHub 请求超时，请稍后重试': 'GitHub request timed out; try again later',
-  '已取消创建 Gist': 'Gist creation cancelled',
-  '分享失败：{error}': 'Sharing failed: {error}',
-
   // ---------- 朗读 ----------
   朗读: 'Read aloud',
   朗读控制: 'Read aloud controls',
@@ -867,7 +825,6 @@ const CHROME_SELECTORS = [
   '#ai-dialog',
   '#history-dialog',
   '#lint-dialog',
-  '#share-dialog',
   '#export-theme-dialog',
   '#preview-toolbar',
   '#confirm-dialog',

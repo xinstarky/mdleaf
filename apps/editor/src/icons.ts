@@ -22,7 +22,6 @@ type IconName =
   | 'edit-3'
   | 'eye'
   | 'sparkles'
-  | 'share'
   | 'key';
 
 const PATHS: Record<IconName, string> = {
@@ -59,8 +58,6 @@ const PATHS: Record<IconName, string> = {
   eye: '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/>',
   sparkles:
     '<path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9Z"/><path d="M19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8Z"/>',
-  share:
-    '<path d="M12 16V4"/><path d="M8 8l4-4 4 4"/><path d="M4 14v5a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-5"/>',
   key: '<circle cx="7.5" cy="15.5" r="4.5"/><path d="M10.8 12.2 21 2"/><path d="M17 6l3 3"/><path d="M14.5 8.5l2 2"/>',
 };
 

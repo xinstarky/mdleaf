@@ -177,11 +177,10 @@ describe('设置弹窗结构', () => {
       'editing',
       'markdown',
       'translation',
-      'sharing',
       'license',
     ]);
-    expect(tabs).toHaveLength(7);
-    expect(panels).toHaveLength(7);
+    expect(tabs).toHaveLength(6);
+    expect(panels).toHaveLength(6);
     for (const tab of tabs) {
       expect(tab.getAttribute('type')).toBe('button');
       expect(tab.querySelector('[data-icon]')).not.toBeNull();
@@ -229,12 +228,7 @@ describe('设置弹窗结构', () => {
     for (const control of controls) {
       expect(control.closest('[data-settings-panel]')).not.toBeNull();
     }
-    for (const id of [
-      'language-switch',
-      'custom-css-input',
-      'github-token',
-      'translate-base-url',
-    ]) {
+    for (const id of ['language-switch', 'custom-css-input', 'translate-base-url']) {
       const element = document.getElementById(id);
       expect(element, id).not.toBeNull();
       expect(element?.closest('[data-settings-panel]'), id).not.toBeNull();
@@ -245,7 +239,6 @@ describe('设置弹窗结构', () => {
       editing: ['#writing-goal', '[data-setting="spellcheck"]', '[data-setting="autosave"]'],
       markdown: ['[data-setting="allowHtml"]', '[data-setting="gfm"]'],
       translation: ['#translate-base-url', '#translate-model'],
-      sharing: ['#github-token'],
       license: [
         '#license-status-text',
         '#license-status-note',

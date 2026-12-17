@@ -98,16 +98,6 @@ describe('settings', () => {
     expect(loadSettings().translateGlossary).toBe('');
   });
 
-  it('GitHub Token 默认空字符串，归一化时去空白、非字符串回退默认', () => {
-    expect(DEFAULT_SETTINGS.githubToken).toBe('');
-    expect(loadSettings().githubToken).toBe('');
-    localStorage.setItem('mdleaf.settings.v2', JSON.stringify({ githubToken: '  ghp_abc123  ' }));
-    expect(loadSettings().githubToken).toBe('ghp_abc123');
-
-    localStorage.setItem('mdleaf.settings.v2', JSON.stringify({ githubToken: 42 }));
-    expect(loadSettings().githubToken).toBe('');
-  });
-
   it('工作区目录缺省为空字符串，非字符串回退默认并去除首尾空白', () => {
     expect(loadSettings().workspaceFolder).toBe('');
     localStorage.setItem(

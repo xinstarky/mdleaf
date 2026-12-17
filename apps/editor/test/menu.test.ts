@@ -19,7 +19,6 @@ function spyHandlers(): { handlers: MenuHandlers; calls: string[] } {
       onHistory: record('history'),
       onExport: record('export'),
       onExportThemed: record('export-themed'),
-      onShareGist: record('share-gist'),
       onExportBilingual: record('export-bilingual'),
       onPrint: record('print'),
       onQuit: record('quit'),
