@@ -141,7 +141,15 @@ if (!tagExists) {
 
 console.log('→ 推送到本地 Gitea（origin/main）与标签');
 run('git', ['push', 'origin', 'main']);
-run('git', ['push', 'origin', tag]);
+const remoteTag = spawnSync('git', ['ls-remote', '--tags', 'origin', `refs/tags/${tag}`], {
+  cwd: root,
+  encoding: 'utf8',
+});
+if (remoteTag.status === 0 && remoteTag.stdout.trim() !== '') {
+  console.log(`  远端已存在标签 ${tag}，跳过标签推送`);
+} else {
+  run('git', ['push', 'origin', tag]);
+}
 
 console.log(
   skipBuild
