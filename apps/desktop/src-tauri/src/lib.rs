@@ -1363,6 +1363,26 @@ fn resolve_window_geometry(
     restore_window_geometry(state, work_areas, primary_area)
 }
 
+#[cfg(target_os = "windows")]
+fn disable_webview2_autofill(window: &tauri::WebviewWindow) {
+    use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Settings4;
+    use windows_core::Interface;
+
+    let _ = window.with_webview(|webview| unsafe {
+        let Ok(core) = webview.controller().CoreWebView2() else {
+            return;
+        };
+        let Ok(settings) = core.Settings() else {
+            return;
+        };
+        let Ok(settings4) = settings.cast::<ICoreWebView2Settings4>() else {
+            return;
+        };
+        let _ = settings4.SetIsGeneralAutofillEnabled(false);
+        let _ = settings4.SetIsPasswordAutosaveEnabled(false);
+    });
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let app = tauri::Builder::default()
@@ -1453,6 +1473,8 @@ pub fn run() {
                 None => builder,
             };
             let window = builder.build()?;
+            #[cfg(target_os = "windows")]
+            disable_webview2_autofill(&window);
             window.set_size(tauri::PhysicalSize::new(geometry.width, geometry.height))?;
             window.set_position(tauri::PhysicalPosition::new(geometry.x, geometry.y))?;
             if work_areas.is_empty() {

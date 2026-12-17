@@ -284,10 +284,9 @@ describe('设置弹窗结构', () => {
     expect(licensePanel?.getAttribute('aria-labelledby')).toBe('settings-tab-license');
     expect(licensePanel?.hasAttribute('hidden')).toBe(true);
     expect(licensePanel?.querySelector('h3')?.textContent).toBe('许可与激活');
-    expect(licensePanel?.querySelector('#license-email')?.getAttribute('type')).toBe('email');
-    expect(licensePanel?.querySelector('#license-email')?.getAttribute('autocomplete')).toBe(
-      'email',
-    );
+    expect(licensePanel?.querySelector('#license-email')?.getAttribute('type')).toBe('text');
+    expect(licensePanel?.querySelector('#license-email')?.getAttribute('inputmode')).toBe('email');
+    expect(licensePanel?.querySelector('#license-email')?.getAttribute('autocomplete')).toBe('off');
     expect(licensePanel?.querySelector('#license-key')?.getAttribute('placeholder')).toBe(
       'MDLF-XXXX-XXXX-XXXX-XXXX',
     );
