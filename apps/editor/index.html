@@ -46,6 +46,8 @@
           <button type="button" class="menu-row" role="menuitem" data-menu-id="export-epub"><span class="menu-check"></span><span class="menu-label">导出 EPUB…</span></button>
           <button type="button" class="menu-row" role="menuitem" data-menu-id="export-bilingual"><span class="menu-check"></span><span class="menu-label">导出双语对照…</span></button>
           <button type="button" class="menu-row" role="menuitem" data-menu-id="export-folder"><span class="menu-check"></span><span class="menu-label">批量导出工作区…</span></button>
+          <button type="button" class="menu-row" role="menuitem" data-menu-id="export-site"><span class="menu-check"></span><span class="menu-label">导出静态站点…</span></button>
+          <button type="button" class="menu-row" role="menuitem" data-menu-id="lan-share"><span class="menu-check"></span><span class="menu-label">局域网分享…</span></button>
           <button type="button" class="menu-row" role="menuitem" data-menu-id="print"><span class="menu-check"></span><span class="menu-label">打印预览 / 保存为 PDF…</span><span class="menu-accel">Ctrl P</span></button>
           <div class="menu-sep desktop-only"></div>
           <button type="button" class="menu-row desktop-only" role="menuitem" data-menu-id="quit"><span class="menu-check"></span><span class="menu-label">退出</span><span class="menu-accel">Ctrl Q</span></button>
@@ -1135,6 +1137,42 @@
     <div class="dialog-actions">
       <button type="button" id="prompt-template-cancel" class="btn ghost">取消</button>
       <button type="button" id="prompt-template-run" class="btn primary">运行</button>
+    </div>
+  </dialog>
+
+  <dialog id="static-site-dialog" class="dialog export-theme-dialog" aria-label="导出静态站点">
+    <header class="dialog-head">
+      <h2>导出静态站点</h2>
+      <button type="button" id="static-site-close" class="icon-button" aria-label="关闭导出静态站点"><span data-icon="x"></span></button>
+    </header>
+    <p class="export-theme-hint">把当前工作区全部 Markdown 导出为单目录静态站点（保留目录结构，生成首页，双链自动转为 HTML 链接）。</p>
+    <div class="field"><label for="static-site-title">站点标题</label><input id="static-site-title" class="setting-input" type="text" autocomplete="off" /></div>
+    <div class="field"><label for="static-site-template">模板</label><select id="static-site-template" class="setting-input"></select></div>
+    <div class="field"><label class="export-check"><input type="checkbox" id="static-site-toc" /><span>包含目录</span></label></div>
+    <div class="field"><label class="export-check"><input type="checkbox" id="static-site-home" /><span>生成首页 index.html</span></label></div>
+    <div class="dialog-actions">
+      <button type="button" id="static-site-cancel" class="btn ghost">取消</button>
+      <button type="button" id="static-site-run" class="btn primary">选择输出文件夹并导出</button>
+    </div>
+  </dialog>
+
+  <dialog id="lan-share-dialog" class="dialog export-theme-dialog" aria-label="局域网分享">
+    <header class="dialog-head">
+      <h2>局域网分享</h2>
+      <button type="button" id="lan-share-close" class="icon-button" aria-label="关闭局域网分享"><span data-icon="x"></span></button>
+    </header>
+    <p id="lan-share-status" class="lan-share-status" role="status">正在生成站点…</p>
+    <div id="lan-share-urls" class="lan-share-urls" hidden>
+      <div class="field"><label for="lan-share-url">局域网地址</label>
+        <div class="lan-share-row"><input id="lan-share-url" class="setting-input" type="text" readonly /><button type="button" id="lan-share-copy" class="btn ghost small">复制</button></div>
+      </div>
+      <div class="field"><label for="lan-share-local-url">本机预览</label>
+        <div class="lan-share-row"><input id="lan-share-local-url" class="setting-input" type="text" readonly /><button type="button" id="lan-share-open" class="btn ghost small">打开</button></div>
+      </div>
+      <p class="setting-hint">同一局域网内的设备可用浏览器访问上方地址查看导出的静态站点；停止分享后地址立即失效。</p>
+    </div>
+    <div class="dialog-actions">
+      <button type="button" id="lan-share-stop" class="btn primary">停止分享</button>
     </div>
   </dialog>
 

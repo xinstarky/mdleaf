@@ -36,6 +36,7 @@ import { createBatchExportDialog } from './batch-export-dialog.js';
 import { createBatchTranslateDialog } from './batch-translate-dialog.js';
 import { bilingualFileName, buildBilingualHtml } from './bilingual-export.js';
 import {
+  desktopCreateShareTempDir,
   desktopCreateWorkspaceDir,
   desktopCreateWorkspaceFile,
   desktopDeleteWorkspaceEntry,
@@ -51,6 +52,7 @@ import {
   desktopOpen,
   desktopPickFolder,
   desktopRead,
+  desktopReadBinary,
   desktopRenameWorkspaceEntry,
   desktopReplaceWorkspace,
   desktopSave,
@@ -58,11 +60,15 @@ import {
   desktopSearchWorkspace,
   desktopSetAlwaysOnTop,
   desktopSetWindowTheme,
+  desktopStartLanShare,
+  desktopStopLanShare,
   desktopWindowTheme,
   desktopWorkspaceKnowledge,
   desktopWriteText,
+  directoryOf,
   HTML_FILTER,
   inDesktop,
+  joinPath,
   nameOf,
   openExternal,
   quitApp,
@@ -194,6 +200,15 @@ import {
   knowledgeGraphCloseAction,
   knowledgeGraphDialog,
   knowledgeGraphExport,
+  lanShareClose,
+  lanShareCopy,
+  lanShareDialog,
+  lanShareLocalUrl,
+  lanShareOpen,
+  lanShareStatus,
+  lanShareStop,
+  lanShareUrl,
+  lanShareUrls,
   licenseActivate,
   licenseActivatedMeta,
   licenseBanner,
@@ -287,6 +302,14 @@ import {
   settingsDialog,
   shortcutsButton,
   shortcutsDialog,
+  staticSiteCancel,
+  staticSiteClose,
+  staticSiteDialog,
+  staticSiteHome,
+  staticSiteRun,
+  staticSiteTemplate,
+  staticSiteTitle,
+  staticSiteToc,
   statsEl,
   syncBadge,
   tabbar,
@@ -376,7 +399,15 @@ import {
 import { createEditor, type EditorCommand, type EditorHandle } from './editor.js';
 import { buildEpub } from './epub.js';
 import { errorMessage } from './errors.js';
-import { downloadBinaryFile, downloadFile, exportFileName, standaloneHtml } from './export.js';
+import {
+  buildExportDocument,
+  downloadBinaryFile,
+  downloadFile,
+  escapeHtml,
+  exportFileName,
+  standaloneHtml,
+} from './export.js';
+import { findExportTemplate } from './export-templates.js';
 import { createExportThemeDialog, type ExportDialogConfig } from './export-theme-dialog.js';
 import { createExternalFileWatch, type ExternalFileWatch } from './external-file-watch.js';
 import { minimalEdit } from './frontmatter-editor.js';
@@ -397,6 +428,7 @@ import { createImageTools } from './image-tools.js';
 import { createKnowledgeIndex, type WorkspaceKnowledge } from './knowledge.js';
 import { createKnowledgeGraphDialog } from './knowledge-graph-dialog.js';
 import { createKnowledgePanel } from './knowledge-panel.js';
+import { createLanShareDialog } from './lan-share-dialog.js';
 import { createLanguageCombobox, type LanguageCombobox } from './language-combobox.js';
 import {
   createLicenseController,
@@ -448,6 +480,16 @@ import { bindEditorShortcuts } from './shortcuts.js';
 import { createSpeechController, markdownToSpeech, type SpeechState } from './speech.js';
 import { createSplitDrag } from './split-drag.js';
 import { addRecent, clearRecent, loadRecent, type RecentFile, sampleDocument } from './state.js';
+import {
+  buildStaticSite,
+  relativeSiteLink,
+  rewriteWikiLinkHref,
+  type StaticSiteConfig,
+  type StaticSiteEntry,
+  type StaticSitePagesResult,
+  staticPageHtmlRelative,
+} from './static-site.js';
+import { createStaticSiteDialog } from './static-site-dialog.js';
 import { createStatusBar } from './status-bar.js';
 import { createSync, type SyncHandle } from './sync.js';
 import { createTabsView } from './tab-view.js';
@@ -475,7 +517,11 @@ import {
   translationCacheSignature,
 } from './translation-cache.js';
 import { createWindowControls } from './window-controls.js';
-import { createWorkspaceController, type WorkspaceController } from './workspace.js';
+import {
+  createWorkspaceController,
+  relativeToRoot,
+  type WorkspaceController,
+} from './workspace.js';
 
 function isAbort(error: unknown): boolean {
   return error instanceof Error && error.name === 'AbortError';
@@ -553,6 +599,7 @@ let knowledgeIndex: WorkspaceKnowledge | null = null;
 let knowledgeRoot: string | null = null;
 let knowledgeToken = 0;
 let knowledgeRefreshTimer = 0;
+let lanShareToken = 0;
 
 const AUTOSAVE_DELAY_MS = 1400;
 const AUTOSAVE_RETRY_MS = 200;
@@ -1506,6 +1553,49 @@ const batchExportDialogBox = createBatchExportDialog({
     runButton: batchExportRun,
   },
   onExport: (format) => void runBatchExport(format),
+});
+
+const staticSiteDialogBox = createStaticSiteDialog({
+  elements: {
+    dialog: staticSiteDialog,
+    closeButton: staticSiteClose,
+    titleInput: staticSiteTitle,
+    templateSelect: staticSiteTemplate,
+    tocCheckbox: staticSiteToc,
+    homeCheckbox: staticSiteHome,
+    cancelButton: staticSiteCancel,
+    runButton: staticSiteRun,
+  },
+  onRun: (config) => {
+    void runStaticSiteExport(config);
+  },
+});
+
+const lanShareDialogBox = createLanShareDialog({
+  elements: {
+    dialog: lanShareDialog,
+    closeButton: lanShareClose,
+    statusEl: lanShareStatus,
+    urlsEl: lanShareUrls,
+    urlInput: lanShareUrl,
+    localUrlInput: lanShareLocalUrl,
+    copyButton: lanShareCopy,
+    openButton: lanShareOpen,
+    stopButton: lanShareStop,
+  },
+  copyText: (text) => writeClipboard(text),
+  openUrl: (url) => {
+    void openExternal(url).catch((error: unknown) => {
+      toast(t('无法打开链接：{error}', { error: errorMessage(error) }), 'error', 3200);
+    });
+  },
+  onStop: () => {
+    lanShareToken += 1;
+    void desktopStopLanShare()
+      .then(() => lanShareDialogBox.close())
+      .catch(() => lanShareDialogBox.close());
+  },
+  notify: (message, kind) => toast(message, kind ?? 'info'),
 });
 
 const imageRenameDialogBox = createImageRenameDialog({
@@ -3871,6 +3961,247 @@ async function runBatchExport(format: BatchExportFormat): Promise<void> {
   }
 }
 
+const SITE_IMAGE_MIME: Record<string, string> = {
+  png: 'image/png',
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  gif: 'image/gif',
+  webp: 'image/webp',
+  svg: 'image/svg+xml',
+  bmp: 'image/bmp',
+  avif: 'image/avif',
+  ico: 'image/x-icon',
+};
+
+const SITE_TRAVERSAL = /(?:^|[/\\])\.\.(?:[/\\]|$)/u;
+
+function siteImageMime(path: string): string {
+  const extension = path.split('.').pop()?.toLowerCase() ?? '';
+  return SITE_IMAGE_MIME[extension] ?? 'application/octet-stream';
+}
+
+function bytesToBase64(bytes: Uint8Array): string {
+  let binary = '';
+  const chunk = 0x8000;
+  for (let index = 0; index < bytes.length; index += chunk) {
+    binary += String.fromCharCode(...bytes.subarray(index, index + chunk));
+  }
+  return btoa(binary);
+}
+
+async function resolveSiteImage(sourceFilePath: string, src: string): Promise<string | null> {
+  const raw = src.trim();
+  if (raw === '' || raw.startsWith('#')) return null;
+  if (/^(?:[a-z][a-z0-9+.-]*:|\/\/)/iu.test(raw)) return null;
+  if (/^[\\/]/u.test(raw) || SITE_TRAVERSAL.test(raw)) return null;
+  let decoded: string;
+  try {
+    decoded = decodeURIComponent(raw);
+  } catch {
+    return null;
+  }
+  if (decoded === '' || decoded.startsWith('#')) return null;
+  if (/^(?:[a-z][a-z0-9+.-]*:|\/\/)/iu.test(decoded)) return null;
+  if (/^[\\/]/u.test(decoded) || SITE_TRAVERSAL.test(decoded)) return null;
+  const path = joinPath(directoryOf(sourceFilePath), decoded);
+  try {
+    const bytes = await desktopReadBinary(path);
+    return `data:${siteImageMime(path)};base64,${bytesToBase64(bytes)}`;
+  } catch {
+    return null;
+  }
+}
+
+function staticSiteEntries(root: string, knowledge: WorkspaceKnowledge): StaticSiteEntry[] {
+  const entries: StaticSiteEntry[] = [];
+  for (const entry of knowledge.entries) {
+    const relative = relativeToRoot(root, entry.path);
+    if (relative === null) continue;
+    const fallback = nameOf(entry.path).replace(/\.(?:md|markdown|mdx|txt)$/iu, '') || t('未命名');
+    entries.push({
+      path: entry.path,
+      relative,
+      htmlRelative: staticPageHtmlRelative(relative),
+      title: entry.title.trim() || fallback,
+    });
+  }
+  return entries;
+}
+
+function buildSiteHomeHtml(config: StaticSiteConfig, pages: readonly StaticSiteEntry[]): string {
+  const title = config.siteTitle.trim() || t('我的文档站点');
+  const items = [...pages]
+    .map(
+      (page) =>
+        `<li><a href="${escapeHtml(relativeSiteLink('index.html', page.htmlRelative))}">${escapeHtml(page.title)}</a></li>`,
+    )
+    .join('\n');
+  const bodyHtml = `<main class="site-index">\n<h1>${escapeHtml(title)}</h1>\n<ul>\n${items}\n</ul>\n</main>`;
+  const templateCss = findExportTemplate(config.templateId)?.css ?? '';
+  const siteCss = `${templateCss}\n.site-index ul{list-style:none;padding:0}.site-index li{margin:.5em 0;padding-bottom:.5em;border-bottom:1px solid var(--line)}.site-index a{border:0;font-weight:600}`;
+  return buildExportDocument(title, bodyHtml, siteCss, config.layout);
+}
+
+async function renderMarkdownForSite(
+  root: string,
+  knowledge: WorkspaceKnowledge | null,
+  sourcePath: string,
+  markdown: string,
+  title: string,
+  config: StaticSiteConfig,
+): Promise<string> {
+  const container = document.createElement('div');
+  container.className = 'markdown-body';
+  container.innerHTML = renderMarkdownFragment(markdown);
+  const options: PreviewOptions = {
+    theme,
+    math: settings.math,
+    mermaid: settings.mermaid,
+  };
+  decoratePreviewNodes([container], options);
+  await renderAllMermaid(container, options);
+  if (knowledge !== null) {
+    for (const anchor of [...container.querySelectorAll<HTMLAnchorElement>('a.wiki-link')]) {
+      const target = anchor.dataset.wikiTarget ?? '';
+      const section = anchor.dataset.wikiSection ?? '';
+      const href = rewriteWikiLinkHref(knowledge, root, sourcePath, target, section);
+      if (href !== null) {
+        anchor.setAttribute('href', href);
+        delete anchor.dataset.wikiTarget;
+        delete anchor.dataset.wikiSection;
+      } else {
+        const span = document.createElement('span');
+        span.className = 'wiki-link unresolved';
+        span.textContent = anchor.textContent ?? '';
+        anchor.replaceWith(span);
+      }
+    }
+  }
+  return standaloneHtml(
+    title,
+    container,
+    (src) => resolveSiteImage(sourcePath, src),
+    config.templateId,
+    config.layout,
+  );
+}
+
+async function buildSiteIntoDirectory(
+  root: string,
+  destDir: string,
+  config: StaticSiteConfig,
+  knowledge: WorkspaceKnowledge,
+): Promise<StaticSitePagesResult> {
+  const entries = staticSiteEntries(root, knowledge);
+  return buildStaticSite({
+    entries,
+    destDir,
+    includeHome: config.includeHome,
+    writeText: desktopWriteText,
+    renderPage: async (entry) => {
+      const doc = await desktopRead(entry.path);
+      return renderMarkdownForSite(root, knowledge, entry.path, doc.contents, entry.title, config);
+    },
+    renderHome: async (pages) => buildSiteHomeHtml(config, pages),
+  });
+}
+
+function workspaceFolderName(root: string): string {
+  return nameOf(root.replace(/[\\/]+$/u, '')) || root;
+}
+
+async function exportStaticSiteFlow(): Promise<void> {
+  if (!requireLicense()) return;
+  if (!inDesktop()) {
+    toast(t('静态站点导出仅在桌面端可用'), 'warning', 3200);
+    return;
+  }
+  const root = workspaceController?.root() ?? null;
+  if (root === null) {
+    toast(t('请先打开工作区文件夹'), 'warning', 3200);
+    return;
+  }
+  if (knowledgeIndex === null || knowledgeRoot !== root) await refreshKnowledgeIndex();
+  if (knowledgeIndex === null || knowledgeRoot !== root) {
+    toast(t('导出静态站点失败：{error}', { error: t('无法读取工作区文档列表') }), 'error', 4200);
+    return;
+  }
+  staticSiteDialogBox.open(workspaceFolderName(root));
+}
+
+async function runStaticSiteExport(config: StaticSiteConfig): Promise<void> {
+  const root = workspaceController?.root() ?? null;
+  if (root === null) {
+    toast(t('请先打开工作区文件夹'), 'warning', 3200);
+    return;
+  }
+  const knowledge = knowledgeIndex;
+  if (knowledge === null || knowledgeRoot !== root) {
+    toast(t('导出静态站点失败：{error}', { error: t('无法读取工作区文档列表') }), 'error', 4200);
+    return;
+  }
+  try {
+    const destDir = await desktopPickFolder();
+    if (destDir === null) return;
+    if (isPathSameOrInside(destDir, root)) {
+      toast(t('输出文件夹不能与工作区相同或位于工作区内'), 'warning', 3200);
+      return;
+    }
+    const result = await buildSiteIntoDirectory(root, destDir, config, knowledge);
+    toast(t('已生成静态站点：{pages} 个页面', { pages: result.pages }), 'success');
+    if (result.failed.length > 0) {
+      toast(t('{count} 个页面生成失败', { count: result.failed.length }), 'warning', 4200);
+    }
+  } catch (error) {
+    toast(t('导出静态站点失败：{error}', { error: errorMessage(error) }), 'error', 4200);
+  }
+}
+
+async function startLanShareFlow(): Promise<void> {
+  if (!requireLicense()) return;
+  if (!inDesktop()) {
+    toast(t('局域网分享仅在桌面端可用'), 'warning', 3200);
+    return;
+  }
+  const root = workspaceController?.root() ?? null;
+  if (root === null) {
+    toast(t('请先打开工作区文件夹'), 'warning', 3200);
+    return;
+  }
+  const token = ++lanShareToken;
+  lanShareDialogBox.open();
+  lanShareDialogBox.setGenerating();
+  try {
+    if (knowledgeIndex === null || knowledgeRoot !== root) await refreshKnowledgeIndex();
+    if (token !== lanShareToken) return;
+    const knowledge = knowledgeIndex;
+    if (knowledge === null || knowledgeRoot !== root) {
+      throw new Error(t('无法读取工作区文档列表'));
+    }
+    const tempDir = await desktopCreateShareTempDir();
+    if (token !== lanShareToken) return;
+    const config: StaticSiteConfig = {
+      siteTitle: workspaceFolderName(root),
+      templateId: 'default',
+      layout: { includeToc: true, paper: 'a4', header: '', footer: '' },
+      includeHome: true,
+    };
+    await buildSiteIntoDirectory(root, tempDir, config, knowledge);
+    if (token !== lanShareToken) return;
+    const info = await desktopStartLanShare(tempDir);
+    if (token !== lanShareToken) {
+      await desktopStopLanShare().catch(() => undefined);
+      return;
+    }
+    lanShareDialogBox.setInfo(info);
+  } catch (error) {
+    if (token !== lanShareToken) return;
+    const message = errorMessage(error);
+    lanShareDialogBox.setError(t('启动局域网分享失败：{error}', { error: message }));
+    toast(t('启动局域网分享失败：{error}', { error: message }), 'error', 4200);
+  }
+}
+
 async function exportBilingual(): Promise<void> {
   if (!requireLicense()) return;
   const current = previewTranslation.currentTranslation();
@@ -4685,6 +5016,14 @@ function routeMenu(id: string): boolean {
     batchExportWorkspace();
     return true;
   }
+  if (id === 'export-site') {
+    void exportStaticSiteFlow();
+    return true;
+  }
+  if (id === 'lan-share') {
+    void startLanShareFlow();
+    return true;
+  }
   if (id === 'ai-template') {
     runPromptTemplateFlow();
     return true;
@@ -4769,6 +5108,18 @@ function paletteCommands(): readonly PaletteCommand[] {
       hint: '',
       keywords: 'batch export folder workspace',
       run: () => routeMenu('export-folder'),
+    },
+    {
+      label: t('导出静态站点…'),
+      hint: '',
+      keywords: 'static site publish',
+      run: () => routeMenu('export-site'),
+    },
+    {
+      label: t('局域网分享…'),
+      hint: '',
+      keywords: 'lan share server',
+      run: () => routeMenu('lan-share'),
     },
     {
       label: t('导出双语对照…'),

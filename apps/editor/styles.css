@@ -5657,6 +5657,37 @@ body.presenting {
   margin: 0;
 }
 
+.lan-share-status {
+  margin: 0 0 14px;
+  color: var(--fg);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.lan-share-urls {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.lan-share-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.lan-share-row input {
+  flex: 1;
+  min-width: 0;
+}
+
+.lan-share-urls .setting-hint {
+  margin: 8px 0 0;
+  color: var(--fg-muted);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
 /* ============ 许可与激活 ============ */
 .license-banner {
   flex: 0 0 auto;

@@ -264,6 +264,24 @@ export const promptTemplatePreview: HTMLParagraphElement =
 export const promptTemplateCancel: HTMLButtonElement =
   byId<HTMLButtonElement>('prompt-template-cancel');
 export const promptTemplateRun: HTMLButtonElement = byId<HTMLButtonElement>('prompt-template-run');
+export const staticSiteDialog: HTMLDialogElement = byId<HTMLDialogElement>('static-site-dialog');
+export const staticSiteClose: HTMLButtonElement = byId<HTMLButtonElement>('static-site-close');
+export const staticSiteTitle: HTMLInputElement = byId<HTMLInputElement>('static-site-title');
+export const staticSiteTemplate: HTMLSelectElement =
+  byId<HTMLSelectElement>('static-site-template');
+export const staticSiteToc: HTMLInputElement = byId<HTMLInputElement>('static-site-toc');
+export const staticSiteHome: HTMLInputElement = byId<HTMLInputElement>('static-site-home');
+export const staticSiteCancel: HTMLButtonElement = byId<HTMLButtonElement>('static-site-cancel');
+export const staticSiteRun: HTMLButtonElement = byId<HTMLButtonElement>('static-site-run');
+export const lanShareDialog: HTMLDialogElement = byId<HTMLDialogElement>('lan-share-dialog');
+export const lanShareClose: HTMLButtonElement = byId<HTMLButtonElement>('lan-share-close');
+export const lanShareStatus: HTMLParagraphElement = byId<HTMLParagraphElement>('lan-share-status');
+export const lanShareUrls: HTMLDivElement = byId<HTMLDivElement>('lan-share-urls');
+export const lanShareUrl: HTMLInputElement = byId<HTMLInputElement>('lan-share-url');
+export const lanShareLocalUrl: HTMLInputElement = byId<HTMLInputElement>('lan-share-local-url');
+export const lanShareCopy: HTMLButtonElement = byId<HTMLButtonElement>('lan-share-copy');
+export const lanShareOpen: HTMLButtonElement = byId<HTMLButtonElement>('lan-share-open');
+export const lanShareStop: HTMLButtonElement = byId<HTMLButtonElement>('lan-share-stop');
 export const confirmTitle: HTMLHeadingElement = byId<HTMLHeadingElement>('confirm-title');
 export const confirmMessage: HTMLParagraphElement = byId<HTMLParagraphElement>('confirm-message');
 export const confirmOk: HTMLButtonElement = byId<HTMLButtonElement>('confirm-ok');

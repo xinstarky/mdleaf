@@ -755,4 +755,62 @@ describe('i18n', () => {
       'Shows wiki-link relationships between workspace documents; click a node to open the note.',
     );
   });
+
+  it('静态站点与局域网分享文案有英文映射', () => {
+    setUiLanguage('en');
+    expect(t('导出静态站点…')).toBe('Export static site…');
+    expect(t('导出静态站点')).toBe('Export static site');
+    expect(t('关闭导出静态站点')).toBe('Close export static site');
+    expect(t('站点标题')).toBe('Site title');
+    expect(t('生成首页 index.html')).toBe('Generate home page index.html');
+    expect(t('我的文档站点')).toBe('My document site');
+    expect(t('静态站点导出仅在桌面端可用')).toBe(
+      'Static site export is only available in the desktop app',
+    );
+    expect(t('输出文件夹不能与工作区相同或位于工作区内')).toBe(
+      'The output folder cannot be the same as or inside the workspace',
+    );
+    expect(t('已生成静态站点：{pages} 个页面', { pages: 5 })).toBe(
+      'Static site generated: 5 pages',
+    );
+    expect(t('{count} 个页面生成失败', { count: 2 })).toBe('2 pages failed to generate');
+    expect(t('导出静态站点失败：{error}', { error: 'boom' })).toBe(
+      'Could not export static site: boom',
+    );
+    expect(t('局域网分享…')).toBe('LAN share…');
+    expect(t('局域网分享')).toBe('LAN share');
+    expect(t('关闭局域网分享')).toBe('Close LAN share');
+    expect(t('正在生成站点…')).toBe('Generating site…');
+    expect(t('分享中')).toBe('Sharing');
+    expect(t('局域网地址')).toBe('LAN address');
+    expect(t('本机预览')).toBe('Local preview');
+    expect(t('停止分享')).toBe('Stop sharing');
+    expect(t('已复制分享地址')).toBe('Share address copied');
+    expect(t('启动局域网分享失败：{error}', { error: 'boom' })).toBe(
+      'Could not start LAN share: boom',
+    );
+    expect(t('局域网分享仅在桌面端可用')).toBe('LAN sharing is only available in the desktop app');
+  });
+
+  it('静态站点与局域网分享对话框静态文案会翻译', () => {
+    const body = /<body[^>]*>([\s\S]*)<\/body>/iu.exec(indexHtml)?.[1] ?? '';
+    document.body.innerHTML = body.replace(/<(link|script)\b[^>]*>/giu, '');
+    setUiLanguage('en');
+    translateStaticDom();
+    expect(document.getElementById('static-site-dialog')?.getAttribute('aria-label')).toBe(
+      'Export static site',
+    );
+    expect(document.querySelector('#static-site-dialog h2')?.textContent).toBe(
+      'Export static site',
+    );
+    expect(document.getElementById('static-site-close')?.getAttribute('aria-label')).toBe(
+      'Close export static site',
+    );
+    expect(document.getElementById('lan-share-dialog')?.getAttribute('aria-label')).toBe(
+      'LAN share',
+    );
+    expect(document.querySelector('#lan-share-dialog h2')?.textContent).toBe('LAN share');
+    expect(document.getElementById('lan-share-status')?.textContent).toBe('Generating site…');
+    expect(document.getElementById('lan-share-stop')?.textContent).toBe('Stop sharing');
+  });
 });

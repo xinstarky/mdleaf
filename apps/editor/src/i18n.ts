@@ -919,6 +919,36 @@ const EN: Record<string, string> = {
   复制双链目标: 'Copy wiki link target',
   已复制双链目标: 'Wiki link target copied',
   知识关系图仅在桌面端可用: 'Knowledge graph is only available in the desktop app',
+
+  // ---------- 静态站点导出与局域网分享 ----------
+  '导出静态站点…': 'Export static site…',
+  导出静态站点: 'Export static site',
+  关闭导出静态站点: 'Close export static site',
+  '把当前工作区全部 Markdown 导出为单目录静态站点（保留目录结构，生成首页，双链自动转为 HTML 链接）。':
+    'Export all Markdown in the workspace as a single-folder static site (preserves folder structure, generates a home page, and converts wiki links to HTML links).',
+  站点标题: 'Site title',
+  '生成首页 index.html': 'Generate home page index.html',
+  我的文档站点: 'My document site',
+  静态站点导出仅在桌面端可用: 'Static site export is only available in the desktop app',
+  输出文件夹不能与工作区相同或位于工作区内:
+    'The output folder cannot be the same as or inside the workspace',
+  '已生成静态站点：{pages} 个页面': 'Static site generated: {pages} pages',
+  '{count} 个页面生成失败': '{count} pages failed to generate',
+  '导出静态站点失败：{error}': 'Could not export static site: {error}',
+  无法读取工作区文档列表: 'Could not read the workspace document list',
+  '局域网分享…': 'LAN share…',
+  局域网分享: 'LAN share',
+  关闭局域网分享: 'Close LAN share',
+  '正在生成站点…': 'Generating site…',
+  分享中: 'Sharing',
+  局域网地址: 'LAN address',
+  本机预览: 'Local preview',
+  '同一局域网内的设备可用浏览器访问上方地址查看导出的静态站点；停止分享后地址立即失效。':
+    'Devices on the same LAN can open the address above in a browser to view the exported static site; the address stops working as soon as sharing is stopped.',
+  停止分享: 'Stop sharing',
+  已复制分享地址: 'Share address copied',
+  '启动局域网分享失败：{error}': 'Could not start LAN share: {error}',
+  局域网分享仅在桌面端可用: 'LAN sharing is only available in the desktop app',
 };
 
 let current: UiLanguage = 'zh';
@@ -1001,6 +1031,8 @@ const CHROME_SELECTORS = [
   '#lint-dialog',
   '#export-theme-dialog',
   '#batch-export-dialog',
+  '#static-site-dialog',
+  '#lan-share-dialog',
   '#image-rename-dialog',
   '#prompt-dialog',
   '#preview-toolbar',

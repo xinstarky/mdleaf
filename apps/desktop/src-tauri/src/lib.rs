@@ -2,9 +2,13 @@ use serde::Deserialize;
 use std::collections::HashSet;
 use std::ffi::OsString;
 use std::fs;
+use std::io::{ErrorKind, Read, Write};
+use std::net::{TcpListener, UdpSocket};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::{LazyLock, Mutex};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, LazyLock, Mutex};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, DragDropEvent, Emitter, Manager};
@@ -1964,6 +1968,302 @@ fn hide_main_window(window: tauri::WebviewWindow) -> Result<(), String> {
     window.hide().map_err(|error| error.to_string())
 }
 
+/* ---------------- 局域网静态分享 ---------------- */
+
+struct ShareState {
+    stop: Arc<AtomicBool>,
+    port: u16,
+}
+
+struct ShareServer(Mutex<Option<ShareState>>);
+
+fn share_mime_type(path: &Path) -> &'static str {
+    let extension = path
+        .extension()
+        .and_then(|value| value.to_str())
+        .map(str::to_ascii_lowercase)
+        .unwrap_or_default();
+    match extension.as_str() {
+        "html" | "htm" => "text/html; charset=utf-8",
+        "css" => "text/css; charset=utf-8",
+        "js" => "application/javascript; charset=utf-8",
+        "json" => "application/json; charset=utf-8",
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "gif" => "image/gif",
+        "webp" => "image/webp",
+        "svg" => "image/svg+xml",
+        "ico" => "image/x-icon",
+        "txt" => "text/plain; charset=utf-8",
+        "woff2" => "font/woff2",
+        _ => "application/octet-stream",
+    }
+}
+
+fn decode_url_path(raw: &str) -> Option<String> {
+    let bytes = raw.as_bytes();
+    let mut decoded: Vec<u8> = Vec::with_capacity(bytes.len());
+    let mut index = 0;
+    while index < bytes.len() {
+        let byte = bytes[index];
+        if byte == b'%' && index + 2 < bytes.len() {
+            let high = (bytes[index + 1] as char).to_digit(16);
+            let low = (bytes[index + 2] as char).to_digit(16);
+            if let (Some(high), Some(low)) = (high, low) {
+                decoded.push(((high << 4) | low) as u8);
+                index += 3;
+                continue;
+            }
+        }
+        decoded.push(byte);
+        index += 1;
+    }
+    if decoded.contains(&0) {
+        return None;
+    }
+    String::from_utf8(decoded).ok()
+}
+
+fn resolve_share_file(root: &Path, raw_path: &str) -> Result<PathBuf, u16> {
+    let without_query = raw_path.split(['?', '#']).next().unwrap_or("");
+    let decoded = decode_url_path(without_query).ok_or(403u16)?;
+    if decoded.contains('\\') {
+        return Err(403);
+    }
+    let canonical_root = root.canonicalize().map_err(|_| 404u16)?;
+    let mut candidate = canonical_root.clone();
+    for segment in decoded.split('/') {
+        if segment.is_empty() || segment == "." {
+            continue;
+        }
+        if segment == ".." {
+            return Err(403);
+        }
+        candidate.push(segment);
+    }
+    let canonical = candidate.canonicalize().map_err(|_| 404u16)?;
+    if !canonical.starts_with(&canonical_root) {
+        return Err(403);
+    }
+    if canonical.is_file() {
+        return Ok(canonical);
+    }
+    if canonical.is_dir() {
+        let canonical_index = canonical
+            .join("index.html")
+            .canonicalize()
+            .map_err(|_| 404u16)?;
+        if !canonical_index.starts_with(&canonical_root) {
+            return Err(403);
+        }
+        if canonical_index.is_file() {
+            return Ok(canonical_index);
+        }
+    }
+    Err(404)
+}
+
+fn share_response(
+    status: u16,
+    reason: &str,
+    content_type: &str,
+    body: &[u8],
+    include_body: bool,
+) -> Vec<u8> {
+    let mut response = format!(
+        "HTTP/1.1 {status} {reason}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n",
+        body.len()
+    )
+    .into_bytes();
+    if include_body {
+        response.extend_from_slice(body);
+    }
+    response
+}
+
+fn build_share_response(root: &Path, request: &[u8]) -> Vec<u8> {
+    let line_end = request
+        .windows(2)
+        .position(|window| window == b"\r\n")
+        .or_else(|| request.iter().position(|&byte| byte == b'\n'))
+        .unwrap_or(request.len());
+    let line = String::from_utf8_lossy(&request[..line_end]);
+    let mut parts = line.split_whitespace();
+    let (Some(method), Some(target)) = (parts.next(), parts.next()) else {
+        return share_response(
+            400,
+            "Bad Request",
+            "text/plain; charset=utf-8",
+            b"Bad Request",
+            true,
+        );
+    };
+    let include_body = method != "HEAD";
+    if method != "GET" && method != "HEAD" {
+        return share_response(
+            405,
+            "Method Not Allowed",
+            "text/plain; charset=utf-8",
+            b"Method Not Allowed",
+            include_body,
+        );
+    }
+    let file = match resolve_share_file(root, target) {
+        Ok(path) => path,
+        Err(status) => {
+            let (reason, body): (&str, &[u8]) = match status {
+                403 => ("Forbidden", b"Forbidden"),
+                _ => ("Not Found", b"Not Found"),
+            };
+            return share_response(
+                status,
+                reason,
+                "text/plain; charset=utf-8",
+                body,
+                include_body,
+            );
+        }
+    };
+    let bytes = match fs::read(&file) {
+        Ok(bytes) => bytes,
+        Err(_) => {
+            return share_response(
+                404,
+                "Not Found",
+                "text/plain; charset=utf-8",
+                b"Not Found",
+                include_body,
+            );
+        }
+    };
+    share_response(200, "OK", share_mime_type(&file), &bytes, include_body)
+}
+
+fn local_lan_ip() -> Option<String> {
+    let socket = UdpSocket::bind("0.0.0.0:0").ok()?;
+    socket.connect("8.8.8.8:80").ok()?;
+    let ip = socket.local_addr().ok()?.ip();
+    if ip.is_unspecified() {
+        return None;
+    }
+    Some(ip.to_string())
+}
+
+#[tauri::command]
+fn create_share_temp_dir(grants: tauri::State<'_, Grants>) -> Result<String, String> {
+    let stamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|duration| duration.as_millis())
+        .unwrap_or(0);
+    let dir = std::env::temp_dir().join(format!("mdleaf-share-{}-{}", std::process::id(), stamp));
+    fs::create_dir_all(&dir).map_err(|error| error.to_string())?;
+    let canonical = dir.canonicalize().map_err(|error| error.to_string())?;
+    let _ = grants.grant_dir(canonical.clone());
+    Ok(canonical.to_string_lossy().into_owned())
+}
+
+#[derive(Debug, serde::Serialize)]
+struct LanShareInfo {
+    url: String,
+    local_url: String,
+    port: u16,
+}
+
+#[tauri::command]
+fn start_lan_share(
+    root: String,
+    grants: tauri::State<'_, Grants>,
+    share: tauri::State<'_, ShareServer>,
+) -> Result<LanShareInfo, String> {
+    let raw = PathBuf::from(&root);
+    let canonical_root = raw
+        .canonicalize()
+        .map_err(|error| format!("{}: {error}", raw.display()))?;
+    if !canonical_root.is_dir() {
+        return Err(format!("{}: 不是文件夹", canonical_root.display()));
+    }
+    grants.ensure_readable_dir(&canonical_root)?;
+    {
+        let mut guard = share.0.lock().map_err(|error| error.to_string())?;
+        if let Some(previous) = guard.take() {
+            previous.stop.store(true, Ordering::SeqCst);
+            let _ = previous.port;
+        }
+    }
+    let listener = TcpListener::bind("0.0.0.0:0").map_err(|error| error.to_string())?;
+    listener
+        .set_nonblocking(true)
+        .map_err(|error| error.to_string())?;
+    let port = listener
+        .local_addr()
+        .map_err(|error| error.to_string())?
+        .port();
+    let stop = Arc::new(AtomicBool::new(false));
+    let thread_stop = Arc::clone(&stop);
+    let thread_root = canonical_root.clone();
+    std::thread::spawn(move || {
+        while !thread_stop.load(Ordering::SeqCst) {
+            match listener.accept() {
+                Ok((mut stream, _)) => {
+                    let _ = stream.set_read_timeout(Some(Duration::from_millis(1500)));
+                    let _ = stream.set_write_timeout(Some(Duration::from_millis(1500)));
+                    let mut request = Vec::new();
+                    let mut chunk = [0u8; 2048];
+                    loop {
+                        match stream.read(&mut chunk) {
+                            Ok(0) => break,
+                            Ok(read) => {
+                                request.extend_from_slice(&chunk[..read]);
+                                if request.len() >= 16 * 1024 {
+                                    request.truncate(16 * 1024);
+                                    break;
+                                }
+                                if request.windows(4).any(|window| window == b"\r\n\r\n") {
+                                    break;
+                                }
+                            }
+                            Err(_) => break,
+                        }
+                    }
+                    if !request.is_empty() {
+                        let response = build_share_response(&thread_root, &request);
+                        let _ = stream.write_all(&response);
+                        let _ = stream.flush();
+                    }
+                }
+                Err(error) if error.kind() == ErrorKind::WouldBlock => {
+                    std::thread::sleep(Duration::from_millis(15));
+                }
+                Err(_) => break,
+            }
+        }
+    });
+    {
+        let mut guard = share.0.lock().map_err(|error| error.to_string())?;
+        if let Some(previous) = guard.take() {
+            previous.stop.store(true, Ordering::SeqCst);
+            let _ = previous.port;
+        }
+        *guard = Some(ShareState { stop, port });
+    }
+    let lan_host = local_lan_ip().unwrap_or_else(|| "127.0.0.1".to_string());
+    Ok(LanShareInfo {
+        url: format!("http://{lan_host}:{port}/"),
+        local_url: format!("http://127.0.0.1:{port}/"),
+        port,
+    })
+}
+
+#[tauri::command]
+fn stop_lan_share(share: tauri::State<'_, ShareServer>) -> Result<(), String> {
+    let mut guard = share.0.lock().map_err(|error| error.to_string())?;
+    if let Some(state) = guard.take() {
+        state.stop.store(true, Ordering::SeqCst);
+        let _ = state.port;
+    }
+    Ok(())
+}
+
 /// 创建系统托盘图标与菜单：左键点击恢复窗口，右键菜单可显示窗口或退出
 fn setup_tray(app: &tauri::AppHandle) -> tauri::Result<()> {
     let show = MenuItem::with_id(app, "tray-show", "显示 Mdleaf", true, None::<&str>)?;
@@ -2316,6 +2616,7 @@ pub fn run() {
                 }
             }
             app.manage(Grants::with_store(store));
+            app.manage(ShareServer(Mutex::new(None)));
             let saved_window = app
                 .path()
                 .app_config_dir()
@@ -2429,6 +2730,9 @@ pub fn run() {
             open_external,
             quit_app,
             hide_main_window,
+            create_share_temp_dir,
+            start_lan_share,
+            stop_lan_share,
             initial_file
         ])
         .build(tauri::generate_context!())
@@ -3967,5 +4271,195 @@ mod tests {
             parse_knowledge_entry("/docs/a.md", "---\ntags: one, two #three\n---\n# 标题\n");
         assert_eq!(entry.tags, vec!["one", "two", "three"]);
         assert_eq!(entry.title, "标题");
+    }
+
+    fn share_response_text(response: &[u8]) -> String {
+        String::from_utf8_lossy(response).into_owned()
+    }
+
+    #[test]
+    fn share_mime_types_cover_static_site_assets() {
+        assert_eq!(
+            share_mime_type(Path::new("index.HTML")),
+            "text/html; charset=utf-8"
+        );
+        assert_eq!(
+            share_mime_type(Path::new("page.htm")),
+            "text/html; charset=utf-8"
+        );
+        assert_eq!(
+            share_mime_type(Path::new("style.css")),
+            "text/css; charset=utf-8"
+        );
+        assert_eq!(
+            share_mime_type(Path::new("app.js")),
+            "application/javascript; charset=utf-8"
+        );
+        assert_eq!(
+            share_mime_type(Path::new("data.json")),
+            "application/json; charset=utf-8"
+        );
+        assert_eq!(share_mime_type(Path::new("a.png")), "image/png");
+        assert_eq!(share_mime_type(Path::new("a.jpg")), "image/jpeg");
+        assert_eq!(share_mime_type(Path::new("a.JPEG")), "image/jpeg");
+        assert_eq!(share_mime_type(Path::new("a.gif")), "image/gif");
+        assert_eq!(share_mime_type(Path::new("a.webp")), "image/webp");
+        assert_eq!(share_mime_type(Path::new("a.svg")), "image/svg+xml");
+        assert_eq!(share_mime_type(Path::new("a.ico")), "image/x-icon");
+        assert_eq!(
+            share_mime_type(Path::new("a.txt")),
+            "text/plain; charset=utf-8"
+        );
+        assert_eq!(share_mime_type(Path::new("a.woff2")), "font/woff2");
+        assert_eq!(
+            share_mime_type(Path::new("a.bin")),
+            "application/octet-stream"
+        );
+        assert_eq!(
+            share_mime_type(Path::new("no-extension")),
+            "application/octet-stream"
+        );
+    }
+
+    #[test]
+    fn decode_url_path_handles_escapes_and_rejects_nul() {
+        assert_eq!(
+            decode_url_path("/notes/a%20b.html").as_deref(),
+            Some("/notes/a b.html")
+        );
+        assert_eq!(
+            decode_url_path("/%E7%AC%94%E8%AE%B0.html").as_deref(),
+            Some("/笔记.html")
+        );
+        assert_eq!(
+            decode_url_path("/%2e%2e/secret").as_deref(),
+            Some("/../secret")
+        );
+        assert_eq!(decode_url_path("/a%2Fb").as_deref(), Some("/a/b"));
+        assert_eq!(decode_url_path("/a%zzb").as_deref(), Some("/a%zzb"));
+        assert_eq!(decode_url_path("/a%2").as_deref(), Some("/a%2"));
+        assert_eq!(decode_url_path("/a%00b"), None);
+        assert_eq!(decode_url_path("/a\0b"), None);
+    }
+
+    #[test]
+    fn resolve_share_file_serves_only_inside_root() {
+        let parent = temp_tree("share-resolve");
+        let root = parent.join("site");
+        fs::create_dir_all(root.join("notes")).unwrap();
+        fs::write(root.join("index.html"), "<h1>home</h1>").unwrap();
+        fs::write(root.join("notes/a.html"), "<p>a</p>").unwrap();
+        fs::write(root.join("notes/index.html"), "notes index").unwrap();
+        fs::write(parent.join("secret.txt"), "top secret").unwrap();
+
+        let canonical_index = root.join("index.html").canonicalize().unwrap();
+        let canonical_a = root.join("notes/a.html").canonicalize().unwrap();
+        let canonical_notes_index = root.join("notes/index.html").canonicalize().unwrap();
+
+        assert_eq!(resolve_share_file(&root, "/").unwrap(), canonical_index);
+        assert_eq!(resolve_share_file(&root, "").unwrap(), canonical_index);
+        assert_eq!(resolve_share_file(&root, "/?x=1").unwrap(), canonical_index);
+        assert_eq!(
+            resolve_share_file(&root, "/notes/a.html?v=1#top").unwrap(),
+            canonical_a
+        );
+        assert_eq!(
+            resolve_share_file(&root, "/notes").unwrap(),
+            canonical_notes_index
+        );
+        assert_eq!(
+            resolve_share_file(&root, "/notes/").unwrap(),
+            canonical_notes_index
+        );
+        assert_eq!(resolve_share_file(&root, "/missing.html"), Err(404));
+        assert_eq!(resolve_share_file(&root, "/../secret.txt"), Err(403));
+        assert_eq!(resolve_share_file(&root, "/%2e%2e/secret.txt"), Err(403));
+        assert_eq!(
+            resolve_share_file(&root, "/notes/..%2f..%2fsecret.txt"),
+            Err(403)
+        );
+        assert_eq!(
+            resolve_share_file(&root, "/notes%5c..%5csecret.txt"),
+            Err(403)
+        );
+        assert_eq!(resolve_share_file(&root, "/%00"), Err(403));
+
+        let _ = fs::remove_dir_all(&parent);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn resolve_share_file_blocks_symlink_outside_root() {
+        use std::os::unix::fs::symlink;
+        let parent = temp_tree("share-symlink");
+        let root = parent.join("site");
+        fs::create_dir_all(&root).unwrap();
+        let secret = parent.join("secret.txt");
+        fs::write(&secret, "top secret").unwrap();
+        symlink(&secret, root.join("leak.html")).unwrap();
+        assert_eq!(resolve_share_file(&root, "/leak.html"), Err(403));
+        let _ = fs::remove_dir_all(&parent);
+    }
+
+    #[test]
+    fn build_share_response_handles_methods_status_and_headers() {
+        let parent = temp_tree("share-http");
+        let root = parent.join("site");
+        fs::create_dir_all(root.join("notes")).unwrap();
+        fs::write(root.join("index.html"), "<h1>home</h1>").unwrap();
+        fs::write(root.join("notes/a.html"), "<p>a</p>").unwrap();
+        fs::write(root.join("app.css"), "body{}").unwrap();
+        fs::write(parent.join("secret.txt"), "top secret").unwrap();
+
+        let get_root = build_share_response(&root, b"GET / HTTP/1.1\r\nHost: localhost\r\n\r\n");
+        let get_root_text = share_response_text(&get_root);
+        assert!(get_root_text.starts_with("HTTP/1.1 200 OK\r\n"));
+        assert!(get_root_text.contains("Content-Type: text/html; charset=utf-8\r\n"));
+        assert!(get_root_text.contains("Cache-Control: no-store\r\n"));
+        assert!(get_root_text.contains("Connection: close\r\n"));
+        assert!(get_root_text.ends_with("\r\n\r\n<h1>home</h1>"));
+
+        let css = share_response_text(&build_share_response(
+            &root,
+            b"GET /app.css HTTP/1.1\r\n\r\n",
+        ));
+        assert!(css.starts_with("HTTP/1.1 200 OK\r\n"));
+        assert!(css.contains("Content-Type: text/css; charset=utf-8\r\n"));
+        assert!(css.ends_with("\r\n\r\nbody{}"));
+
+        let query = share_response_text(&build_share_response(
+            &root,
+            b"GET /notes/a.html?x=1 HTTP/1.1\r\n\r\n",
+        ));
+        assert!(query.ends_with("\r\n\r\n<p>a</p>"));
+
+        let missing = share_response_text(&build_share_response(
+            &root,
+            b"GET /nope.html HTTP/1.1\r\n\r\n",
+        ));
+        assert!(missing.starts_with("HTTP/1.1 404 Not Found\r\n"));
+
+        for target in ["/../secret.txt", "/%2e%2e/secret.txt"] {
+            let request = format!("GET {target} HTTP/1.1\r\n\r\n");
+            let response = build_share_response(&root, request.as_bytes());
+            let text = share_response_text(&response);
+            assert!(!text.starts_with("HTTP/1.1 200"));
+            assert!(!text.contains("top secret"));
+        }
+
+        let head = build_share_response(&root, b"HEAD / HTTP/1.1\r\n\r\n");
+        let head_text = share_response_text(&head);
+        assert!(head_text.starts_with("HTTP/1.1 200 OK\r\n"));
+        assert!(head_text.contains("Content-Length: 13\r\n"));
+        assert!(head_text.ends_with("\r\n\r\n"));
+        assert!(!head_text.contains("<h1>home</h1>"));
+
+        let post = share_response_text(&build_share_response(&root, b"POST / HTTP/1.1\r\n\r\n"));
+        assert!(post.starts_with("HTTP/1.1 405 Method Not Allowed\r\n"));
+
+        let bad = share_response_text(&build_share_response(&root, b"\r\n\r\n"));
+        assert!(bad.starts_with("HTTP/1.1 400 Bad Request\r\n"));
+
+        let _ = fs::remove_dir_all(&parent);
     }
 }

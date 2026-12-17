@@ -482,3 +482,36 @@ export async function desktopHideWindow(): Promise<void> {
   if (call === null) return;
   await call('hide_main_window');
 }
+
+export interface LanShareInfo {
+  url: string;
+  localUrl: string;
+  port: number;
+}
+
+/** 在系统临时目录创建并授权一个用于局域网分享的静态站点目录 */
+export async function desktopCreateShareTempDir(): Promise<string> {
+  const call = invoke();
+  if (call === null) throw new Error(t('当前不是桌面环境'));
+  const dir = await call<string>('create_share_temp_dir');
+  return String(dir ?? '');
+}
+
+export async function desktopStartLanShare(root: string): Promise<LanShareInfo> {
+  const call = invoke();
+  if (call === null) throw new Error(t('当前不是桌面环境'));
+  const raw = await call<unknown>('start_lan_share', { root });
+  const record = typeof raw === 'object' && raw !== null ? (raw as Record<string, unknown>) : {};
+  const rawUrl = record.url ?? record.url_url ?? record.urlUrl;
+  const url = typeof rawUrl === 'string' ? rawUrl : '';
+  const rawLocal = record.localUrl ?? record.local_url;
+  const localUrl = typeof rawLocal === 'string' ? rawLocal : url;
+  const port = typeof record.port === 'number' && Number.isFinite(record.port) ? record.port : 0;
+  return { url, localUrl, port };
+}
+
+export async function desktopStopLanShare(): Promise<void> {
+  const call = invoke();
+  if (call === null) return;
+  await call('stop_lan_share');
+}
