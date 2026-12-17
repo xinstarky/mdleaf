@@ -2333,7 +2333,7 @@ body.resizing .cm-editor {
 
 .translate-settings {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
   gap: 10px;
 }
 
@@ -2389,27 +2389,31 @@ body.resizing .cm-editor {
 .translate-providers {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 7px;
   min-width: 0;
 }
 
 .provider-group {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
+  display: grid;
+  grid-template-columns: 56px minmax(0, 1fr);
+  align-items: start;
+  gap: 8px;
   min-width: 0;
 }
 
 .provider-group-label {
+  padding-top: 5px;
   color: var(--fg-subtle);
   font-size: 11px;
   font-weight: 550;
+  line-height: 1.35;
 }
 
 .translate-presets {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
+  min-width: 0;
 }
 
 .translate-preset {
@@ -2437,23 +2441,21 @@ body.resizing .cm-editor {
 }
 
 .provider-card {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 1px;
+  display: inline-flex;
+  align-items: center;
   max-width: 100%;
   min-width: 0;
-  padding: 6px 11px;
-  border-radius: 10px;
+  padding: 5px 12px;
+  border-radius: 999px;
   line-height: 1.35;
-  text-align: left;
+  text-align: center;
+  white-space: nowrap;
 }
 
 .provider-name {
   font-size: 12px;
   font-weight: 600;
 }
-
 
 .translate-key-row {
   display: flex;
@@ -2516,11 +2518,17 @@ body.resizing .cm-editor {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 6px 10px;
   min-width: 0;
 }
 
+.translate-test-row #translate-test-button {
+  margin-left: auto;
+  flex: 0 0 auto;
+}
+
 .translate-test-status {
+  flex: 1 1 160px;
   color: var(--fg-muted);
   font-size: 11.5px;
   line-height: 1.5;

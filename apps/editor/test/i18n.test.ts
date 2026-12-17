@@ -206,6 +206,17 @@ describe('i18n', () => {
     );
   });
 
+  it('翻译设置底部精简说明文案有英文映射', () => {
+    setUiLanguage('en');
+    expect(
+      t(
+        'API 地址填到 /v1 等兼容路径即可（可省略 /chat/completions），选择「自定义接口」可连接任意 OpenAI 兼容端点；本地服务（Ollama）API Key 可留空。',
+      ),
+    ).toBe(
+      'Set the API address to the compatible base path such as /v1 (/chat/completions may be omitted), or choose “Custom endpoint” to connect to any OpenAI-compatible endpoint; the API key may be left empty for local services (Ollama).',
+    );
+  });
+
   it('工作区面板静态文案会被翻译，动态文件名不会被翻译', () => {
     const body = /<body[^>]*>([\s\S]*)<\/body>/iu.exec(indexHtml)?.[1] ?? '';
     document.body.innerHTML = body.replace(/<(link|script)\b[^>]*>/giu, '');

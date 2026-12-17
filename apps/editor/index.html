@@ -660,7 +660,6 @@
                 <div class="setting-field">
                   <div class="setting-field-head">
                     <label for="translate-model">模型</label>
-                    <span class="setting-field-note">点击「获取模型」加载，也可自定义输入</span>
                   </div>
                   <div class="translate-model-row">
                     <div class="language-picker model-picker">
@@ -691,12 +690,12 @@
                   </div>
                   <textarea id="translate-glossary" class="setting-input translate-glossary" data-translate-setting="translateGlossary" rows="3" placeholder="OpenAI=OpenAI&#10;提示块=callout" spellcheck="false"></textarea>
                 </div>
-                <p id="translate-config-status" class="translate-config-status setting-field-wide" role="status"></p>
                 <div class="translate-test-row setting-field-wide">
-                  <button type="button" id="translate-test-button" class="btn ghost small">测试连接</button>
+                  <p id="translate-config-status" class="translate-config-status" role="status"></p>
                   <span id="translate-test-status" class="translate-test-status" role="status" hidden></span>
+                  <button type="button" id="translate-test-button" class="btn ghost small">测试连接</button>
                 </div>
-                <p class="translate-settings-note">API 地址填到 /v1 等兼容路径即可（可省略 /chat/completions）；填写 API Key 后点击「获取模型」加载可用模型，也可直接输入任意模型 ID；本地服务（Ollama）API Key 可留空；选择「自定义接口」可连接任意 OpenAI 兼容端点。</p>
+                <p class="translate-settings-note">API 地址填到 /v1 等兼容路径即可（可省略 /chat/completions），选择「自定义接口」可连接任意 OpenAI 兼容端点；本地服务（Ollama）API Key 可留空。</p>
               </div>
             </section>
           </section>

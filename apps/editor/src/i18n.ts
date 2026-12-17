@@ -569,7 +569,6 @@ const EN: Record<string, string> = {
   自定义接口: 'Custom endpoint',
   Ollama: 'Ollama',
   选择模型: 'Choose model',
-  '点击「获取模型」加载，也可自定义输入': 'Click “Fetch models” to load, or enter a custom model',
   '输入模型 ID': 'Enter model ID',
   '没有匹配的模型，可直接输入自定义模型': 'No matching models; you can type a custom model',
   '尚未获取模型，可点击「获取模型」或直接输入模型 ID':
@@ -600,8 +599,8 @@ const EN: Record<string, string> = {
   选择目标语言: 'Choose target language',
   '仅保存在本机，本地服务可留空': 'Stored only on this device; leave empty for local services',
   留空按界面语言: 'Empty follows UI language',
-  'API 地址填到 /v1 等兼容路径即可（可省略 /chat/completions）；填写 API Key 后点击「获取模型」加载可用模型，也可直接输入任意模型 ID；本地服务（Ollama）API Key 可留空；选择「自定义接口」可连接任意 OpenAI 兼容端点。':
-    'Set the API address to the compatible base path such as /v1 (/chat/completions may be omitted); enter the API key and click “Fetch models” to load available models, or type any custom model ID; the API key may be left empty for local services (Ollama); choose “Custom endpoint” to connect to any OpenAI-compatible endpoint.',
+  'API 地址填到 /v1 等兼容路径即可（可省略 /chat/completions），选择「自定义接口」可连接任意 OpenAI 兼容端点；本地服务（Ollama）API Key 可留空。':
+    'Set the API address to the compatible base path such as /v1 (/chat/completions may be omitted), or choose “Custom endpoint” to connect to any OpenAI-compatible endpoint; the API key may be left empty for local services (Ollama).',
   '没有匹配的语言，可直接输入自定义语言': 'No matching language; you can type a custom language',
   模型: 'Model',
   默认目标语言: 'Default target language',
