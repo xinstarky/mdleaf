@@ -1,5 +1,10 @@
 import katex from 'katex';
-import { type ExportTemplateId, findExportTemplate } from './export-templates.js';
+import {
+  type ExportLayoutOptions,
+  type ExportTemplateId,
+  findExportPaper,
+  findExportTemplate,
+} from './export-templates.js';
 import { t } from './i18n.js';
 
 const EXPORT_CSS = `:root{color-scheme:light dark;--bg:#fff;--fg:#26231f;--muted:#6b665f;--line:#e5e1da;--soft:#f4f2ee;--accent:#2563eb;--code:#f7f6f3}
@@ -74,6 +79,16 @@ pre.mermaid svg{max-width:100%;height:auto}
  */
 const EXPORT_CSP =
   "default-src 'none'; img-src 'self' data: blob: https: http:; style-src 'unsafe-inline'; font-src 'self' data:; base-uri 'none'; form-action 'none'";
+
+const LAYOUT_CSS = `.export-header{max-width:46rem;margin:0 auto;padding:.75rem 1.25rem;color:var(--muted);font-size:.85rem;border-bottom:1px solid var(--line)}
+.export-footer{max-width:46rem;margin:2rem auto 0;padding:.75rem 1.25rem;color:var(--muted);font-size:.85rem;border-top:1px solid var(--line)}
+.export-toc{max-width:46rem;margin:1.5rem auto;padding:.8rem 1.1rem;border:1px solid var(--line);border-radius:10px;background:var(--soft)}
+.export-toc strong{display:block;margin-bottom:.35rem}
+.export-toc ul{margin:.2em 0;padding-left:1.2em}
+.export-toc li{margin:.2em 0}
+.export-toc a{border:0}
+.export-toc .toc-level-2{margin-left:1em}
+.export-toc .toc-level-3{margin-left:2em}`;
 
 export const escapeHtml = (text: string): string =>
   text.replace(
@@ -154,7 +169,24 @@ async function inlineImages(clone: HTMLElement, resolve: ImageDataResolver): Pro
  * 用当前预览的最终 DOM（含高亮 / 图表 / 公式）生成独立 HTML。
  * 传入 resolveImage 时，桌面端会把本地图片转成 data URL，导出的单文件可独立分发。
  */
-export function buildExportDocument(title: string, bodyHtml: string, extraCss?: string): string {
+export function buildExportDocument(
+  title: string,
+  bodyHtml: string,
+  extraCss?: string,
+  layout?: ExportLayoutOptions,
+): string {
+  const header = layout?.header?.trim() ?? '';
+  const footer = layout?.footer?.trim() ?? '';
+  const paper = layout?.paper === undefined ? undefined : findExportPaper(layout.paper);
+  const hasLayout =
+    header !== '' || footer !== '' || paper !== undefined || layout?.includeToc === true;
+  const layoutCss = hasLayout
+    ? `${LAYOUT_CSS}${paper === undefined ? '' : `\n${paper.pageRule}`}`
+    : '';
+  const headerHtml =
+    header === '' ? '' : `<header class="export-header">${escapeHtml(header)}</header>\n`;
+  const footerHtml =
+    footer === '' ? '' : `\n<footer class="export-footer">${escapeHtml(footer)}</footer>`;
   return `<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
@@ -162,13 +194,41 @@ export function buildExportDocument(title: string, bodyHtml: string, extraCss?: 
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <meta http-equiv="Content-Security-Policy" content="${EXPORT_CSP}" />
 <title>${escapeHtml(title)}</title>
-<style>${EXPORT_CSS}${extraCss ?? ''}</style>
+<style>${EXPORT_CSS}${extraCss ?? ''}${layoutCss === '' ? '' : `\n${layoutCss}`}</style>
 </head>
 <body>
-${bodyHtml}
+${headerHtml}${bodyHtml}${footerHtml}
 </body>
 </html>
 `;
+}
+
+function buildTocHtml(cleaned: HTMLElement): string {
+  const headings = [...cleaned.querySelectorAll('h1, h2, h3')];
+  const used = new Set<string>();
+  for (const element of cleaned.querySelectorAll('[id]')) {
+    const id = element.getAttribute('id');
+    if (id !== null && id !== '') used.add(id);
+  }
+  let counter = 0;
+  const items = headings
+    .map((heading) => {
+      let id = heading.getAttribute('id') ?? '';
+      if (id === '') {
+        do {
+          counter += 1;
+          id = `export-heading-${counter}`;
+        } while (used.has(id));
+        heading.setAttribute('id', id);
+        used.add(id);
+      }
+      const level = Number.parseInt(heading.tagName.slice(1), 10);
+      const levelClass = level > 1 ? ` class="toc-level-${level}"` : '';
+      const text = heading.textContent?.trim() ?? '';
+      return `<li${levelClass}><a href="#${escapeHtml(id)}">${escapeHtml(text)}</a></li>`;
+    })
+    .join('');
+  return `<nav class="export-toc"><strong>目录</strong><ul>${items}</ul></nav>`;
 }
 
 export async function standaloneHtml(
@@ -176,12 +236,17 @@ export async function standaloneHtml(
   preview: HTMLElement,
   resolveImage?: ImageDataResolver,
   templateId: ExportTemplateId = 'default',
+  layout?: ExportLayoutOptions,
 ): Promise<string> {
   const clone = preview.cloneNode(true) as HTMLElement;
   if (resolveImage !== undefined) await inlineImages(clone, resolveImage);
-  const body = cleanClone(clone).innerHTML;
+  const cleaned = cleanClone(clone);
+  const content =
+    layout?.includeToc === true
+      ? `${buildTocHtml(cleaned)}\n${cleaned.innerHTML}`
+      : cleaned.innerHTML;
   const template = findExportTemplate(templateId);
-  return buildExportDocument(title, `<main>\n${body}</main>`, template?.css);
+  return buildExportDocument(title, `<main>\n${content}</main>`, template?.css, layout);
 }
 
 export function exportFileName(name: string): string {
@@ -191,6 +256,17 @@ export function exportFileName(name: string): string {
 
 export function downloadFile(name: string, content: string, mime: string): void {
   const blob = new Blob([content], { type: `${mime};charset=utf-8` });
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = name;
+  anchor.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+export function downloadBinaryFile(name: string, bytes: Uint8Array, mime: string): void {
+  const copy = new Uint8Array(bytes);
+  const blob = new Blob([copy.buffer], { type: mime });
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement('a');
   anchor.href = url;

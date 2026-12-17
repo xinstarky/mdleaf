@@ -16,6 +16,8 @@ import { container, footnote, frontmatter, headingIds, math, mermaid, toc } from
 import { type AiApplyMode, type AiScopeLabel, createAiDialog } from './ai-dialog.js';
 import { type AiWritingAction, aiWritingActionLabel } from './ai-writing.js';
 import { type BlockAnchor, blockAnchors, blockAnchorsOf } from './anchors.js';
+import { type BatchExportFormat, exportBatchWorkspace } from './batch-export.js';
+import { createBatchExportDialog } from './batch-export-dialog.js';
 import { createBatchTranslateDialog } from './batch-translate-dialog.js';
 import { bilingualFileName, buildBilingualHtml } from './bilingual-export.js';
 import {
@@ -24,6 +26,7 @@ import {
   desktopDeleteWorkspaceEntry,
   desktopFileStamp,
   desktopHideWindow,
+  desktopHtmlToPdf,
   desktopInitialFile,
   desktopListen,
   desktopListWorkspace,
@@ -36,10 +39,12 @@ import {
   desktopRenameWorkspaceEntry,
   desktopReplaceWorkspace,
   desktopSave,
+  desktopSaveDocument,
   desktopSearchWorkspace,
   desktopSetAlwaysOnTop,
   desktopSetWindowTheme,
   desktopWindowTheme,
+  desktopWriteText,
   HTML_FILTER,
   inDesktop,
   nameOf,
@@ -54,6 +59,7 @@ import { createCsvDialog } from './csv-dialog.js';
 import { csvToMarkdownTable } from './csv-table.js';
 import { CUSTOM_THEME_MAX_LENGTH, sanitizeCustomCss } from './custom-theme.js';
 import { editRange } from './diff.js';
+import { buildDocx } from './docx.js';
 import {
   aiApply,
   aiCancel,
@@ -78,6 +84,11 @@ import {
   batchClose,
   batchDialog,
   batchError,
+  batchExportCancel,
+  batchExportClose,
+  batchExportDialog,
+  batchExportFormat,
+  batchExportRun,
   batchLanguage,
   batchList,
   batchRun,
@@ -117,8 +128,12 @@ import {
   exportThemeCancel,
   exportThemeClose,
   exportThemeDialog,
+  exportThemeFooter,
+  exportThemeHeader,
+  exportThemePaper,
   exportThemeRun,
   exportThemeSelect,
+  exportThemeToc,
   fileNameEl,
   focusExit,
   frontmatterCard,
@@ -318,10 +333,10 @@ import {
   type WorkspaceSession,
 } from './draft.js';
 import { createEditor, type EditorCommand, type EditorHandle } from './editor.js';
+import { buildEpub } from './epub.js';
 import { errorMessage } from './errors.js';
-import { downloadFile, exportFileName, standaloneHtml } from './export.js';
-import type { ExportTemplateId } from './export-templates.js';
-import { createExportThemeDialog } from './export-theme-dialog.js';
+import { downloadBinaryFile, downloadFile, exportFileName, standaloneHtml } from './export.js';
+import { createExportThemeDialog, type ExportDialogConfig } from './export-theme-dialog.js';
 import { createExternalFileWatch, type ExternalFileWatch } from './external-file-watch.js';
 import {
   addHistorySnapshot,
@@ -1397,10 +1412,25 @@ const exportThemeDialogBox = createExportThemeDialog({
     dialog: exportThemeDialog,
     closeButton: exportThemeClose,
     select: exportThemeSelect,
+    tocCheckbox: exportThemeToc,
+    headerInput: exportThemeHeader,
+    footerInput: exportThemeFooter,
+    paperSelect: exportThemePaper,
     cancelButton: exportThemeCancel,
     runButton: exportThemeRun,
   },
-  onExport: (templateId) => void exportDocument(templateId),
+  onExport: (config) => void exportDocument(config),
+});
+
+const batchExportDialogBox = createBatchExportDialog({
+  elements: {
+    dialog: batchExportDialog,
+    formatSelect: batchExportFormat,
+    closeButton: batchExportClose,
+    cancelButton: batchExportCancel,
+    runButton: batchExportRun,
+  },
+  onExport: (format) => void runBatchExport(format),
 });
 
 const imageRenameDialogBox = createImageRenameDialog({
@@ -3467,7 +3497,9 @@ function scheduleAutosave(delay = AUTOSAVE_DELAY_MS): void {
   }, delay);
 }
 
-async function exportDocument(templateId: ExportTemplateId = 'default'): Promise<void> {
+async function exportDocument(
+  config: ExportDialogConfig = { templateId: 'default', layout: {} },
+): Promise<void> {
   if (!requireLicense()) return;
   const name = exportFileName(fileName);
   const title = fileName.replace(/\.(md|markdown|mdx|txt)$/iu, '');
@@ -3477,7 +3509,8 @@ async function exportDocument(templateId: ExportTemplateId = 'default'): Promise
     title === '' ? t('未命名') : title,
     previewEl,
     imageTools.resolveExportImage,
-    templateId,
+    config.templateId,
+    config.layout,
   );
   try {
     if (inDesktop()) {
@@ -3490,6 +3523,123 @@ async function exportDocument(templateId: ExportTemplateId = 'default'): Promise
   } catch (error) {
     if (!isAbort(error))
       toast(t('导出失败：{error}', { error: errorMessage(error) }), 'error', 4200);
+  }
+}
+
+function documentBaseName(): string {
+  const base = fileName.replace(/\.(md|markdown|mdx|txt)$/iu, '');
+  return base === '' ? t('未命名') : base;
+}
+
+async function exportWord(): Promise<void> {
+  if (!requireLicense()) return;
+  try {
+    await renderAllMermaid(previewEl, previewOptions());
+    const base = documentBaseName();
+    const bytes = buildDocx(previewEl, base);
+    if (inDesktop()) {
+      const target = await desktopSaveDocument(`${base}.docx`, bytes, 'docx');
+      if (target !== null) toast(t('已导出 {name}', { name: nameOf(target) }), 'success');
+    } else {
+      downloadBinaryFile(
+        `${base}.docx`,
+        bytes,
+        'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      );
+      toast(t('已导出 Word 文档'), 'success');
+    }
+  } catch (error) {
+    if (!isAbort(error))
+      toast(t('导出失败：{error}', { error: errorMessage(error) }), 'error', 4200);
+  }
+}
+
+async function exportEpub(): Promise<void> {
+  if (!requireLicense()) return;
+  try {
+    await renderAllMermaid(previewEl, previewOptions());
+    const base = documentBaseName();
+    const bytes = buildEpub(previewEl, base);
+    if (inDesktop()) {
+      const target = await desktopSaveDocument(`${base}.epub`, bytes, 'epub');
+      if (target !== null) toast(t('已导出 {name}', { name: nameOf(target) }), 'success');
+    } else {
+      downloadBinaryFile(`${base}.epub`, bytes, 'application/epub+zip');
+      toast(t('已导出 EPUB'), 'success');
+    }
+  } catch (error) {
+    if (!isAbort(error))
+      toast(t('导出失败：{error}', { error: errorMessage(error) }), 'error', 4200);
+  }
+}
+
+function normalizePathForCompare(path: string): string {
+  return path.replace(/\\/gu, '/').replace(/\/+$/u, '').toLowerCase();
+}
+
+async function buildStandaloneFromMarkdown(markdown: string, name: string): Promise<string> {
+  const container = document.createElement('div');
+  container.className = 'markdown-body';
+  container.innerHTML = renderMarkdownFragment(markdown);
+  const options: PreviewOptions = {
+    theme,
+    math: settings.math,
+    mermaid: settings.mermaid,
+  };
+  decoratePreviewNodes([container], options);
+  await renderAllMermaid(container, options);
+  const title = name.replace(/\.(md|markdown|mdx|txt)$/iu, '');
+  return standaloneHtml(title === '' ? t('未命名') : title, container, undefined, 'default', {});
+}
+
+function batchExportWorkspace(): void {
+  if (!requireLicense()) return;
+  if (!inDesktop()) {
+    toast(t('批量导出仅在桌面端可用'), 'warning', 3200);
+    return;
+  }
+  const sourceRoot = workspaceController?.root() ?? null;
+  if (sourceRoot === null) {
+    toast(t('请先打开工作区文件夹'), 'warning', 3200);
+    return;
+  }
+  batchExportDialogBox.open();
+}
+
+async function runBatchExport(format: BatchExportFormat): Promise<void> {
+  const sourceRoot = workspaceController?.root() ?? null;
+  if (sourceRoot === null) {
+    toast(t('请先打开工作区文件夹'), 'warning', 3200);
+    return;
+  }
+  try {
+    const destDir = await desktopPickFolder();
+    if (destDir === null) return;
+    if (normalizePathForCompare(destDir) === normalizePathForCompare(sourceRoot)) {
+      toast(t('输出文件夹不能与工作区相同'), 'warning', 3200);
+      return;
+    }
+    const result = await exportBatchWorkspace({
+      sourceRoot,
+      destDir,
+      format,
+      listFiles: desktopListWorkspace,
+      renderHtml: async (file) => {
+        const doc = await desktopRead(file);
+        return buildStandaloneFromMarkdown(doc.contents, doc.name);
+      },
+      writeText: desktopWriteText,
+      htmlToPdf: desktopHtmlToPdf,
+    });
+    toast(
+      t('已导出 {html} 个 HTML、{pdf} 个 PDF', { html: result.html, pdf: result.pdf }),
+      'success',
+    );
+    if (result.failed.length > 0) {
+      toast(t('{count} 个文件导出失败', { count: result.failed.length }), 'warning', 4200);
+    }
+  } catch (error) {
+    toast(t('批量导出失败：{error}', { error: errorMessage(error) }), 'error', 4200);
   }
 }
 
@@ -4210,7 +4360,7 @@ window.addEventListener('keydown', (event) => {
   startPresentation();
 });
 
-const routeMenu = createMenuRouter({
+const baseRouteMenu = createMenuRouter({
   onNew: () => void newFile(),
   onOpen: () => void openFile(),
   onOpenFolder: () => void openWorkspaceFolder(),
@@ -4289,6 +4439,22 @@ const routeMenu = createMenuRouter({
   onView: (mode) => setView(mode),
 });
 
+function routeMenu(id: string): boolean {
+  if (id === 'export-docx') {
+    void exportWord();
+    return true;
+  }
+  if (id === 'export-epub') {
+    void exportEpub();
+    return true;
+  }
+  if (id === 'export-folder') {
+    batchExportWorkspace();
+    return true;
+  }
+  return baseRouteMenu(id);
+}
+
 /* ---------------- 命令面板 ---------------- */
 
 function paletteCommands(): readonly PaletteCommand[] {
@@ -4340,6 +4506,24 @@ function paletteCommands(): readonly PaletteCommand[] {
       hint: '',
       keywords: 'export theme html template',
       run: () => routeMenu('export-themed'),
+    },
+    {
+      label: t('导出 Word (DOCX)…'),
+      hint: '',
+      keywords: 'docx word export',
+      run: () => routeMenu('export-docx'),
+    },
+    {
+      label: t('导出 EPUB…'),
+      hint: '',
+      keywords: 'epub ebook export',
+      run: () => routeMenu('export-epub'),
+    },
+    {
+      label: t('批量导出工作区…'),
+      hint: '',
+      keywords: 'batch export folder workspace',
+      run: () => routeMenu('export-folder'),
     },
     {
       label: t('导出双语对照…'),

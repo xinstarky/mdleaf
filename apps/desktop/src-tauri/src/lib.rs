@@ -2,6 +2,7 @@ use serde::Deserialize;
 use std::ffi::OsString;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
 use std::sync::Mutex;
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
@@ -17,6 +18,8 @@ const TEXT_EXTENSIONS: [&str; 5] = ["md", "markdown", "mdx", "txt", "html"];
 const BINARY_EXTENSIONS: [&str; 8] = ["png", "jpg", "jpeg", "gif", "webp", "svg", "bmp", "avif"];
 const MARKDOWN_EXTENSIONS: [&str; 4] = ["md", "markdown", "mdx", "txt"];
 const HTML_EXTENSIONS: [&str; 2] = ["html", "htm"];
+const DOCUMENT_EXTENSIONS: [&str; 2] = ["docx", "epub"];
+const PDF_EXTENSIONS: [&str; 1] = ["pdf"];
 
 /// 授权条目的持久化与内存上限，避免这份清单无限增长。
 const GRANT_LIMIT: usize = 64;
@@ -429,6 +432,8 @@ fn save_filter(kind: &str) -> Result<(&'static str, &'static [&'static str]), St
     match kind {
         "markdown" => Ok(("Markdown", &MARKDOWN_EXTENSIONS)),
         "html" => Ok(("HTML", &HTML_EXTENSIONS)),
+        "docx" => Ok(("Word", &["docx"])),
+        "epub" => Ok(("EPUB", &["epub"])),
         other => Err(format!("未知的保存类型: {other}")),
     }
 }
@@ -1504,6 +1509,111 @@ fn write_binary(
     fs::write(&target, bytes).map_err(|error| format!("{}: {error}", target.display()))
 }
 
+/// 写导出的 DOCX / EPUB 二进制文档。
+#[tauri::command]
+fn write_document_binary(
+    path: String,
+    bytes: Vec<u8>,
+    grants: tauri::State<'_, Grants>,
+) -> Result<(), String> {
+    if bytes.len() as u64 > 100 * 1024 * 1024 {
+        return Err("导出文件超过 100 MB 上限".to_string());
+    }
+    let target = prepare_write(&path, &DOCUMENT_EXTENSIONS, &grants)?;
+    fs::write(&target, bytes).map_err(|error| format!("{}: {error}", target.display()))
+}
+
+/// 无头浏览器候选路径：依次检查 Edge 与 Chrome 的常见安装位置。
+fn headless_browser_candidates() -> Vec<PathBuf> {
+    let mut candidates = Vec::new();
+    for variable in ["PROGRAMFILES(X86)", "PROGRAMFILES", "LOCALAPPDATA"] {
+        let Some(base) = std::env::var_os(variable) else {
+            continue;
+        };
+        let base = PathBuf::from(base);
+        candidates.push(
+            base.join("Microsoft")
+                .join("Edge")
+                .join("Application")
+                .join("msedge.exe"),
+        );
+        candidates.push(
+            base.join("Google")
+                .join("Chrome")
+                .join("Application")
+                .join("chrome.exe"),
+        );
+    }
+    candidates
+}
+
+fn find_headless_browser() -> Option<PathBuf> {
+    headless_browser_candidates()
+        .into_iter()
+        .find(|path| path.is_file())
+}
+
+/// 把本地路径转成 file URL，对空格、`#`、`?`、`%` 与非 ASCII 做百分号编码。
+fn file_url(path: &Path) -> String {
+    let raw = path.to_string_lossy().replace('\\', "/");
+    let mut encoded = String::new();
+    for byte in raw.bytes() {
+        match byte {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' | b'/' | b':' => {
+                encoded.push(byte as char)
+            }
+            _ => encoded.push_str(&format!("%{byte:02X}")),
+        }
+    }
+    if raw.starts_with('/') {
+        format!("file://{encoded}")
+    } else {
+        format!("file:///{encoded}")
+    }
+}
+
+/// 用本机 Edge / Chrome 无头模式把 HTML 字符串打印成 PDF。
+#[tauri::command]
+fn html_to_pdf(
+    html: String,
+    pdf_path: String,
+    grants: tauri::State<'_, Grants>,
+) -> Result<(), String> {
+    let pdf = prepare_write(&pdf_path, &PDF_EXTENSIONS, &grants)?;
+    let Some(browser) = find_headless_browser() else {
+        return Err("未找到可用的 Edge 或 Chrome 浏览器，无法生成 PDF".to_string());
+    };
+    let timestamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|duration| duration.as_millis())
+        .unwrap_or(0);
+    let temp_html = std::env::temp_dir().join(format!(
+        "mdleaf-pdf-{}-{}.html",
+        std::process::id(),
+        timestamp
+    ));
+    fs::write(&temp_html, html).map_err(|error| format!("无头浏览器生成 PDF 失败: {error}"))?;
+    let url = file_url(&temp_html);
+    let status = Command::new(&browser)
+        .arg("--headless=new")
+        .arg("--disable-gpu")
+        .arg("--no-pdf-header-footer")
+        .arg("--print-to-pdf")
+        .arg(&pdf)
+        .arg(&url)
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status();
+    let succeeded = matches!(status, Ok(result) if result.success())
+        && pdf.metadata().map(|meta| meta.len() > 0).unwrap_or(false);
+    let _ = fs::remove_file(&temp_html);
+    if !succeeded {
+        let _ = fs::remove_file(&pdf);
+        return Err("无头浏览器生成 PDF 失败".to_string());
+    }
+    Ok(())
+}
+
 /// 判断二进制文件是否存在且位于可读授权范围内（用于图片资产重名检测）。
 #[tauri::command]
 fn binary_exists(path: String, grants: tauri::State<'_, Grants>) -> Result<bool, String> {
@@ -2067,6 +2177,8 @@ pub fn run() {
             read_binary,
             write_text,
             write_binary,
+            write_document_binary,
+            html_to_pdf,
             binary_exists,
             rename_binary,
             open_external,
@@ -2108,6 +2220,23 @@ mod tests {
         assert!(ensure_extension(Path::new("a.MD"), &MARKDOWN_EXTENSIONS).is_ok());
         assert!(ensure_extension(Path::new("a.exe"), &MARKDOWN_EXTENSIONS).is_err());
         assert!(ensure_extension(Path::new("no-extension"), &MARKDOWN_EXTENSIONS).is_err());
+    }
+
+    #[test]
+    fn document_save_filters_use_matching_extensions() {
+        assert_eq!(save_filter("docx").unwrap(), ("Word", &["docx"][..]));
+        assert_eq!(save_filter("epub").unwrap(), ("EPUB", &["epub"][..]));
+        assert!(save_filter("pdf").is_err());
+    }
+
+    #[test]
+    fn file_url_encodes_special_characters() {
+        let url = file_url(Path::new(r"C:\Users\a b\笔记#1?.html"));
+        assert_eq!(url, "file:///C:/Users/a%20b/%E7%AC%94%E8%AE%B0%231%3F.html");
+        assert_eq!(
+            file_url(Path::new("/tmp/a b.html")),
+            "file:///tmp/a%20b.html"
+        );
     }
 
     #[test]

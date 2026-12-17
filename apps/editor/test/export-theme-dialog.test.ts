@@ -11,15 +11,34 @@ function setup() {
   const { dialog, showModal, close } = fakeDialog();
   const closeButton = document.createElement('button');
   const select = document.createElement('select');
+  const tocCheckbox = document.createElement('input');
+  tocCheckbox.type = 'checkbox';
+  const headerInput = document.createElement('input');
+  const footerInput = document.createElement('input');
+  const paperSelect = document.createElement('select');
   const cancelButton = document.createElement('button');
   const runButton = document.createElement('button');
-  document.body.append(dialog, closeButton, select, cancelButton, runButton);
+  document.body.append(
+    dialog,
+    closeButton,
+    select,
+    tocCheckbox,
+    headerInput,
+    footerInput,
+    paperSelect,
+    cancelButton,
+    runButton,
+  );
 
   const onExport = vi.fn();
   const elements: ExportThemeDialogElements = {
     dialog,
     closeButton,
     select,
+    tocCheckbox,
+    headerInput,
+    footerInput,
+    paperSelect,
     cancelButton,
     runButton,
   };
@@ -31,6 +50,10 @@ function setup() {
     close,
     closeButton,
     select,
+    tocCheckbox,
+    headerInput,
+    footerInput,
+    paperSelect,
     cancelButton,
     runButton,
     onExport,
@@ -43,9 +66,13 @@ afterEach(() => {
 });
 
 describe('export-theme-dialog', () => {
-  it('打开时填充模板选项并默认选中 default', () => {
+  it('打开时填充模板与纸张选项并重置默认值', () => {
     const ctx = setup();
     ctx.select.innerHTML = '<option value="stale">stale</option>';
+    ctx.paperSelect.innerHTML = '<option value="stale">stale</option>';
+    ctx.tocCheckbox.checked = true;
+    ctx.headerInput.value = '旧页眉';
+    ctx.footerInput.value = '旧页脚';
     ctx.controller.open();
     expect(ctx.showModal).toHaveBeenCalledTimes(1);
     const options = [...ctx.select.options];
@@ -56,6 +83,19 @@ describe('export-theme-dialog', () => {
       '深色演示',
     ]);
     expect(ctx.select.value).toBe('default');
+
+    const papers = [...ctx.paperSelect.options];
+    expect(papers.map((option) => option.value)).toEqual(['a4', 'a4-landscape', 'letter', 'a5']);
+    expect(papers.map((option) => option.textContent)).toEqual([
+      'A4 纵向',
+      'A4 横向',
+      'Letter 纵向',
+      'A5 纵向',
+    ]);
+    expect(ctx.paperSelect.value).toBe('a4');
+    expect(ctx.tocCheckbox.checked).toBe(false);
+    expect(ctx.headerInput.value).toBe('');
+    expect(ctx.footerInput.value).toBe('');
   });
 
   it('英文界面下选项文案使用翻译', () => {
@@ -67,14 +107,32 @@ describe('export-theme-dialog', () => {
       'Warm paper reading',
       'Dark presentation',
     ]);
+    expect([...ctx.paperSelect.options].map((option) => option.textContent)).toEqual([
+      'A4 portrait',
+      'A4 landscape',
+      'Letter portrait',
+      'A5 portrait',
+    ]);
   });
 
-  it('选择模板后点击导出回调对应 id 并关闭对话框', () => {
+  it('填写模板与布局选项后点击导出回调对应配置并关闭对话框', () => {
     const ctx = setup();
     ctx.controller.open();
     ctx.select.value = 'paper';
+    ctx.tocCheckbox.checked = true;
+    ctx.headerInput.value = '  我的页眉  ';
+    ctx.footerInput.value = ' 页脚 ';
+    ctx.paperSelect.value = 'letter';
     ctx.runButton.click();
-    expect(ctx.onExport).toHaveBeenCalledWith('paper');
+    expect(ctx.onExport).toHaveBeenCalledWith({
+      templateId: 'paper',
+      layout: {
+        includeToc: true,
+        header: '我的页眉',
+        footer: '页脚',
+        paper: 'letter',
+      },
+    });
     expect(ctx.close).toHaveBeenCalledTimes(1);
   });
 

@@ -285,6 +285,31 @@ export async function desktopReadBinary(path: string): Promise<Uint8Array> {
   return Uint8Array.from(bytes);
 }
 
+export async function desktopSaveDocument(
+  defaultName: string,
+  bytes: Uint8Array,
+  kind: 'docx' | 'epub',
+): Promise<string | null> {
+  const call = invoke();
+  if (call === null) return null;
+  const picked = await call<string | null>('pick_save_path', { kind, defaultName });
+  if (typeof picked !== 'string' || picked === '') return null;
+  await call('write_document_binary', { path: picked, bytes: Array.from(bytes) });
+  return picked;
+}
+
+export async function desktopWriteText(path: string, contents: string): Promise<void> {
+  const call = invoke();
+  if (call === null) throw new Error(t('当前不是桌面环境'));
+  await call('write_text', { path, contents });
+}
+
+export async function desktopHtmlToPdf(html: string, pdfPath: string): Promise<void> {
+  const call = invoke();
+  if (call === null) throw new Error(t('当前不是桌面环境'));
+  await call('html_to_pdf', { html, pdfPath });
+}
+
 export async function desktopWriteBinary(path: string, bytes: Uint8Array): Promise<void> {
   const call = invoke();
   if (call === null) throw new Error(t('当前不是桌面环境'));

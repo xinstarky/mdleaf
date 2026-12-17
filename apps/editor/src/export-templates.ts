@@ -28,3 +28,37 @@ export const EXPORT_TEMPLATES: readonly ExportTemplate[] = [
 export function findExportTemplate(id: string): ExportTemplate | undefined {
   return EXPORT_TEMPLATES.find((template) => template.id === id);
 }
+
+export type ExportPaperId = 'a4' | 'a4-landscape' | 'letter' | 'a5';
+
+export interface ExportPaperSize {
+  id: ExportPaperId;
+  label: string;
+  pageRule: string;
+}
+
+export const EXPORT_PAPER_SIZES: readonly ExportPaperSize[] = [
+  { id: 'a4', label: 'A4 纵向', pageRule: '@page{size:A4 portrait;margin:16mm 15mm 18mm}' },
+  {
+    id: 'a4-landscape',
+    label: 'A4 横向',
+    pageRule: '@page{size:A4 landscape;margin:12mm 14mm 14mm}',
+  },
+  {
+    id: 'letter',
+    label: 'Letter 纵向',
+    pageRule: '@page{size:Letter portrait;margin:16mm 15mm 18mm}',
+  },
+  { id: 'a5', label: 'A5 纵向', pageRule: '@page{size:A5 portrait;margin:14mm 12mm 16mm}' },
+];
+
+export interface ExportLayoutOptions {
+  includeToc?: boolean;
+  header?: string;
+  footer?: string;
+  paper?: ExportPaperId;
+}
+
+export function findExportPaper(id: string): ExportPaperSize | undefined {
+  return EXPORT_PAPER_SIZES.find((paper) => paper.id === id);
+}

@@ -42,7 +42,10 @@
           <div class="menu-sep"></div>
           <button type="button" class="menu-row" role="menuitem" data-menu-id="export"><span class="menu-check"></span><span class="menu-label">导出 HTML…</span><span class="menu-accel">Ctrl Shift E</span></button>
           <button type="button" class="menu-row" role="menuitem" data-menu-id="export-themed"><span class="menu-check"></span><span class="menu-label">导出主题 HTML…</span></button>
+          <button type="button" class="menu-row" role="menuitem" data-menu-id="export-docx"><span class="menu-check"></span><span class="menu-label">导出 Word (DOCX)…</span></button>
+          <button type="button" class="menu-row" role="menuitem" data-menu-id="export-epub"><span class="menu-check"></span><span class="menu-label">导出 EPUB…</span></button>
           <button type="button" class="menu-row" role="menuitem" data-menu-id="export-bilingual"><span class="menu-check"></span><span class="menu-label">导出双语对照…</span></button>
+          <button type="button" class="menu-row" role="menuitem" data-menu-id="export-folder"><span class="menu-check"></span><span class="menu-label">批量导出工作区…</span></button>
           <button type="button" class="menu-row" role="menuitem" data-menu-id="print"><span class="menu-check"></span><span class="menu-label">打印预览 / 保存为 PDF…</span><span class="menu-accel">Ctrl P</span></button>
           <div class="menu-sep desktop-only"></div>
           <button type="button" class="menu-row desktop-only" role="menuitem" data-menu-id="quit"><span class="menu-check"></span><span class="menu-label">退出</span><span class="menu-accel">Ctrl Q</span></button>
@@ -1057,9 +1060,29 @@
       <label for="export-theme-select">模板</label>
       <select id="export-theme-select" class="setting-input"></select>
     </div>
+    <div class="field"><label class="export-check"><input type="checkbox" id="export-theme-toc" /><span>包含目录</span></label></div>
+    <div class="field"><label for="export-theme-header">页眉</label><input id="export-theme-header" class="setting-input" type="text" placeholder="可选，显示在导出文档顶部" autocomplete="off" /></div>
+    <div class="field"><label for="export-theme-footer">页脚</label><input id="export-theme-footer" class="setting-input" type="text" placeholder="可选，显示在导出文档底部" autocomplete="off" /></div>
+    <div class="field"><label for="export-theme-paper">纸张</label><select id="export-theme-paper" class="setting-input"></select></div>
     <div class="dialog-actions">
       <button type="button" id="export-theme-cancel" class="btn ghost">取消</button>
       <button type="button" id="export-theme-run" class="btn primary">导出</button>
+    </div>
+  </dialog>
+
+  <dialog id="batch-export-dialog" class="dialog export-theme-dialog" aria-label="批量导出工作区">
+    <header class="dialog-head">
+      <h2>批量导出工作区</h2>
+      <button type="button" id="batch-export-close" class="icon-button" aria-label="关闭批量导出工作区"><span data-icon="x"></span></button>
+    </header>
+    <p class="export-theme-hint">把当前工作区中的全部 Markdown 文件导出到所选文件夹（保留相对目录结构）。PDF 由本机 Edge / Chrome 无头模式生成。</p>
+    <div class="field">
+      <label for="batch-export-format">导出格式</label>
+      <select id="batch-export-format" class="setting-input"></select>
+    </div>
+    <div class="dialog-actions">
+      <button type="button" id="batch-export-cancel" class="btn ghost">取消</button>
+      <button type="button" id="batch-export-run" class="btn primary">选择输出文件夹并导出</button>
     </div>
   </dialog>
 

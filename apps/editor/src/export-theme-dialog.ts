@@ -1,4 +1,11 @@
-import { EXPORT_TEMPLATES, type ExportTemplateId } from './export-templates.js';
+import {
+  EXPORT_PAPER_SIZES,
+  EXPORT_TEMPLATES,
+  type ExportLayoutOptions,
+  type ExportPaperId,
+  type ExportTemplateId,
+  findExportPaper,
+} from './export-templates.js';
 import { t } from './i18n.js';
 
 export interface ExportThemeDialogElements {
@@ -7,11 +14,20 @@ export interface ExportThemeDialogElements {
   select: HTMLSelectElement;
   cancelButton: HTMLButtonElement;
   runButton: HTMLButtonElement;
+  tocCheckbox: HTMLInputElement;
+  headerInput: HTMLInputElement;
+  footerInput: HTMLInputElement;
+  paperSelect: HTMLSelectElement;
+}
+
+export interface ExportDialogConfig {
+  templateId: ExportTemplateId;
+  layout: ExportLayoutOptions;
 }
 
 export interface ExportThemeDialogOptions {
   elements: ExportThemeDialogElements;
-  onExport: (templateId: ExportTemplateId) => void;
+  onExport: (config: ExportDialogConfig) => void;
 }
 
 export interface ExportThemeDialog {
@@ -30,13 +46,31 @@ export function createExportThemeDialog(options: ExportThemeDialogOptions): Expo
       elements.select.append(option);
     }
     elements.select.value = 'default';
+
+    elements.paperSelect.replaceChildren();
+    for (const paper of EXPORT_PAPER_SIZES) {
+      const option = document.createElement('option');
+      option.value = paper.id;
+      option.textContent = t(paper.label);
+      elements.paperSelect.append(option);
+    }
+    elements.paperSelect.value = 'a4';
   }
 
   function run(): void {
     const id = elements.select.value;
     const template = EXPORT_TEMPLATES.find((candidate) => candidate.id === id);
     const templateId: ExportTemplateId = template?.id ?? 'default';
-    options.onExport(templateId);
+    const paper = findExportPaper(elements.paperSelect.value);
+    options.onExport({
+      templateId,
+      layout: {
+        includeToc: elements.tocCheckbox.checked,
+        header: elements.headerInput.value.trim(),
+        footer: elements.footerInput.value.trim(),
+        paper: paper?.id ?? ('a4' as ExportPaperId),
+      },
+    });
     elements.dialog.close();
   }
 
@@ -60,6 +94,9 @@ export function createExportThemeDialog(options: ExportThemeDialogOptions): Expo
   return {
     open(): void {
       fillOptions();
+      elements.tocCheckbox.checked = false;
+      elements.headerInput.value = '';
+      elements.footerInput.value = '';
       if (!elements.dialog.open) elements.dialog.showModal();
       elements.select.focus();
     },

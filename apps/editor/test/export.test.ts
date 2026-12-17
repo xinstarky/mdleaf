@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { describe, expect, it } from 'vitest';
-import { exportFileName, standaloneHtml } from '../src/export.js';
+import { buildExportDocument, exportFileName, standaloneHtml } from '../src/export.js';
 
 function preview(): HTMLElement {
   const root = document.createElement('div');
@@ -74,6 +74,63 @@ describe('standalone HTML export', () => {
     expect(exportFileName('note.md')).toBe('note.html');
     expect(exportFileName('note.MARKDOWN')).toBe('note.html');
     expect(exportFileName('未命名')).toBe('未命名.html');
+  });
+
+  it('导出布局选项生成目录、页眉页脚与纸张样式', async () => {
+    const html = await standaloneHtml('标题', preview(), undefined, 'default', {
+      includeToc: true,
+      header: '我的页眉',
+      footer: '页脚',
+      paper: 'a4',
+    });
+    expect(html).toContain('class="export-toc"');
+    expect(html).toContain('<strong>目录</strong>');
+    expect(html).toContain('<li class="toc-level-2"><a href="#top">标题</a></li>');
+    expect(html).toContain('<header class="export-header">我的页眉</header>');
+    expect(html).toContain('<footer class="export-footer">页脚</footer>');
+    expect(html.indexOf('class="export-header"')).toBeLessThan(html.indexOf('<main>'));
+    expect(html.indexOf('class="export-footer"')).toBeGreaterThan(html.indexOf('</main>'));
+    expect(html).toContain('@page{size:A4 portrait;margin:16mm 15mm 18mm}');
+    const tocIndex = html.indexOf('class="export-toc"');
+    const headingIndex = html.indexOf('<h2 id="top">');
+    expect(tocIndex).toBeLessThan(headingIndex);
+
+    const letter = await standaloneHtml('标题', preview(), undefined, 'default', {
+      paper: 'letter',
+    });
+    expect(letter).toContain('@page{size:Letter portrait');
+    const landscape = await standaloneHtml('标题', preview(), undefined, 'default', {
+      paper: 'a4-landscape',
+    });
+    expect(landscape).toContain('@page{size:A4 landscape');
+    const a5 = await standaloneHtml('标题', preview(), undefined, 'default', { paper: 'a5' });
+    expect(a5).toContain('@page{size:A5 portrait');
+  });
+
+  it('目录为缺失 id 的标题补锚点并转义页眉页脚', async () => {
+    const root = document.createElement('div');
+    root.innerHTML = '<h1>无 id 标题</h1><h3>三级</h3><p>正文</p>';
+    const html = await standaloneHtml('标题', root, undefined, 'default', {
+      includeToc: true,
+      header: '<b>页眉</b> & "引号"',
+      footer: '页脚 <i>',
+    });
+    expect(html).toContain('id="export-heading-1"');
+    expect(html).toContain('href="#export-heading-1"');
+    expect(html).toContain('<li class="toc-level-3"><a href="#export-heading-2">三级</a></li>');
+    expect(html).toContain('&lt;b&gt;页眉&lt;/b&gt; &amp; &quot;引号&quot;');
+    expect(html).toContain('&lt;i&gt;');
+    expect(html).not.toContain('<b>页眉</b>');
+  });
+
+  it('不传 layout 或传空 layout 时输出保持不变', async () => {
+    const withoutLayout = await standaloneHtml('标题', preview());
+    expect(withoutLayout).not.toContain('export-header');
+    expect(withoutLayout).not.toContain('export-toc');
+    expect(withoutLayout).not.toContain('@page{');
+    const emptyLayout = await standaloneHtml('标题', preview(), undefined, 'default', {});
+    expect(emptyLayout).toBe(withoutLayout);
+    expect(buildExportDocument('标题', '<main>x</main>')).toContain('<main>x</main>');
   });
 });
 
