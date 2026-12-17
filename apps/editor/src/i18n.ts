@@ -548,7 +548,6 @@ const EN: Record<string, string> = {
   取消生成: 'Cancel generation',
   上下文: 'Context',
   续写上下文: 'Continuation context',
-  'AI 上下文': 'AI context',
   '原文 · {scope}': 'Source · {scope}',
   插入续写: 'Insert continuation',
   插入到光标后: 'Insert at cursor',
@@ -586,8 +585,6 @@ const EN: Record<string, string> = {
   '测试中…': 'Testing…',
   '正在测试连接…': 'Testing connection…',
   '连接成功，翻译服务可用': 'Connected; the translation service is available',
-  '使用 OpenAI 兼容接口翻译文档；仅在点击翻译或开启预览译文时，把文档内容发送到下方配置的端点。':
-    'Translate documents with an OpenAI-compatible API. Document content is sent to the configured endpoint only when you click Translate or enable the translated preview.',
   '翻译与 AI 服务': 'Translation & AI',
   '使用 OpenAI 兼容（Chat Completions）接口提供翻译与 AI 写作，支持主流服务商预设；仅在点击翻译、开启预览译文或执行 AI 写作动作时，将相应内容发送到下方配置的端点。':
     'Use OpenAI-compatible (Chat Completions) APIs for translation and AI writing, with presets for popular providers. Content is sent to the configured endpoint only when you click Translate, enable the translated preview, or run an AI writing action.',
@@ -645,7 +642,6 @@ const EN: Record<string, string> = {
   // ---------- 本地历史版本 ----------
   历史版本: 'History',
   '历史版本…': 'History…',
-  查看历史版本: 'View history versions',
   关闭历史版本: 'Close history',
   暂无历史版本: 'No history versions yet',
   历史版本列表: 'History versions',

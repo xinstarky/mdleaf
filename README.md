@@ -26,7 +26,6 @@ tooling/                            CommonMark / GFM 语料跑测、无 DOM 护�
 ## 快速开始
 
 以下构建步骤面向私有仓库的内部开发者（需要仓库访问权限）；对外用户通过购买平台获取构建后的安装包 / 便携版，无需本地构建。
-源码托管在本机私有 Gitea：Web 地址 <http://localhost:3000/xinstarky/mdleaf>，数据目录 `D:\gitea`。
 
 ```bash
 git clone ssh://git@127.0.0.1:2222/xinstarky/mdleaf.git

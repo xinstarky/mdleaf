@@ -456,20 +456,6 @@ fn ensure_extension(path: &Path, allowed: &[&str]) -> Result<(), String> {
     }
 }
 
-/// 保存对话框允许用户不写扩展名；写入时放行，读取仍然要求白名单扩展名。
-///
-/// 注意：`write_text` 已经不再使用这条宽松规则（无扩展名写入是启动目录持久化的
-/// 入口），扩展名缺失改由 `pick_save_path` 按过滤器补齐。保留此函数与它的单元测试，
-/// 是为了把"曾经允许留空"这件事记在测试里，等确认没有回归风险后再连同测试删除。
-#[allow(dead_code)]
-fn ensure_extension_allow_empty(path: &Path, allowed: &[&str]) -> Result<(), String> {
-    if extension_of(path).is_empty() {
-        Ok(())
-    } else {
-        ensure_extension(path, allowed)
-    }
-}
-
 fn is_workspace_markdown(path: &Path) -> bool {
     let extension = extension_of(path);
     !extension.is_empty() && MARKDOWN_EXTENSIONS.contains(&extension.as_str())
@@ -1554,13 +1540,6 @@ mod tests {
         assert!(ensure_extension(Path::new("a.MD"), &MARKDOWN_EXTENSIONS).is_ok());
         assert!(ensure_extension(Path::new("a.exe"), &MARKDOWN_EXTENSIONS).is_err());
         assert!(ensure_extension(Path::new("no-extension"), &MARKDOWN_EXTENSIONS).is_err());
-    }
-
-    #[test]
-    fn save_dialog_may_omit_extension() {
-        assert!(ensure_extension_allow_empty(Path::new("README"), &TEXT_EXTENSIONS).is_ok());
-        assert!(ensure_extension_allow_empty(Path::new("README.md"), &TEXT_EXTENSIONS).is_ok());
-        assert!(ensure_extension_allow_empty(Path::new("README.exe"), &TEXT_EXTENSIONS).is_err());
     }
 
     #[test]
