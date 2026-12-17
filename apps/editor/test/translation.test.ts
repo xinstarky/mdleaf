@@ -10,6 +10,9 @@ import {
   effectiveTargetLanguage,
   findProviderByBaseUrl,
   findProviderById,
+  listModels,
+  modelsUrl,
+  normalizeTranslationBaseUrl,
   parseGlossary,
   stripCodeFence,
   TRANSLATION_PROVIDERS,
@@ -90,6 +93,43 @@ describe('translation config', () => {
     expect(findProviderById('deepseek')?.id).toBe('deepseek');
   });
 
+  it('规范化 API 地址用于服务商匹配', () => {
+    expect(normalizeTranslationBaseUrl(' HTTPS://API.Example.com/v1/chat/completions/ ')).toBe(
+      'https://api.example.com/v1',
+    );
+    expect(normalizeTranslationBaseUrl('http://127.0.0.1:11434/v1//')).toBe(
+      'http://127.0.0.1:11434/v1',
+    );
+  });
+
+  it('modelsUrl 拼接 /models，兼容 /chat/completions 后缀', () => {
+    expect(modelsUrl('https://api.deepseek.com')).toBe('https://api.deepseek.com/models');
+    expect(modelsUrl('https://api.openai.com/v1')).toBe('https://api.openai.com/v1/models');
+    expect(modelsUrl('https://x/v1/chat/completions')).toBe('https://x/v1/models');
+    expect(modelsUrl('https://generativelanguage.googleapis.com/v1beta/openai/')).toBe(
+      'https://generativelanguage.googleapis.com/v1beta/openai/models',
+    );
+    expect(modelsUrl('http://127.0.0.1:11434/v1')).toBe('http://127.0.0.1:11434/v1/models');
+    expect(modelsUrl('https://api.example.com/v1/#frag')).toBe('https://api.example.com/v1/models');
+  });
+
+  it('modelsUrl 拒绝空地址与非法地址', () => {
+    expect(() => modelsUrl('')).toThrow(TranslationError);
+    try {
+      modelsUrl('');
+    } catch (error) {
+      expect((error as TranslationError).code).toBe('missing-config');
+    }
+    for (const bad of ['not a url', 'file:///tmp/x', 'javascript:alert(1)']) {
+      expect(() => modelsUrl(bad)).toThrow(TranslationError);
+    }
+    try {
+      modelsUrl('file:///tmp/x');
+    } catch (error) {
+      expect((error as TranslationError).code).toBe('invalid-url');
+    }
+  });
+
   it('服务商目录包含 8 家主流服务商且字段完整', () => {
     expect(TRANSLATION_PROVIDERS).toHaveLength(8);
     const ids = TRANSLATION_PROVIDERS.map((provider) => provider.id);
@@ -163,7 +203,6 @@ describe('translation config', () => {
       expect(provider.label).toBe(expected[provider.id]?.label);
       expect(provider.baseUrl).toBe(expected[provider.id]?.baseUrl);
       expect(provider.defaultModel).toBe(expected[provider.id]?.defaultModel);
-      expect(provider.models).toContain(provider.defaultModel);
       expect(provider.keyPlaceholder).not.toBe('');
       expect(TRANSLATION_PROVIDERS.find((p) => p.baseUrl === provider.baseUrl)).toBe(provider);
     }
@@ -435,12 +474,131 @@ describe('translateMarkdown', () => {
   it('错误文案按 code 映射为可读提示', () => {
     expect(describeTranslationError(new TranslationError('auth', 'x'))).toContain('API Key');
     expect(describeTranslationError(new TranslationError('rate-limit', 'x'))).toContain('频繁');
+    expect(describeTranslationError(new TranslationError('empty-models', 'x'))).toBe(
+      '未从服务获取到任何可用模型',
+    );
     expect(
       describeTranslationError(
         new TranslationError('http', 'x', { status: 404, detail: 'no model' }),
       ),
     ).toBe('翻译服务返回错误（HTTP 404）：no model');
     expect(describeTranslationError(new Error('boom'))).toBe('翻译失败：boom');
+  });
+});
+
+describe('listModels', () => {
+  it('请求 GET /models 并去重、排序模型 ID', async () => {
+    const fetchImpl = vi.fn(async () =>
+      jsonResponse({ data: [{ id: 'b' }, { id: 'a' }, { id: 'a' }, { id: '' }, { foo: 1 }] }),
+    );
+    const result = await listModels({
+      baseUrl: 'https://api.example.com/v1',
+      apiKey: 'sk-test',
+      fetchImpl,
+    });
+    expect(result).toEqual(['a', 'b']);
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchImpl.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe('https://api.example.com/v1/models');
+    expect(init.method).toBe('GET');
+    const headers = init.headers as Record<string, string>;
+    expect(headers.Accept).toBe('application/json');
+    expect(headers.Authorization).toBe('Bearer sk-test');
+  });
+
+  it('API Key 为空时不带 Authorization', async () => {
+    const fetchImpl = vi.fn(async () => jsonResponse({ data: [{ id: 'm' }] }));
+    await listModels({ baseUrl: 'http://127.0.0.1:11434/v1', apiKey: '  ', fetchImpl });
+    const [, init] = fetchImpl.mock.calls[0] as unknown as [string, RequestInit];
+    expect((init.headers as Record<string, string>).Authorization).toBeUndefined();
+  });
+
+  it('兼容 models 数组与字符串项、name 字段', async () => {
+    const fetchImpl = vi.fn(async () =>
+      jsonResponse({ models: [{ name: 'x' }, { id: 'y' }, ' z ', { id: '' }, 42] }),
+    );
+    await expect(
+      listModels({ baseUrl: 'https://api.example.com/v1', apiKey: 'k', fetchImpl }),
+    ).resolves.toEqual(['x', 'y', 'z']);
+
+    const stringsFetch = vi.fn(async () => jsonResponse({ data: ['b', 'a'] }));
+    await expect(
+      listModels({ baseUrl: 'https://api.example.com/v1', apiKey: 'k', fetchImpl: stringsFetch }),
+    ).resolves.toEqual(['a', 'b']);
+  });
+
+  it('401/429/500 错误分类并带上服务端消息', async () => {
+    const auth = vi.fn(async () => jsonResponse({ error: { message: 'bad key' } }, 401));
+    await expect(
+      listModels({ baseUrl: 'https://x/v1', apiKey: 'k', fetchImpl: auth }),
+    ).rejects.toMatchObject({ code: 'auth', status: 401, detail: 'bad key' });
+
+    const rate = vi.fn(async () => jsonResponse({ error: { message: 'slow down' } }, 429));
+    await expect(
+      listModels({ baseUrl: 'https://x/v1', apiKey: 'k', fetchImpl: rate }),
+    ).rejects.toMatchObject({ code: 'rate-limit', status: 429 });
+
+    const server = vi.fn(async () => jsonResponse({ error: { message: 'boom' } }, 500));
+    await expect(
+      listModels({ baseUrl: 'https://x/v1', apiKey: 'k', fetchImpl: server }),
+    ).rejects.toMatchObject({ code: 'http', status: 500, detail: 'boom' });
+  });
+
+  it('非 JSON、空列表与网络失败分别报错', async () => {
+    const badJson = vi.fn(async () => new Response('<html>oops</html>', { status: 200 }));
+    await expect(
+      listModels({ baseUrl: 'https://x/v1', apiKey: 'k', fetchImpl: badJson }),
+    ).rejects.toMatchObject({ code: 'invalid-response' });
+
+    const empty = vi.fn(async () => jsonResponse({ data: [{ id: ' ' }, { foo: 1 }] }));
+    await expect(
+      listModels({ baseUrl: 'https://x/v1', apiKey: 'k', fetchImpl: empty }),
+    ).rejects.toMatchObject({ code: 'empty-models' });
+
+    const invalidShape = vi.fn(async () => jsonResponse({ nope: [] }));
+    await expect(
+      listModels({ baseUrl: 'https://x/v1', apiKey: 'k', fetchImpl: invalidShape }),
+    ).rejects.toMatchObject({ code: 'empty-models' });
+
+    const network = vi.fn(async () => {
+      throw new TypeError('Failed to fetch');
+    });
+    await expect(
+      listModels({ baseUrl: 'https://x/v1', apiKey: 'k', fetchImpl: network }),
+    ).rejects.toMatchObject({ code: 'network' });
+  });
+
+  it('外部取消归为 aborted，超时归为 timeout', async () => {
+    const controller = new AbortController();
+    const abortFetch = vi.fn(
+      (_url: string, init?: RequestInit) =>
+        new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () => {
+            reject(new DOMException('Aborted', 'AbortError'));
+          });
+          controller.abort();
+        }),
+    );
+    await expect(
+      listModels({
+        baseUrl: 'https://x/v1',
+        apiKey: 'k',
+        fetchImpl: abortFetch,
+        signal: controller.signal,
+      }),
+    ).rejects.toMatchObject({ code: 'aborted' });
+
+    const timeoutFetch = vi.fn(
+      (_url: string, init?: RequestInit) =>
+        new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () => {
+            reject(new DOMException('Aborted', 'AbortError'));
+          });
+        }),
+    );
+    await expect(
+      listModels({ baseUrl: 'https://x/v1', apiKey: 'k', fetchImpl: timeoutFetch, timeoutMs: 10 }),
+    ).rejects.toMatchObject({ code: 'timeout' });
   });
 });
 

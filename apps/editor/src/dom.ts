@@ -178,6 +178,9 @@ export const translateConfigStatus: HTMLParagraphElement =
   byId<HTMLParagraphElement>('translate-config-status');
 export const translateTestButton: HTMLButtonElement =
   byId<HTMLButtonElement>('translate-test-button');
+export const translateFetchModelsButton: HTMLButtonElement = byId<HTMLButtonElement>(
+  'translate-fetch-models-button',
+);
 export const translateTestStatus: HTMLSpanElement = byId<HTMLSpanElement>('translate-test-status');
 export const translatePresetButtons: HTMLButtonElement[] = [
   ...document.querySelectorAll<HTMLButtonElement>('[data-translate-preset]'),

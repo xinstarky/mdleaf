@@ -5,6 +5,8 @@ import {
   describeTranslationError,
   findProviderByBaseUrl,
   findProviderById,
+  listModels,
+  normalizeTranslationBaseUrl,
   type TranslationConfig,
   type TranslationProvider,
   translateMarkdown,
@@ -18,6 +20,7 @@ interface TranslateSettingsElements {
   apiKeyToggle: HTMLButtonElement;
   configStatus: HTMLElement;
   testButton: HTMLButtonElement;
+  fetchModelsButton: HTMLButtonElement;
   testStatus: HTMLElement;
   dialog: HTMLDialogElement;
 }
@@ -26,6 +29,13 @@ export interface TranslateTestOptions {
   config: TranslationConfig;
   targetLanguage: string;
   text: string;
+  signal: AbortSignal;
+  timeoutMs: number;
+}
+
+export interface FetchModelsOptions {
+  baseUrl: string;
+  apiKey: string;
   signal: AbortSignal;
   timeoutMs: number;
 }
@@ -40,8 +50,11 @@ export interface TranslateSettingsOptions {
   getProviderId: () => string;
   /** 当前默认目标语言。 */
   getTarget: () => string;
-  /** 当前服务商的推荐模型列表变化时回调（无匹配服务商时为空数组）。 */
+  /** 模型选项变化时回调（清空或获取到新列表时）。 */
   onModelOptionsChange?: (models: readonly string[]) => void;
+  /** 成功获取模型并同步模型选项后回调，供宿主打开下拉框。 */
+  onModelsFetched?: (models: readonly string[]) => void;
+  fetchModels?: (options: FetchModelsOptions) => Promise<string[]>;
   translate?: (options: TranslateTestOptions) => Promise<string>;
 }
 
@@ -75,12 +88,23 @@ export function createTranslateSettings(
   options: TranslateSettingsOptions,
 ): TranslateSettingsController {
   const { elements } = options;
-  let testAborter: AbortController | null = null;
-  let testId = 0;
-  let testing = false;
+  let aborter: AbortController | null = null;
+  let opId = 0;
+  let busy: 'test' | 'models' | null = null;
+  let fetchedModels: readonly string[] = [];
+  let fetchedBaseUrl = '';
 
   const runTest =
     options.translate ?? ((testOptions: TranslateTestOptions) => translateMarkdown(testOptions));
+  const fetchModelsImpl =
+    options.fetchModels ??
+    ((fetchOptions: FetchModelsOptions) =>
+      listModels({
+        baseUrl: fetchOptions.baseUrl,
+        apiKey: fetchOptions.apiKey,
+        signal: fetchOptions.signal,
+        timeoutMs: fetchOptions.timeoutMs,
+      }));
 
   function syncPresets(): void {
     const provider = findProviderByBaseUrl(elements.baseUrlInput.value);
@@ -96,7 +120,14 @@ export function createTranslateSettings(
     }
     elements.apiKeyInput.placeholder = t(provider?.keyPlaceholder ?? 'sk-…');
     elements.modelInput.placeholder = provider?.defaultModel ?? t('输入模型 ID');
-    options.onModelOptionsChange?.(provider?.models ?? []);
+    if (
+      fetchedBaseUrl !== '' &&
+      normalizeTranslationBaseUrl(elements.baseUrlInput.value) !== fetchedBaseUrl
+    ) {
+      fetchedModels = [];
+      fetchedBaseUrl = '';
+      options.onModelOptionsChange?.([]);
+    }
   }
 
   function syncKeyToggle(): void {
@@ -134,10 +165,13 @@ export function createTranslateSettings(
     syncConfigStatus();
   }
 
-  function setTesting(next: boolean): void {
-    testing = next;
-    elements.testButton.disabled = next;
-    elements.testButton.textContent = t(next ? '测试中…' : '测试连接');
+  function setBusy(kind: 'test' | 'models' | null): void {
+    busy = kind;
+    const active = kind !== null;
+    elements.testButton.disabled = active;
+    elements.fetchModelsButton.disabled = active;
+    elements.testButton.textContent = t(kind === 'test' ? '测试中…' : '测试连接');
+    elements.fetchModelsButton.textContent = t(kind === 'models' ? '获取中…' : '获取模型');
   }
 
   function setTestStatus(message: string, tone: 'info' | 'success' | 'error'): void {
@@ -146,21 +180,21 @@ export function createTranslateSettings(
     elements.testStatus.hidden = message === '';
   }
 
-  function cancelTest(): void {
-    testId += 1;
-    if (testAborter !== null) {
-      testAborter.abort();
-      testAborter = null;
+  function cancelOperation(): void {
+    opId += 1;
+    if (aborter !== null) {
+      aborter.abort();
+      aborter = null;
     }
-    if (testing) setTesting(false);
+    if (busy !== null) setBusy(null);
   }
 
   function runConnectionTest(): void {
-    cancelTest();
-    const id = testId;
+    cancelOperation();
+    const id = opId;
     const controller = new AbortController();
-    testAborter = controller;
-    setTesting(true);
+    aborter = controller;
+    setBusy('test');
     setTestStatus(t('正在测试连接…'), 'info');
 
     void runTest({
@@ -171,16 +205,55 @@ export function createTranslateSettings(
       timeoutMs: TEST_TIMEOUT_MS,
     }).then(
       () => {
-        if (id !== testId) return;
-        testAborter = null;
-        setTesting(false);
+        if (id !== opId) return;
+        aborter = null;
+        setBusy(null);
         setTestStatus(t('连接成功，翻译服务可用'), 'success');
       },
       (error: unknown) => {
-        if (id !== testId) return;
-        testAborter = null;
+        if (id !== opId) return;
+        aborter = null;
         if (controller.signal.aborted) return;
-        setTesting(false);
+        setBusy(null);
+        setTestStatus(describeTranslationError(error), 'error');
+      },
+    );
+  }
+
+  function runFetchModels(): void {
+    cancelOperation();
+    const baseUrl = elements.baseUrlInput.value.trim();
+    if (baseUrl === '') {
+      setTestStatus(t('请先填写 API 地址'), 'error');
+      return;
+    }
+    const id = opId;
+    const controller = new AbortController();
+    aborter = controller;
+    setBusy('models');
+    setTestStatus(t('正在获取模型…'), 'info');
+
+    void fetchModelsImpl({
+      baseUrl,
+      apiKey: elements.apiKeyInput.value,
+      signal: controller.signal,
+      timeoutMs: TEST_TIMEOUT_MS,
+    }).then(
+      (models) => {
+        if (id !== opId) return;
+        aborter = null;
+        setBusy(null);
+        fetchedModels = [...models];
+        fetchedBaseUrl = normalizeTranslationBaseUrl(baseUrl);
+        options.onModelOptionsChange?.(fetchedModels);
+        setTestStatus(t('已获取 {count} 个模型', { count: String(models.length) }), 'success');
+        options.onModelsFetched?.(fetchedModels);
+      },
+      (error: unknown) => {
+        if (id !== opId) return;
+        aborter = null;
+        if (controller.signal.aborted) return;
+        setBusy(null);
         setTestStatus(describeTranslationError(error), 'error');
       },
     );
@@ -218,18 +291,25 @@ export function createTranslateSettings(
     runConnectionTest();
   });
 
+  elements.fetchModelsButton.addEventListener('click', () => {
+    runFetchModels();
+  });
+
   elements.dialog.addEventListener('close', () => {
-    cancelTest();
+    cancelOperation();
     setTestStatus('', 'info');
   });
 
   return {
     refresh,
     reset(): void {
-      cancelTest();
+      cancelOperation();
       setTestStatus('', 'info');
       elements.apiKeyInput.type = 'password';
       syncKeyToggle();
+      fetchedModels = [];
+      fetchedBaseUrl = '';
+      options.onModelOptionsChange?.([]);
       refresh();
     },
   };

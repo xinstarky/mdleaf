@@ -1,7 +1,11 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { setUiLanguage } from '../src/i18n.js';
-import { createTranslateSettings, type TranslateTestOptions } from '../src/translate-settings.js';
+import {
+  createTranslateSettings,
+  type FetchModelsOptions,
+  type TranslateTestOptions,
+} from '../src/translate-settings.js';
 import {
   CUSTOM_PROVIDER_ID,
   findProviderById,
@@ -29,6 +33,7 @@ function setup() {
   const apiKeyToggle = document.createElement('button');
   const configStatus = document.createElement('p');
   const testButton = document.createElement('button');
+  const fetchModelsButton = document.createElement('button');
   const testStatus = document.createElement('span');
   testStatus.hidden = true;
   const presetButtons = [
@@ -51,11 +56,16 @@ function setup() {
     apiKeyToggle,
     configStatus,
     testButton,
+    fetchModelsButton,
     testStatus,
     ...presetButtons,
   );
 
   const translate = vi.fn<(options: TranslateTestOptions) => Promise<string>>(async () => '你好');
+  const fetchModels = vi.fn<(options: FetchModelsOptions) => Promise<string[]>>(async () => [
+    'm1',
+    'm2',
+  ]);
   let providerId = '';
   const applyPreset = vi.fn((provider: { id: string }) => {
     providerId = provider.id;
@@ -64,6 +74,7 @@ function setup() {
     providerId = CUSTOM_PROVIDER_ID;
   });
   const onModelOptionsChange = vi.fn();
+  const onModelsFetched = vi.fn();
 
   const controller = createTranslateSettings({
     elements: {
@@ -74,6 +85,7 @@ function setup() {
       apiKeyToggle,
       configStatus,
       testButton,
+      fetchModelsButton,
       testStatus,
       dialog,
     },
@@ -82,6 +94,8 @@ function setup() {
     getProviderId: () => providerId,
     getTarget: () => 'English',
     onModelOptionsChange,
+    onModelsFetched,
+    fetchModels,
     translate,
   });
 
@@ -100,13 +114,16 @@ function setup() {
     apiKeyToggle,
     configStatus,
     testButton,
+    fetchModelsButton,
     testStatus,
     presetButtons,
     buttonById,
     translate,
+    fetchModels,
     applyPreset,
     applyCustom,
     onModelOptionsChange,
+    onModelsFetched,
     setProviderId: (id: string) => {
       providerId = id;
     },
@@ -139,7 +156,7 @@ describe('translate-settings', () => {
     expect(deepseek.getAttribute('aria-pressed')).toBe('true');
     expect(ctx.configStatus.textContent).toBe('已配置');
     expect(ctx.configStatus.dataset.tone).toBe('success');
-    expect(ctx.onModelOptionsChange).toHaveBeenLastCalledWith(provider?.models);
+    expect(ctx.onModelOptionsChange).not.toHaveBeenCalled();
     expect(ctx.apiKeyInput.placeholder).toBe('sk-…');
     expect(ctx.modelInput.placeholder).toBe('deepseek-flash');
   });
@@ -152,10 +169,7 @@ describe('translate-settings', () => {
     const deepseek = ctx.buttonById('deepseek');
     expect(deepseek.classList.contains('active')).toBe(true);
     expect(deepseek.getAttribute('aria-pressed')).toBe('true');
-    expect(ctx.onModelOptionsChange).toHaveBeenLastCalledWith([
-      'deepseek-flash',
-      'deepseek-v4-pro',
-    ]);
+    expect(ctx.onModelOptionsChange).not.toHaveBeenCalled();
     expect(ctx.modelInput.placeholder).toBe('deepseek-flash');
 
     ctx.baseUrlInput.value = 'https://api.deepseek.com/chat/completions';
@@ -175,7 +189,7 @@ describe('translate-settings', () => {
       expect(button.classList.contains('active')).toBe(false);
       expect(button.getAttribute('aria-pressed')).toBe('false');
     }
-    expect(ctx.onModelOptionsChange).toHaveBeenLastCalledWith([]);
+    expect(ctx.onModelOptionsChange).not.toHaveBeenCalled();
     expect(ctx.apiKeyInput.placeholder).toBe('sk-…');
     expect(ctx.modelInput.placeholder).toBe('输入模型 ID');
   });
@@ -191,7 +205,7 @@ describe('translate-settings', () => {
     expect(deepseek.getAttribute('aria-pressed')).toBe('true');
     expect(custom.classList.contains('active')).toBe(false);
     expect(custom.getAttribute('aria-pressed')).toBe('false');
-    expect(ctx.onModelOptionsChange).toHaveBeenLastCalledWith(findProviderById('deepseek')?.models);
+    expect(ctx.onModelOptionsChange).not.toHaveBeenCalled();
   });
 
   it('清空地址且 providerId 非 custom 时没有激活卡片', () => {
@@ -202,7 +216,7 @@ describe('translate-settings', () => {
       expect(button.classList.contains('active')).toBe(false);
       expect(button.getAttribute('aria-pressed')).toBe('false');
     }
-    expect(ctx.onModelOptionsChange).toHaveBeenLastCalledWith([]);
+    expect(ctx.onModelOptionsChange).not.toHaveBeenCalled();
   });
 
   it('providerId 为 custom 且地址为空时仍激活自定义卡片', () => {
@@ -212,7 +226,7 @@ describe('translate-settings', () => {
     const custom = ctx.buttonById(CUSTOM_PROVIDER_ID);
     expect(custom.classList.contains('active')).toBe(true);
     expect(custom.getAttribute('aria-pressed')).toBe('true');
-    expect(ctx.onModelOptionsChange).toHaveBeenLastCalledWith([]);
+    expect(ctx.onModelOptionsChange).not.toHaveBeenCalled();
     expect(ctx.apiKeyInput.placeholder).toBe('sk-…');
     expect(ctx.modelInput.placeholder).toBe('输入模型 ID');
   });
@@ -224,7 +238,7 @@ describe('translate-settings', () => {
     const custom = ctx.buttonById(CUSTOM_PROVIDER_ID);
     expect(custom.classList.contains('active')).toBe(true);
     expect(custom.getAttribute('aria-pressed')).toBe('true');
-    expect(ctx.onModelOptionsChange).toHaveBeenLastCalledWith([]);
+    expect(ctx.onModelOptionsChange).not.toHaveBeenCalled();
     expect(ctx.apiKeyInput.placeholder).toBe('sk-…');
     expect(ctx.modelInput.placeholder).toBe('输入模型 ID');
     expect(ctx.configStatus.textContent).toBe('未配置：缺少 API 地址、模型');
@@ -259,7 +273,7 @@ describe('translate-settings', () => {
     expect(ctx.applyCustom).toHaveBeenCalledWith('https://api.example.com/v1', 'my-model');
     const custom = ctx.buttonById(CUSTOM_PROVIDER_ID);
     expect(custom.classList.contains('active')).toBe(true);
-    expect(ctx.onModelOptionsChange).toHaveBeenLastCalledWith([]);
+    expect(ctx.onModelOptionsChange).not.toHaveBeenCalled();
     expect(ctx.configStatus.textContent).toBe('已配置');
     expect(ctx.configStatus.dataset.tone).toBe('success');
   });
@@ -269,16 +283,12 @@ describe('translate-settings', () => {
     ctx.buttonById('gemini').click();
     expect(ctx.apiKeyInput.placeholder).toBe('AIza…');
     expect(ctx.modelInput.placeholder).toBe('gemini-3.8-flash');
-    expect(ctx.onModelOptionsChange).toHaveBeenLastCalledWith(findProviderById('gemini')?.models);
+    expect(ctx.onModelOptionsChange).not.toHaveBeenCalled();
 
     ctx.buttonById('ollama').click();
     expect(ctx.apiKeyInput.placeholder).toBe('本地可留空');
     expect(ctx.modelInput.placeholder).toBe('qwen3:8b');
-    expect(ctx.onModelOptionsChange).toHaveBeenLastCalledWith([
-      'qwen3:8b',
-      'gpt-oss:20b',
-      'llama3.1',
-    ]);
+    expect(ctx.onModelOptionsChange).not.toHaveBeenCalled();
   });
 
   it('切换界面语言后 refresh 会重新翻译占位提示', () => {
@@ -405,5 +415,120 @@ describe('translate-settings', () => {
     await flush();
     expect(ctx.testStatus.textContent).toBe('连接成功，翻译服务可用');
     expect(ctx.testStatus.dataset.tone).toBe('success');
+  });
+
+  it('点击获取模型：调用 fetchModels、禁用两个按钮并展示结果', async () => {
+    const pending = deferred<string[]>();
+    const ctx = setup();
+    ctx.fetchModels.mockReturnValueOnce(pending.promise);
+    ctx.baseUrlInput.value = 'https://api.example.com/v1';
+    ctx.apiKeyInput.value = 'sk-test';
+
+    ctx.fetchModelsButton.click();
+    expect(ctx.fetchModels).toHaveBeenCalledWith({
+      baseUrl: 'https://api.example.com/v1',
+      apiKey: 'sk-test',
+      signal: expect.any(AbortSignal),
+      timeoutMs: 20000,
+    });
+    expect(ctx.testButton.disabled).toBe(true);
+    expect(ctx.fetchModelsButton.disabled).toBe(true);
+    expect(ctx.fetchModelsButton.textContent).toBe('获取中…');
+    expect(ctx.testStatus.textContent).toBe('正在获取模型…');
+    expect(ctx.testStatus.dataset.tone).toBe('info');
+
+    pending.resolve(['m1', 'm2']);
+    await flush();
+    expect(ctx.testButton.disabled).toBe(false);
+    expect(ctx.fetchModelsButton.disabled).toBe(false);
+    expect(ctx.fetchModelsButton.textContent).toBe('获取模型');
+    expect(ctx.testStatus.textContent).toBe('已获取 2 个模型');
+    expect(ctx.testStatus.dataset.tone).toBe('success');
+    expect(ctx.onModelOptionsChange).toHaveBeenCalledWith(['m1', 'm2']);
+    expect(ctx.onModelsFetched).toHaveBeenCalledWith(['m1', 'm2']);
+    const changeOrder = ctx.onModelOptionsChange.mock.invocationCallOrder[0] ?? 0;
+    const fetchedOrder = ctx.onModelsFetched.mock.invocationCallOrder[0] ?? 0;
+    expect(fetchedOrder).toBeGreaterThan(changeOrder);
+  });
+
+  it('API 地址为空时点击获取模型只提示错误', () => {
+    const ctx = setup();
+    ctx.baseUrlInput.value = '   ';
+    ctx.fetchModelsButton.click();
+    expect(ctx.fetchModels).not.toHaveBeenCalled();
+    expect(ctx.testStatus.textContent).toBe('请先填写 API 地址');
+    expect(ctx.testStatus.dataset.tone).toBe('error');
+    expect(ctx.fetchModelsButton.disabled).toBe(false);
+  });
+
+  it('获取模型失败时展示错误文案并恢复按钮', async () => {
+    const ctx = setup();
+    ctx.baseUrlInput.value = 'https://api.example.com/v1';
+    ctx.fetchModels.mockRejectedValueOnce(new TranslationError('auth', 'bad key'));
+    ctx.fetchModelsButton.click();
+    await flush();
+    expect(ctx.testStatus.textContent).toContain('API Key');
+    expect(ctx.testStatus.dataset.tone).toBe('error');
+    expect(ctx.testButton.disabled).toBe(false);
+    expect(ctx.fetchModelsButton.disabled).toBe(false);
+    expect(ctx.onModelOptionsChange).not.toHaveBeenCalled();
+    expect(ctx.onModelsFetched).not.toHaveBeenCalled();
+  });
+
+  it('刷新保留已获取模型，地址变化或 reset 时清空', async () => {
+    const ctx = setup();
+    ctx.baseUrlInput.value = 'https://api.example.com/v1';
+    ctx.fetchModelsButton.click();
+    await flush();
+    expect(ctx.onModelOptionsChange).toHaveBeenLastCalledWith(['m1', 'm2']);
+    ctx.onModelOptionsChange.mockClear();
+
+    ctx.apiKeyInput.value = 'sk-other';
+    ctx.modelInput.value = 'm2';
+    ctx.controller.refresh();
+    expect(ctx.onModelOptionsChange).not.toHaveBeenCalled();
+
+    ctx.baseUrlInput.value = 'https://other.example.com/v1';
+    ctx.controller.refresh();
+    expect(ctx.onModelOptionsChange).toHaveBeenCalledWith([]);
+    ctx.onModelOptionsChange.mockClear();
+    ctx.controller.refresh();
+    expect(ctx.onModelOptionsChange).not.toHaveBeenCalled();
+
+    ctx.baseUrlInput.value = 'https://api.example.com/v1';
+    ctx.controller.refresh();
+    ctx.fetchModelsButton.click();
+    await flush();
+    ctx.onModelOptionsChange.mockClear();
+    ctx.controller.reset();
+    expect(ctx.onModelOptionsChange).toHaveBeenCalledWith([]);
+  });
+
+  it('关闭设置会中止获取模型并忽略迟到结果', async () => {
+    const pending = deferred<string[]>();
+    let signal: AbortSignal | undefined;
+    const ctx = setup();
+    ctx.baseUrlInput.value = 'https://api.example.com/v1';
+    ctx.fetchModels.mockImplementationOnce(
+      (options: FetchModelsOptions) =>
+        new Promise<string[]>((resolve, reject) => {
+          signal = options.signal;
+          options.signal.addEventListener('abort', () => {
+            reject(new DOMException('Aborted', 'AbortError'));
+          });
+          pending.promise.then(resolve);
+        }),
+    );
+    ctx.fetchModelsButton.click();
+    ctx.dialog.dispatchEvent(new Event('close'));
+
+    expect(signal?.aborted).toBe(true);
+    expect(ctx.fetchModelsButton.disabled).toBe(false);
+    expect(ctx.fetchModelsButton.textContent).toBe('获取模型');
+    pending.resolve(['m1', 'm2']);
+    await flush();
+    expect(ctx.testStatus.textContent).toBe('');
+    expect(ctx.onModelOptionsChange).not.toHaveBeenCalled();
+    expect(ctx.onModelsFetched).not.toHaveBeenCalled();
   });
 });

@@ -189,6 +189,22 @@ describe('i18n', () => {
     expect(document.getElementById('translate-model-toggle')?.getAttribute('aria-label')).toBe(
       'Choose model',
     );
+    expect(document.getElementById('translate-fetch-models-button')?.textContent).toBe(
+      'Fetch models',
+    );
+  });
+
+  it('获取模型相关文案有英文映射', () => {
+    setUiLanguage('en');
+    expect(t('获取模型')).toBe('Fetch models');
+    expect(t('获取中…')).toBe('Fetching…');
+    expect(t('正在获取模型…')).toBe('Fetching models…');
+    expect(t('已获取 {count} 个模型', { count: 3 })).toBe('3 models fetched');
+    expect(t('请先填写 API 地址')).toBe('Enter the API address first');
+    expect(t('未从服务获取到任何可用模型')).toBe('The service returned no models');
+    expect(t('尚未获取模型，可点击「获取模型」或直接输入模型 ID')).toBe(
+      'No models loaded yet; click “Fetch models” or type a model ID',
+    );
   });
 
   it('工作区面板静态文案会被翻译，动态文件名不会被翻译', () => {

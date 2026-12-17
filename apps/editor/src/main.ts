@@ -233,6 +233,7 @@ import {
   translateCopy,
   translateDialog,
   translateError,
+  translateFetchModelsButton,
   translateForm,
   translateLanguage,
   translateLoading,
@@ -305,7 +306,7 @@ import { createHistoryDialog } from './history-dialog.js';
 import { resolveUiLanguage, setUiLanguage, t, translateStaticDom, uiLanguage } from './i18n.js';
 import { hydrateIcons, icon } from './icons.js';
 import { createImageTools } from './image-tools.js';
-import { createLanguageCombobox } from './language-combobox.js';
+import { createLanguageCombobox, type LanguageCombobox } from './language-combobox.js';
 import {
   createLicenseController,
   getDeviceName,
@@ -951,6 +952,7 @@ function togglePreviewTranslation(): void {
 }
 
 const translateModelOptions: string[] = [];
+let modelPicker: LanguageCombobox | null = null;
 
 function initLanguagePickers(): void {
   for (const wrapper of document.querySelectorAll<HTMLElement>(
@@ -964,11 +966,14 @@ function initLanguagePickers(): void {
 }
 
 function initModelPicker(): void {
-  createLanguageCombobox({
+  modelPicker = createLanguageCombobox({
     input: translateModelInput,
     toggle: translateModelToggle,
     languages: translateModelOptions,
-    emptyMessage: () => t('没有匹配的模型，可直接输入自定义模型'),
+    emptyMessage: () =>
+      translateModelOptions.length === 0
+        ? t('尚未获取模型，可点击「获取模型」或直接输入模型 ID')
+        : t('没有匹配的模型，可直接输入自定义模型'),
   });
 }
 
@@ -1380,6 +1385,7 @@ translateSettingsController = createTranslateSettings({
     apiKeyToggle: translateApiKeyToggle,
     configStatus: translateConfigStatus,
     testButton: translateTestButton,
+    fetchModelsButton: translateFetchModelsButton,
     testStatus: translateTestStatus,
     dialog: settingsDialog,
   },
@@ -1402,6 +1408,9 @@ translateSettingsController = createTranslateSettings({
   onModelOptionsChange: (models) => {
     translateModelOptions.length = 0;
     translateModelOptions.push(...models);
+  },
+  onModelsFetched: () => {
+    modelPicker?.open();
   },
 });
 

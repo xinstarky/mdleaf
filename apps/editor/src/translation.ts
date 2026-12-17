@@ -26,13 +26,10 @@ export interface TranslationProvider {
   baseUrl: string;
   /** 点击服务商时填入的模型。 */
   defaultModel: string;
-  /** 推荐模型，下拉展示顺序按此排列。 */
-  models: readonly string[];
   /** API Key 输入框占位提示。 */
   keyPlaceholder: string;
 }
 
-/** 模型 ID 按 2026-12 各服务商公开文档整理；服务商更新时只需改此表，用户也可自定义输入。 */
 export const TRANSLATION_PROVIDERS: readonly TranslationProvider[] = [
   {
     id: 'deepseek',
@@ -40,7 +37,6 @@ export const TRANSLATION_PROVIDERS: readonly TranslationProvider[] = [
     category: 'cn',
     baseUrl: 'https://api.deepseek.com',
     defaultModel: 'deepseek-flash',
-    models: ['deepseek-flash', 'deepseek-v4-pro'],
     keyPlaceholder: 'sk-…',
   },
   {
@@ -49,7 +45,6 @@ export const TRANSLATION_PROVIDERS: readonly TranslationProvider[] = [
     category: 'cn',
     baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
     defaultModel: 'qwen3.5-plus',
-    models: ['qwen3.5-plus', 'qwen3.5-flash', 'qwen-plus', 'qwen-max'],
     keyPlaceholder: 'sk-…',
   },
   {
@@ -58,7 +53,6 @@ export const TRANSLATION_PROVIDERS: readonly TranslationProvider[] = [
     category: 'cn',
     baseUrl: 'https://api.moonshot.cn/v1',
     defaultModel: 'kimi-k3',
-    models: ['kimi-k3', 'kimi-k3.1-pro', 'kimi-k2.6', 'kimi-k2.7-code'],
     keyPlaceholder: 'sk-…',
   },
   {
@@ -67,7 +61,6 @@ export const TRANSLATION_PROVIDERS: readonly TranslationProvider[] = [
     category: 'cn',
     baseUrl: 'https://open.bigmodel.cn/api/paas/v4',
     defaultModel: 'glm-5.3-flash',
-    models: ['glm-5.3-flash', 'glm-5.3', 'glm-5.2'],
     keyPlaceholder: 'id.secret',
   },
   {
@@ -76,14 +69,6 @@ export const TRANSLATION_PROVIDERS: readonly TranslationProvider[] = [
     category: 'global',
     baseUrl: 'https://api.openai.com/v1',
     defaultModel: 'gpt-6.2-sol',
-    models: [
-      'gpt-6.2-sol',
-      'gpt-6.2-astra',
-      'gpt-6.1-terra',
-      'gpt-6-luna',
-      'gpt-5.5',
-      'gpt-5.4-mini',
-    ],
     keyPlaceholder: 'sk-…',
   },
   {
@@ -92,7 +77,6 @@ export const TRANSLATION_PROVIDERS: readonly TranslationProvider[] = [
     category: 'global',
     baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai/',
     defaultModel: 'gemini-3.8-flash',
-    models: ['gemini-3.8-flash', 'gemini-4-hydrogen', 'gemini-4-neon', 'gemini-4-carbon'],
     keyPlaceholder: 'AIza…',
   },
   {
@@ -101,12 +85,6 @@ export const TRANSLATION_PROVIDERS: readonly TranslationProvider[] = [
     category: 'global',
     baseUrl: 'https://openrouter.ai/api/v1',
     defaultModel: 'openrouter/auto',
-    models: [
-      'openrouter/auto',
-      'openai/gpt-6.2-sol',
-      'anthropic/claude-sonnet-5.5',
-      'google/gemini-3.8-flash',
-    ],
     keyPlaceholder: 'sk-or-…',
   },
   {
@@ -115,7 +93,6 @@ export const TRANSLATION_PROVIDERS: readonly TranslationProvider[] = [
     category: 'local',
     baseUrl: 'http://127.0.0.1:11434/v1',
     defaultModel: 'qwen3:8b',
-    models: ['qwen3:8b', 'gpt-oss:20b', 'llama3.1'],
     keyPlaceholder: '本地可留空',
   },
 ] as const;
@@ -125,7 +102,7 @@ export function findProviderById(id: string): TranslationProvider | undefined {
 }
 
 /** 规范化 API 地址用于服务商匹配：去空白、末尾 `/` 与 `/chat/completions`，忽略大小写。 */
-function normalizeProviderBaseUrl(value: string): string {
+export function normalizeTranslationBaseUrl(value: string): string {
   let normalized = value.trim().replace(/\/+$/u, '');
   if (/\/chat\/completions$/iu.test(normalized)) {
     normalized = normalized.slice(0, -'/chat/completions'.length).replace(/\/+$/u, '');
@@ -134,10 +111,10 @@ function normalizeProviderBaseUrl(value: string): string {
 }
 
 export function findProviderByBaseUrl(baseUrl: string): TranslationProvider | undefined {
-  const normalized = normalizeProviderBaseUrl(baseUrl);
+  const normalized = normalizeTranslationBaseUrl(baseUrl);
   if (normalized === '') return undefined;
   return TRANSLATION_PROVIDERS.find(
-    (provider) => normalizeProviderBaseUrl(provider.baseUrl) === normalized,
+    (provider) => normalizeTranslationBaseUrl(provider.baseUrl) === normalized,
   );
 }
 
@@ -182,6 +159,7 @@ export type TranslationErrorCode =
   | 'rate-limit'
   | 'network'
   | 'empty'
+  | 'empty-models'
   | 'truncated'
   | 'invalid-response'
   | 'timeout'
@@ -239,6 +217,30 @@ export function chatCompletionsUrl(baseUrl: string): string {
   } else {
     url.pathname = path;
   }
+  url.hash = '';
+  return url.toString();
+}
+
+/** 允许用户填 `https://host/v1` 或完整的 `https://host/v1/chat/completions`，返回同根路径下的 `/models`。 */
+export function modelsUrl(baseUrl: string): string {
+  const raw = baseUrl.trim();
+  if (raw === '') {
+    throw new TranslationError('missing-config', 'Translation API base URL is required');
+  }
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    throw new TranslationError('invalid-url', 'Translation API base URL is invalid');
+  }
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+    throw new TranslationError('invalid-url', 'Only http and https endpoints are supported');
+  }
+  let path = url.pathname.replace(/\/+$/u, '');
+  if (path.endsWith('/chat/completions')) {
+    path = path.slice(0, -'/chat/completions'.length).replace(/\/+$/u, '');
+  }
+  url.pathname = path === '' ? '/models' : `${path}/models`;
   url.hash = '';
   return url.toString();
 }
@@ -445,6 +447,126 @@ export async function chatCompletion(options: ChatCompletionOptions): Promise<st
   }
 }
 
+const DEFAULT_LIST_MODELS_TIMEOUT_MS = 20_000;
+
+export interface ListModelsOptions {
+  baseUrl: string;
+  apiKey: string;
+  fetchImpl?: FetchLike;
+  signal?: AbortSignal;
+  timeoutMs?: number;
+}
+
+function parseModelIds(body: unknown): string[] {
+  const record = asRecord(body);
+  if (record === null) return [];
+  const data = Array.isArray(record.data) ? record.data : null;
+  const models = Array.isArray(record.models) ? record.models : null;
+  const source = data ?? models ?? [];
+  const ids = new Set<string>();
+  for (const entry of source) {
+    let raw: unknown;
+    if (typeof entry === 'string') {
+      raw = entry;
+    } else {
+      const item = asRecord(entry);
+      raw = item?.id;
+      if (data === null) {
+        const name = item?.name;
+        if (typeof raw !== 'string' && typeof name === 'string') raw = name;
+      }
+    }
+    if (typeof raw !== 'string') continue;
+    const id = raw.trim();
+    if (id !== '') ids.add(id);
+  }
+  return [...ids].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+}
+
+export async function listModels(options: ListModelsOptions): Promise<string[]> {
+  const endpoint = modelsUrl(options.baseUrl);
+  const apiKey = options.apiKey.trim();
+  const headers: Record<string, string> = { Accept: 'application/json' };
+  if (apiKey !== '') headers.Authorization = `Bearer ${apiKey}`;
+  const fetchImpl = options.fetchImpl ?? ((input, init) => fetch(input, init));
+  const { signal, timeoutMs = DEFAULT_LIST_MODELS_TIMEOUT_MS } = options;
+
+  const controller = new AbortController();
+  let timedOut = false;
+  const onExternalAbort = (): void => controller.abort();
+  if (signal !== undefined) {
+    if (signal.aborted) controller.abort();
+    else signal.addEventListener('abort', onExternalAbort, { once: true });
+  }
+  const timer =
+    timeoutMs > 0
+      ? setTimeout(() => {
+          timedOut = true;
+          controller.abort();
+        }, timeoutMs)
+      : undefined;
+
+  try {
+    let response: Response;
+    try {
+      response = await fetchImpl(endpoint, {
+        method: 'GET',
+        headers,
+        signal: controller.signal,
+      });
+    } catch (error) {
+      if (timedOut) {
+        throw new TranslationError('timeout', 'Translation request timed out');
+      }
+      if (signal?.aborted === true || (error instanceof Error && error.name === 'AbortError')) {
+        throw new TranslationError('aborted', 'Translation request was cancelled');
+      }
+      throw new TranslationError('network', 'Could not reach the translation service');
+    }
+
+    const raw = await response.text();
+    if (!response.ok) {
+      let detail = '';
+      try {
+        detail = extractApiError(JSON.parse(raw));
+      } catch {
+        /* 非 JSON 错误体只保留状态码 */
+      }
+      if (response.status === 401 || response.status === 403) {
+        throw new TranslationError('auth', 'Translation service rejected the API key', {
+          status: response.status,
+          detail,
+        });
+      }
+      if (response.status === 429) {
+        throw new TranslationError('rate-limit', 'Translation service rate limit exceeded', {
+          status: response.status,
+          detail,
+        });
+      }
+      throw new TranslationError('http', `Translation service returned HTTP ${response.status}`, {
+        status: response.status,
+        detail,
+      });
+    }
+
+    let body: unknown;
+    try {
+      body = JSON.parse(raw);
+    } catch {
+      throw new TranslationError('invalid-response', 'Model list response is not valid JSON');
+    }
+    const models = parseModelIds(body);
+    if (models.length === 0) {
+      throw new TranslationError('empty-models', 'Model list is empty');
+    }
+    return models;
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+    signal?.removeEventListener('abort', onExternalAbort);
+  }
+}
+
 export async function translateMarkdown(options: TranslateMarkdownOptions): Promise<string> {
   if (options.config.baseUrl.trim() === '' || options.config.model.trim() === '') {
     throw new TranslationError('missing-config', 'Translation API base URL and model are required');
@@ -486,6 +608,8 @@ export function describeTranslationError(error: unknown): string {
         return t('无法连接翻译服务，请检查网络、API 地址或跨域（CORS）设置');
       case 'empty':
         return t('翻译服务返回了空译文');
+      case 'empty-models':
+        return t('未从服务获取到任何可用模型');
       case 'truncated':
         return t('译文过长被截断，请分段翻译或换用输出上限更大的模型');
       case 'invalid-response':
