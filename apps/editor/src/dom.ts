@@ -220,7 +220,11 @@ export const aiLoading: HTMLDivElement = byId<HTMLDivElement>('ai-loading');
 export const aiError: HTMLParagraphElement = byId<HTMLParagraphElement>('ai-error');
 export const aiResult: HTMLDivElement = byId<HTMLDivElement>('ai-result');
 export const aiResultTitle: HTMLParagraphElement = byId<HTMLParagraphElement>('ai-result-title');
+export const aiViewTabs: HTMLDivElement = byId<HTMLDivElement>('ai-view-tabs');
+export const aiViewResult: HTMLButtonElement = byId<HTMLButtonElement>('ai-view-result');
+export const aiViewDiff: HTMLButtonElement = byId<HTMLButtonElement>('ai-view-diff');
 export const aiResultPreview: HTMLDivElement = byId<HTMLDivElement>('ai-result-preview');
+export const aiDiff: HTMLDivElement = byId<HTMLDivElement>('ai-diff');
 export const aiRunActions: HTMLDivElement = byId<HTMLDivElement>('ai-run-actions');
 export const aiResultActions: HTMLDivElement = byId<HTMLDivElement>('ai-result-actions');
 export const aiCancel: HTMLButtonElement = byId<HTMLButtonElement>('ai-cancel');
@@ -229,6 +233,25 @@ export const aiRetry: HTMLButtonElement = byId<HTMLButtonElement>('ai-retry');
 export const aiCopy: HTMLButtonElement = byId<HTMLButtonElement>('ai-copy');
 export const aiNewTab: HTMLButtonElement = byId<HTMLButtonElement>('ai-new-tab');
 export const aiApply: HTMLButtonElement = byId<HTMLButtonElement>('ai-apply');
+export const aiChatPanel: HTMLElement = byId<HTMLElement>('ai-chat-panel');
+export const aiChatClear: HTMLButtonElement = byId<HTMLButtonElement>('ai-chat-clear');
+export const aiChatClose: HTMLButtonElement = byId<HTMLButtonElement>('ai-chat-close');
+export const aiChatMessages: HTMLDivElement = byId<HTMLDivElement>('ai-chat-messages');
+export const aiChatStatus: HTMLParagraphElement = byId<HTMLParagraphElement>('ai-chat-status');
+export const aiChatInput: HTMLTextAreaElement = byId<HTMLTextAreaElement>('ai-chat-input');
+export const aiChatStop: HTMLButtonElement = byId<HTMLButtonElement>('ai-chat-stop');
+export const aiChatSend: HTMLButtonElement = byId<HTMLButtonElement>('ai-chat-send');
+export const promptTemplateDialog: HTMLDialogElement =
+  byId<HTMLDialogElement>('prompt-template-dialog');
+export const promptTemplateClose: HTMLButtonElement =
+  byId<HTMLButtonElement>('prompt-template-close');
+export const promptTemplateSelect: HTMLSelectElement =
+  byId<HTMLSelectElement>('prompt-template-select');
+export const promptTemplatePreview: HTMLParagraphElement =
+  byId<HTMLParagraphElement>('prompt-template-preview');
+export const promptTemplateCancel: HTMLButtonElement =
+  byId<HTMLButtonElement>('prompt-template-cancel');
+export const promptTemplateRun: HTMLButtonElement = byId<HTMLButtonElement>('prompt-template-run');
 export const confirmTitle: HTMLHeadingElement = byId<HTMLHeadingElement>('confirm-title');
 export const confirmMessage: HTMLParagraphElement = byId<HTMLParagraphElement>('confirm-message');
 export const confirmOk: HTMLButtonElement = byId<HTMLButtonElement>('confirm-ok');

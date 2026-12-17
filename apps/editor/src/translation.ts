@@ -284,7 +284,7 @@ export function modelsUrl(baseUrl: string): string {
 }
 
 export interface ChatMessage {
-  role: 'system' | 'user';
+  role: 'system' | 'user' | 'assistant';
   content: string;
 }
 
@@ -337,6 +337,10 @@ export interface ChatCompletionOptions {
   fetchImpl?: FetchLike | undefined;
   signal?: AbortSignal | undefined;
   timeoutMs?: number | undefined;
+}
+
+export interface ChatStreamOptions extends ChatCompletionOptions {
+  onDelta: (delta: string) => void;
 }
 
 const DEFAULT_TEMPERATURE = 0.2;
@@ -486,6 +490,256 @@ export async function chatCompletion(options: ChatCompletionOptions): Promise<st
 }
 
 const DEFAULT_LIST_MODELS_TIMEOUT_MS = 20_000;
+
+function extractDeltaChunk(body: unknown): { delta: string; finishReason: string } {
+  const record = asRecord(body);
+  const choices = record?.choices;
+  if (!Array.isArray(choices) || choices.length === 0) {
+    return { delta: '', finishReason: '' };
+  }
+  const first = asRecord(choices[0]);
+  const delta = asRecord(first?.delta);
+  let content = delta?.content;
+  if (Array.isArray(content)) {
+    content = content
+      .map((part) => {
+        if (typeof part === 'string') return part;
+        const text = asRecord(part)?.text;
+        return typeof text === 'string' ? text : '';
+      })
+      .join('');
+  }
+  const text = typeof content === 'string' ? content : '';
+  const finishReason = typeof first?.finish_reason === 'string' ? first.finish_reason : '';
+  return { delta: text, finishReason };
+}
+
+export async function streamChatCompletion(options: ChatStreamOptions): Promise<string> {
+  const {
+    config,
+    messages,
+    temperature = DEFAULT_TEMPERATURE,
+    onDelta,
+    signal,
+    timeoutMs = DEFAULT_TRANSLATION_TIMEOUT_MS,
+  } = options;
+  const baseUrl = config.baseUrl.trim();
+  const model = config.model.trim();
+  const apiKey = config.apiKey.trim();
+  if (baseUrl === '' || model === '') {
+    throw new TranslationError('missing-config', 'Translation API base URL and model are required');
+  }
+
+  const endpoint = chatCompletionsUrl(baseUrl);
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (apiKey !== '') headers.Authorization = `Bearer ${apiKey}`;
+  const fetchImpl = options.fetchImpl ?? ((input, init) => fetch(input, init));
+
+  const controller = new AbortController();
+  let timedOut = false;
+  const onExternalAbort = (): void => controller.abort();
+  if (signal !== undefined) {
+    if (signal.aborted) controller.abort();
+    else signal.addEventListener('abort', onExternalAbort, { once: true });
+  }
+  const timer =
+    timeoutMs > 0
+      ? setTimeout(() => {
+          timedOut = true;
+          controller.abort();
+        }, timeoutMs)
+      : undefined;
+
+  const mapAbort = (error: unknown): TranslationError | null => {
+    if (error instanceof TranslationError) return error;
+    if (timedOut) return new TranslationError('timeout', 'Translation request timed out');
+    if (signal?.aborted === true || (error instanceof Error && error.name === 'AbortError')) {
+      return new TranslationError('aborted', 'Translation request was cancelled');
+    }
+    return null;
+  };
+
+  const readText = async (target: Response): Promise<string> => {
+    try {
+      return await target.text();
+    } catch (error) {
+      const mapped = mapAbort(error);
+      if (mapped !== null) throw mapped;
+      throw new TranslationError('network', 'Could not reach the translation service');
+    }
+  };
+
+  try {
+    let response: Response;
+    try {
+      response = await fetchImpl(endpoint, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          model,
+          messages,
+          temperature,
+          stream: true,
+        }),
+        signal: controller.signal,
+      });
+    } catch (error) {
+      const mapped = mapAbort(error);
+      if (mapped !== null) throw mapped;
+      throw new TranslationError('network', 'Could not reach the translation service');
+    }
+
+    if (!response.ok) {
+      const raw = await readText(response);
+      let detail = '';
+      try {
+        detail = extractApiError(JSON.parse(raw));
+      } catch {
+        /* 非 JSON 错误体只保留状态码 */
+      }
+      if (response.status === 401 || response.status === 403) {
+        throw new TranslationError('auth', 'Translation service rejected the API key', {
+          status: response.status,
+          detail,
+        });
+      }
+      if (response.status === 429) {
+        throw new TranslationError('rate-limit', 'Translation service rate limit exceeded', {
+          status: response.status,
+          detail,
+        });
+      }
+      throw new TranslationError('http', `Translation service returned HTTP ${response.status}`, {
+        status: response.status,
+        detail,
+      });
+    }
+
+    const contentType = (response.headers.get('content-type') ?? '').toLowerCase();
+    if (!contentType.includes('text/event-stream') || response.body === null) {
+      const raw = await readText(response);
+      let body: unknown;
+      try {
+        body = JSON.parse(raw);
+      } catch {
+        throw new TranslationError('invalid-response', 'Translation response is not valid JSON');
+      }
+      const { content, finishReason } = extractContent(body);
+      if (finishReason === 'length') {
+        throw new TranslationError('truncated', 'Translation was truncated at the output limit');
+      }
+      const cleaned = stripCodeFence(content);
+      if (cleaned.trim() === '') {
+        throw new TranslationError('empty', 'Translation service returned empty content');
+      }
+      onDelta(cleaned);
+      return cleaned;
+    }
+
+    let fullText = '';
+    let finishReason = '';
+    let streamDone = false;
+    let lineBuffer = '';
+    let pendingData: string[] = [];
+    const decoder = new TextDecoder('utf-8');
+
+    const dispatchEvent = (): boolean => {
+      if (pendingData.length === 0) return false;
+      const payload = pendingData.join('\n');
+      pendingData = [];
+      if (payload.trim() === '[DONE]') return true;
+      if (payload.trim() === '') return false;
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(payload);
+      } catch {
+        return false;
+      }
+      const chunk = extractDeltaChunk(parsed);
+      if (chunk.finishReason !== '') finishReason = chunk.finishReason;
+      if (chunk.delta !== '') {
+        fullText += chunk.delta;
+        onDelta(chunk.delta);
+      }
+      return false;
+    };
+
+    const processLine = (rawLine: string): boolean => {
+      const line = rawLine.endsWith('\r') ? rawLine.slice(0, -1) : rawLine;
+      if (line === '') return dispatchEvent();
+      if (line.startsWith(':')) return false;
+      if (line.startsWith('data:')) {
+        let value = line.slice(5);
+        if (value.startsWith(' ')) value = value.slice(1);
+        pendingData.push(value);
+      }
+      return false;
+    };
+
+    const feed = (text: string): boolean => {
+      lineBuffer += text;
+      for (;;) {
+        const index = lineBuffer.indexOf('\n');
+        if (index < 0) return false;
+        const line = lineBuffer.slice(0, index);
+        lineBuffer = lineBuffer.slice(index + 1);
+        if (processLine(line)) return true;
+      }
+    };
+
+    try {
+      const reader = response.body.getReader();
+      try {
+        while (!streamDone) {
+          if (timedOut) {
+            throw new TranslationError('timeout', 'Translation request timed out');
+          }
+          if (signal?.aborted === true) {
+            throw new TranslationError('aborted', 'Translation request was cancelled');
+          }
+          const result = await reader.read();
+          if (result.done) {
+            lineBuffer += decoder.decode();
+            if (lineBuffer !== '') {
+              const stopped = feed('\n');
+              if (!stopped) dispatchEvent();
+            } else {
+              dispatchEvent();
+            }
+            break;
+          }
+          const chunkText = decoder.decode(result.value, { stream: true });
+          if (feed(chunkText)) streamDone = true;
+        }
+      } finally {
+        if (streamDone) {
+          try {
+            await reader.cancel();
+          } catch {
+            /* 忽略取消底层流的错误 */
+          }
+        }
+      }
+    } catch (error) {
+      if (error instanceof TranslationError) throw error;
+      const mapped = mapAbort(error);
+      if (mapped !== null) throw mapped;
+      throw new TranslationError('network', 'Could not reach the translation service');
+    }
+
+    if (finishReason === 'length') {
+      throw new TranslationError('truncated', 'Translation was truncated at the output limit');
+    }
+    const cleaned = stripCodeFence(fullText);
+    if (cleaned.trim() === '') {
+      throw new TranslationError('empty', 'Translation service returned empty content');
+    }
+    return cleaned;
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+    signal?.removeEventListener('abort', onExternalAbort);
+  }
+}
 
 export interface ListModelsOptions {
   baseUrl: string;

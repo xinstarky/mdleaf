@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createAiDialog } from '../src/ai-dialog.js';
+import { createAiDialog, type PromptTemplate } from '../src/ai-dialog.js';
 import type { AiWritingAction } from '../src/ai-writing.js';
 import { TranslationError } from '../src/translation.js';
 import { fakeDialog } from './helpers.js';
@@ -30,7 +30,13 @@ function setup() {
   const resultEl = document.createElement('div');
   resultEl.hidden = true;
   const resultTitleEl = document.createElement('p');
+  const viewTabs = document.createElement('div');
+  viewTabs.hidden = true;
+  const viewResult = document.createElement('button');
+  const viewDiff = document.createElement('button');
   const resultPreviewEl = document.createElement('div');
+  const diffEl = document.createElement('div');
+  diffEl.hidden = true;
   const runActionsEl = document.createElement('div');
   const actionsEl = document.createElement('div');
   actionsEl.hidden = true;
@@ -51,7 +57,11 @@ function setup() {
     errorEl,
     resultEl,
     resultTitleEl,
+    viewTabs,
+    viewResult,
+    viewDiff,
     resultPreviewEl,
+    diffEl,
     runActionsEl,
     actionsEl,
     cancelButton,
@@ -63,7 +73,20 @@ function setup() {
   );
 
   const generate = vi.fn(
-    async (_action: AiWritingAction, _text: string, _signal: AbortSignal) => '# AI 结果',
+    async (
+      _action: AiWritingAction,
+      _text: string,
+      _signal: AbortSignal,
+      _onDelta: (delta: string) => void,
+    ) => '# AI 结果',
+  );
+  const generateTemplate = vi.fn(
+    async (
+      _template: PromptTemplate,
+      _text: string,
+      _signal: AbortSignal,
+      _onDelta: (delta: string) => void,
+    ) => '# 模板结果',
   );
   const renderMarkdown = vi.fn((markdown: string) => `<p>${markdown}</p>`);
   const copyText = vi.fn(async () => undefined);
@@ -83,7 +106,11 @@ function setup() {
       errorEl,
       resultEl,
       resultTitleEl,
+      viewTabs,
+      viewResult,
+      viewDiff,
       resultPreviewEl,
+      diffEl,
       runActionsEl,
       actionsEl,
       cancelButton,
@@ -95,6 +122,7 @@ function setup() {
     },
     getConfig: () => ({ baseUrl: 'https://api.example.com/v1', apiKey: 'k', model: 'm' }),
     generate,
+    generateTemplate,
     renderMarkdown,
     copyText,
     onApply,
@@ -116,7 +144,11 @@ function setup() {
     errorEl,
     resultEl,
     resultTitleEl,
+    viewTabs,
+    viewResult,
+    viewDiff,
     resultPreviewEl,
+    diffEl,
     runActionsEl,
     actionsEl,
     cancelButton,
@@ -126,6 +158,7 @@ function setup() {
     newTabButton,
     applyButton,
     generate,
+    generateTemplate,
     renderMarkdown,
     copyText,
     onApply,
@@ -163,7 +196,12 @@ describe('ai-dialog', () => {
     expect(ctx.runButton.disabled).toBe(true);
     expect(ctx.cancelButton.textContent).toBe('取消生成');
     expect(ctx.applyButton.textContent).toBe('替换选区');
-    expect(ctx.generate).toHaveBeenCalledWith('polish', '选中段落', expect.any(AbortSignal));
+    expect(ctx.generate).toHaveBeenCalledWith(
+      'polish',
+      '选中段落',
+      expect.any(AbortSignal),
+      expect.any(Function),
+    );
 
     await flush();
     expect(ctx.loadingEl.hidden).toBe(true);
@@ -324,7 +362,12 @@ describe('ai-dialog', () => {
     ctx.retryButton.click();
     await flush();
     expect(ctx.generate).toHaveBeenCalledTimes(2);
-    expect(ctx.generate).toHaveBeenLastCalledWith('polish', '原文', expect.any(AbortSignal));
+    expect(ctx.generate).toHaveBeenLastCalledWith(
+      'polish',
+      '原文',
+      expect.any(AbortSignal),
+      expect.any(Function),
+    );
     expect(ctx.resultPreviewEl.innerHTML).toBe('<p># Again</p>');
 
     const pending = deferred<string>();
@@ -361,7 +404,12 @@ describe('ai-dialog', () => {
     );
     await flush();
     expect(ctx.generate).toHaveBeenCalledTimes(2);
-    expect(ctx.generate).toHaveBeenLastCalledWith('rewrite', '原文', expect.any(AbortSignal));
+    expect(ctx.generate).toHaveBeenLastCalledWith(
+      'rewrite',
+      '原文',
+      expect.any(AbortSignal),
+      expect.any(Function),
+    );
   });
 
   it('无结果时 Ctrl+Enter 不触发请求', async () => {
@@ -478,5 +526,153 @@ describe('ai-dialog', () => {
     });
     expect(continueCtx.generate).not.toHaveBeenCalled();
     expect(continueCtx.errorEl.textContent).toBe('没有可续写的上下文');
+  });
+
+  it('流式输出：首次 delta 显示结果预览，完成后显示操作按钮', async () => {
+    vi.useFakeTimers();
+    try {
+      const pending = deferred<string>();
+      let emit: ((delta: string) => void) | undefined;
+      const ctx = setup();
+      ctx.generate.mockImplementationOnce(
+        (
+          _action: AiWritingAction,
+          _text: string,
+          _signal: AbortSignal,
+          onDelta: (delta: string) => void,
+        ) => {
+          emit = onDelta;
+          return pending.promise;
+        },
+      );
+      ctx.controller.open({
+        action: 'polish',
+        text: '原文',
+        scopeLabel: 'selection',
+        applyMode: 'replace-selection',
+      });
+      expect(ctx.loadingEl.hidden).toBe(false);
+
+      emit?.('## 流');
+      expect(ctx.loadingEl.hidden).toBe(true);
+      expect(ctx.resultEl.hidden).toBe(false);
+      expect(ctx.actionsEl.hidden).toBe(true);
+      expect(ctx.viewTabs.hidden).toBe(true);
+      expect(ctx.resultPreviewEl.innerHTML).toBe('<p>## 流</p>');
+
+      emit?.('式');
+      vi.advanceTimersByTime(80);
+      expect(ctx.resultPreviewEl.innerHTML).toBe('<p>## 流式</p>');
+
+      pending.resolve('## 流式');
+      await flush();
+      expect(ctx.actionsEl.hidden).toBe(false);
+      expect(ctx.resultPreviewEl.innerHTML).toBe('<p>## 流式</p>');
+      expect(ctx.resultPreviewEl.hidden).toBe(true);
+      expect(ctx.diffEl.hidden).toBe(false);
+      expect(ctx.viewTabs.hidden).toBe(false);
+      expect(ctx.diffEl.innerHTML).toContain('diff-del');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('replace 模式默认显示差异对比并可切回结果预览', async () => {
+    const ctx = setup();
+    ctx.generate.mockResolvedValueOnce('new line');
+    ctx.controller.open({
+      action: 'polish',
+      text: 'old line',
+      scopeLabel: 'selection',
+      applyMode: 'replace-selection',
+    });
+    await flush();
+
+    expect(ctx.viewTabs.hidden).toBe(false);
+    expect(ctx.resultPreviewEl.hidden).toBe(true);
+    expect(ctx.diffEl.hidden).toBe(false);
+    expect(ctx.viewDiff.classList.contains('active')).toBe(true);
+    expect(ctx.viewResult.classList.contains('active')).toBe(false);
+    expect(ctx.diffEl.innerHTML).toContain('diff-line diff-del');
+    expect(ctx.diffEl.innerHTML).toContain('diff-line diff-add');
+    expect(ctx.diffEl.innerHTML).toContain('<span class="diff-seg diff-del">old</span>');
+    expect(ctx.diffEl.innerHTML).toContain('<span class="diff-seg diff-add">new</span>');
+
+    ctx.viewResult.click();
+    expect(ctx.resultPreviewEl.hidden).toBe(false);
+    expect(ctx.diffEl.hidden).toBe(true);
+    expect(ctx.viewResult.classList.contains('active')).toBe(true);
+
+    ctx.viewDiff.click();
+    expect(ctx.resultPreviewEl.hidden).toBe(true);
+    expect(ctx.diffEl.hidden).toBe(false);
+  });
+
+  it('差异视图对 HTML 做转义', async () => {
+    const ctx = setup();
+    ctx.generate.mockResolvedValueOnce('<b>new</b>');
+    ctx.controller.open({
+      action: 'polish',
+      text: '<i>old</i>',
+      scopeLabel: 'document',
+      applyMode: 'replace-document',
+    });
+    await flush();
+    expect(ctx.diffEl.innerHTML).not.toContain('<i>');
+    expect(ctx.diffEl.innerHTML).not.toContain('<b>');
+    expect(ctx.diffEl.querySelector('i')).toBeNull();
+    expect(ctx.diffEl.querySelector('b')).toBeNull();
+    expect(ctx.diffEl.innerHTML).toContain('&lt;');
+    expect(ctx.diffEl.innerHTML).toContain('&gt;');
+  });
+
+  it('insert 模式不显示差异视图与切换标签', async () => {
+    const ctx = setup();
+    ctx.controller.open({
+      action: 'continue',
+      text: '前文',
+      scopeLabel: 'cursor',
+      applyMode: 'insert',
+    });
+    await flush();
+    expect(ctx.viewTabs.hidden).toBe(true);
+    expect(ctx.diffEl.hidden).toBe(true);
+    expect(ctx.resultPreviewEl.hidden).toBe(false);
+  });
+
+  it('模板模式调用 generateTemplate，标题使用模板名并回传模板名', async () => {
+    const ctx = setup();
+    const template = { name: '精简润色', prompt: '请精简内容' };
+    ctx.controller.open({
+      template,
+      text: '原文内容',
+      scopeLabel: 'selection',
+      applyMode: 'replace-selection',
+    });
+    expect(ctx.metaEl.textContent).toBe('精简润色 · 选中内容 · 4 字符');
+    expect(ctx.generateTemplate).toHaveBeenCalledWith(
+      template,
+      '原文内容',
+      expect.any(AbortSignal),
+      expect.any(Function),
+    );
+    expect(ctx.generate).not.toHaveBeenCalled();
+    await flush();
+    expect(ctx.resultTitleEl.textContent).toBe('AI 结果 · 精简润色');
+    expect(ctx.resultPreviewEl.innerHTML).toBe('<p># 模板结果</p>');
+    ctx.applyButton.click();
+    expect(ctx.onApply).toHaveBeenCalledWith('# 模板结果', 'replace-selection', '精简润色');
+
+    const insertCtx = setup();
+    insertCtx.controller.open({
+      template,
+      text: '上下文',
+      scopeLabel: 'cursor',
+      applyMode: 'insert',
+    });
+    expect(insertCtx.applyButton.textContent).toBe('插入到光标后');
+    await flush();
+    insertCtx.newTabButton.click();
+    expect(insertCtx.onOpenInNewTab).toHaveBeenCalledWith('# 模板结果', '精简润色');
   });
 });

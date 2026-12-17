@@ -98,6 +98,19 @@ describe('settings', () => {
     expect(loadSettings().translateGlossary).toBe('');
   });
 
+  it('自定义提示词模板缺省为空字符串，读取字符串并保留多行内容', () => {
+    expect(DEFAULT_SETTINGS.aiPrompts).toBe('');
+    expect(loadSettings().aiPrompts).toBe('');
+    localStorage.setItem(
+      'mdleaf.settings.v2',
+      JSON.stringify({ aiPrompts: ' 精简润色=请精简内容\n翻译成英文=自定义  ' }),
+    );
+    expect(loadSettings().aiPrompts).toBe('精简润色=请精简内容\n翻译成英文=自定义');
+
+    localStorage.setItem('mdleaf.settings.v2', JSON.stringify({ aiPrompts: 42 }));
+    expect(loadSettings().aiPrompts).toBe('');
+  });
+
   it('工作区目录缺省为空字符串，非字符串回退默认并去除首尾空白', () => {
     expect(loadSettings().workspaceFolder).toBe('');
     localStorage.setItem(

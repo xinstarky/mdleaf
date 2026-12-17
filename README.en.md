@@ -2,7 +2,7 @@
 
 [中文](README.md) · English
 
-Current version: **v1.0.7** · See [CHANGELOG.md](CHANGELOG.md).
+Current version: **v1.0.8** · See [CHANGELOG.md](CHANGELOG.md).
 
 A zero-runtime-dependency TypeScript Markdown kernel (**CommonMark 0.31.2** + **GFM**) with official plugins, a CLI, and a Tauri 2 desktop editor (Windows, Chinese/English UI). The architecture is a small unified AST core with plugin hooks.
 

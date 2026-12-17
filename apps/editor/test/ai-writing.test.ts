@@ -3,7 +3,12 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   AI_WRITING_ACTIONS,
   AI_WRITING_TEMPERATURE,
+  BUILTIN_PROMPT_TEMPLATES,
+  buildTemplateMessages,
   buildWritingMessages,
+  listPromptTemplates,
+  parsePromptTemplates,
+  runPromptTemplate,
   runWritingAction,
 } from '../src/ai-writing.js';
 import { TranslationError } from '../src/translation.js';
@@ -20,6 +25,26 @@ function jsonResponse(body: unknown, status = 200): Response {
 function chatResponse(content: string, finishReason = 'stop'): Response {
   return jsonResponse({
     choices: [{ message: { role: 'assistant', content }, finish_reason: finishReason }],
+  });
+}
+
+function sseResponse(deltas: string[]): Response {
+  const encoder = new TextEncoder();
+  const body = [
+    ...deltas.map(
+      (delta) => `data: ${JSON.stringify({ choices: [{ delta: { content: delta } }] })}\n\n`,
+    ),
+    'data: [DONE]\n\n',
+  ].join('');
+  const stream = new ReadableStream<Uint8Array>({
+    start(controller) {
+      controller.enqueue(encoder.encode(body));
+      controller.close();
+    },
+  });
+  return new Response(stream, {
+    status: 200,
+    headers: { 'Content-Type': 'text/event-stream' },
   });
 }
 
@@ -150,5 +175,143 @@ describe('runWritingAction', () => {
         signal: controller.signal,
       }),
     ).rejects.toMatchObject({ code: 'aborted' });
+  });
+
+  it('传入 onDelta 时改用流式请求并回调增量', async () => {
+    const fetchImpl = vi.fn(async () => sseResponse(['## 流式', '输出']));
+    const deltas: string[] = [];
+    const result = await runWritingAction({
+      action: 'polish',
+      text: '# 原文',
+      config,
+      fetchImpl,
+      onDelta: (delta) => deltas.push(delta),
+    });
+    expect(result).toBe('## 流式输出');
+    expect(deltas).toEqual(['## 流式', '输出']);
+    const [, init] = fetchImpl.mock.calls[0] as unknown as [string, RequestInit];
+    const body = JSON.parse(String(init.body)) as { stream: boolean; temperature: number };
+    expect(body.stream).toBe(true);
+    expect(body.temperature).toBe(0.3);
+  });
+});
+
+describe('自定义提示词模板', () => {
+  it('内置四个模板', () => {
+    expect(BUILTIN_PROMPT_TEMPLATES.map((template) => template.name)).toEqual([
+      '要点提炼',
+      '正式表达',
+      '通俗解释',
+      '翻译成英文',
+    ]);
+    for (const template of BUILTIN_PROMPT_TEMPLATES) {
+      expect(template.prompt).not.toBe('');
+    }
+  });
+
+  it('parsePromptTemplates 忽略空行、注释与无效行，重复名称后者覆盖并保持首次顺序', () => {
+    const parsed = parsePromptTemplates(
+      [
+        '# 注释',
+        '',
+        '  精简润色 = 请精简内容 = 保留等号  ',
+        '无等号行',
+        '=缺名称',
+        '缺提示词=',
+        '翻译成英文=自定义英文提示词',
+        '精简润色=新提示词',
+      ].join('\n'),
+    );
+    expect(parsed).toEqual([
+      { name: '精简润色', prompt: '新提示词' },
+      { name: '翻译成英文', prompt: '自定义英文提示词' },
+    ]);
+    expect(parsePromptTemplates('')).toEqual([]);
+  });
+
+  it('listPromptTemplates 内置在前，同名覆盖保持内置位置，新名称追加', () => {
+    const merged = listPromptTemplates(['正式表达=自定义正式提示词', '新模板=新提示词'].join('\n'));
+    expect(merged.map((template) => template.name)).toEqual([
+      ...BUILTIN_PROMPT_TEMPLATES.map((template) => template.name),
+      '新模板',
+    ]);
+    expect(merged[1]?.prompt).toBe('自定义正式提示词');
+    expect(merged[4]).toEqual({ name: '新模板', prompt: '新提示词' });
+  });
+
+  it('buildTemplateMessages 拼上通用 Markdown 规则', () => {
+    const template = { name: '测试', prompt: '请处理内容' };
+    const messages = buildTemplateMessages(template, '# 正文');
+    expect(messages).toHaveLength(2);
+    expect(messages[0]?.role).toBe('system');
+    expect(messages[0]?.content.startsWith('请处理内容\n')).toBe(true);
+    expect(messages[0]?.content).toContain('不要解释');
+    expect(messages[0]?.content).toContain('代码块');
+    expect(messages[1]).toEqual({ role: 'user', content: '# 正文' });
+  });
+
+  it('runPromptTemplate 空输入抛 empty 且不发请求', async () => {
+    const fetchImpl = vi.fn();
+    await expect(
+      runPromptTemplate({
+        template: { name: 't', prompt: 'p' },
+        text: '  ',
+        config,
+        fetchImpl,
+      }),
+    ).rejects.toMatchObject({ code: 'empty' });
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  it('runPromptTemplate 非流式发送模板消息与 0.3 温度', async () => {
+    const fetchImpl = vi.fn(async () => chatResponse('# 模板结果'));
+    const result = await runPromptTemplate({
+      template: { name: '精简润色', prompt: '请精简' },
+      text: '# 原文',
+      config,
+      fetchImpl,
+    });
+    expect(result).toBe('# 模板结果');
+    const [url, init] = fetchImpl.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe('https://api.example.com/v1/chat/completions');
+    const body = JSON.parse(String(init.body)) as {
+      model: string;
+      stream: boolean;
+      temperature: number;
+      messages: { role: string; content: string }[];
+    };
+    expect(body.model).toBe('test-model');
+    expect(body.stream).toBe(false);
+    expect(body.temperature).toBe(0.3);
+    expect(body.messages[0]?.content).toContain('请精简');
+    expect(body.messages[1]).toEqual({ role: 'user', content: '# 原文' });
+  });
+
+  it('runPromptTemplate 传入 onDelta 时流式输出并透传错误', async () => {
+    const fetchImpl = vi.fn(async () => sseResponse(['要点一\n', '要点二']));
+    const deltas: string[] = [];
+    await expect(
+      runPromptTemplate({
+        template: { name: '要点提炼', prompt: '请提炼' },
+        text: '# 原文',
+        config,
+        fetchImpl,
+        onDelta: (delta) => deltas.push(delta),
+      }),
+    ).resolves.toBe('要点一\n要点二');
+    expect(deltas).toEqual(['要点一\n', '要点二']);
+    const [, init] = fetchImpl.mock.calls[0] as unknown as [string, RequestInit];
+    expect((JSON.parse(String(init.body)) as { stream: boolean }).stream).toBe(true);
+
+    const auth = vi.fn(async () => jsonResponse({ error: { message: 'invalid api key' } }, 401));
+    await expect(
+      runPromptTemplate({
+        template: { name: '要点提炼', prompt: '请提炼' },
+        text: '# 原文',
+        config,
+        fetchImpl: auth,
+        onDelta: () => undefined,
+      }),
+    ).rejects.toMatchObject({ code: 'auth', status: 401 });
   });
 });

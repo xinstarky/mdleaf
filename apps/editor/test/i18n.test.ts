@@ -71,6 +71,29 @@ describe('i18n', () => {
     expect(t('原文 · {scope}', { scope: 'Selection' })).toBe('Source · Selection');
   });
 
+  it('AI 文档问答、diff 与提示词模板文案有英文映射', () => {
+    setUiLanguage('en');
+    expect(t('差异对比')).toBe('Diff comparison');
+    expect(t('结果预览')).toBe('Result preview');
+    expect(t('清空对话')).toBe('Clear chat');
+    expect(t('AI 文档问答')).toBe('AI Document Q&A');
+    expect(t('AI 文档问答…')).toBe('AI Document Q&A…');
+    expect(t('关闭 AI 文档问答')).toBe('Close AI document Q&A');
+    expect(t('输入问题')).toBe('Enter a question');
+    expect(t('发送')).toBe('Send');
+    expect(t('停止')).toBe('Stop');
+    expect(t('AI 提示词模板')).toBe('AI prompt template');
+    expect(t('AI 提示词模板…')).toBe('AI prompt template…');
+    expect(t('关闭 AI 提示词模板')).toBe('Close AI prompt template');
+    expect(t('模板')).toBe('Template');
+    expect(t('提示词')).toBe('Prompt');
+    expect(t('运行')).toBe('Run');
+    expect(t('自定义提示词模板')).toBe('Custom prompt templates');
+    expect(t('每行一条「名称=提示词」，同名覆盖内置模板')).toBe(
+      'One “name=prompt” per line; matching names override built-in templates',
+    );
+  });
+
   it('朗读与桌面窗口文案有英文映射', () => {
     setUiLanguage('en');
     expect(t('朗读')).toBe('Read aloud');

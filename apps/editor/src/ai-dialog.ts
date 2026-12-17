@@ -1,6 +1,15 @@
-import { type AiWritingAction, aiWritingActionLabel, runWritingAction } from './ai-writing.js';
+import {
+  type AiWritingAction,
+  aiWritingActionLabel,
+  type PromptTemplate,
+  runPromptTemplate,
+  runWritingAction,
+} from './ai-writing.js';
+import { diffLines } from './diff.js';
 import { t } from './i18n.js';
 import { describeTranslationError, type TranslationConfig } from './translation.js';
+
+export type { PromptTemplate } from './ai-writing.js';
 
 export type AiScopeLabel = 'selection' | 'document' | 'cursor';
 export type AiApplyMode = 'replace-selection' | 'replace-document' | 'insert';
@@ -16,7 +25,11 @@ interface AiDialogElements {
   errorEl: HTMLElement;
   resultEl: HTMLElement;
   resultTitleEl: HTMLElement;
+  viewTabs: HTMLElement;
+  viewResult: HTMLButtonElement;
+  viewDiff: HTMLButtonElement;
   resultPreviewEl: HTMLElement;
+  diffEl: HTMLElement;
   runActionsEl: HTMLElement;
   actionsEl: HTMLElement;
   cancelButton: HTMLButtonElement;
@@ -30,16 +43,28 @@ interface AiDialogElements {
 export interface AiDialogOptions {
   elements: AiDialogElements;
   getConfig: () => TranslationConfig;
-  generate?: (action: AiWritingAction, text: string, signal: AbortSignal) => Promise<string>;
+  generate?: (
+    action: AiWritingAction,
+    text: string,
+    signal: AbortSignal,
+    onDelta: (delta: string) => void,
+  ) => Promise<string>;
+  generateTemplate?: (
+    template: PromptTemplate,
+    text: string,
+    signal: AbortSignal,
+    onDelta: (delta: string) => void,
+  ) => Promise<string>;
   renderMarkdown: (markdown: string) => string;
   copyText: (text: string) => Promise<void> | void;
-  onApply: (text: string, applyMode: AiApplyMode, action: AiWritingAction) => void;
-  onOpenInNewTab: (text: string, action: AiWritingAction) => void;
+  onApply: (text: string, applyMode: AiApplyMode, actionKey: string) => void;
+  onOpenInNewTab: (text: string, actionKey: string) => void;
   notify?: (message: string, kind?: 'info' | 'success' | 'warning' | 'error') => void;
 }
 
 interface AiDialogOpenPreset {
-  action: AiWritingAction;
+  action?: AiWritingAction;
+  template?: PromptTemplate;
   text: string;
   scopeLabel: AiScopeLabel;
   applyMode: AiApplyMode;
@@ -51,11 +76,12 @@ export interface AiDialog {
 
 interface AiResult {
   text: string;
-  action: AiWritingAction;
+  actionKey: string;
   applyMode: AiApplyMode;
 }
 
 const COPY_FEEDBACK_MS = 1500;
+const STREAM_RENDER_INTERVAL_MS = 80;
 
 function scopeDisplay(scope: AiScopeLabel): string {
   switch (scope) {
@@ -73,7 +99,7 @@ function sourceLabel(scope: AiScopeLabel): string {
   return t('原文 · {scope}', { scope: scopeDisplay(scope) });
 }
 
-function applyLabel(action: AiWritingAction, applyMode: AiApplyMode): string {
+function applyLabel(action: AiWritingAction | undefined, applyMode: AiApplyMode): string {
   switch (applyMode) {
     case 'replace-selection':
       return t('替换选区');
@@ -84,6 +110,44 @@ function applyLabel(action: AiWritingAction, applyMode: AiApplyMode): string {
   }
 }
 
+function presetDisplayName(preset: AiDialogOpenPreset): string {
+  if (preset.template !== undefined) return preset.template.name;
+  return preset.action === undefined ? '' : aiWritingActionLabel(preset.action);
+}
+
+function presetActionKey(preset: AiDialogOpenPreset): string {
+  if (preset.template !== undefined) return preset.template.name;
+  return preset.action ?? '';
+}
+
+function escapeHtml(text: string): string {
+  return text
+    .replace(/&/gu, '&amp;')
+    .replace(/</gu, '&lt;')
+    .replace(/>/gu, '&gt;')
+    .replace(/"/gu, '&quot;')
+    .replace(/'/gu, '&#39;');
+}
+
+function renderDiffHtml(previous: string, next: string): string {
+  const lines = diffLines(previous, next);
+  const html: string[] = [];
+  for (const line of lines) {
+    const sign = line.type === 'add' ? '+' : line.type === 'del' ? '-' : ' ';
+    const segments = line.segments
+      .map((segment) =>
+        segment.type === 'same'
+          ? escapeHtml(segment.text)
+          : `<span class="diff-seg diff-${segment.type}">${escapeHtml(segment.text)}</span>`,
+      )
+      .join('');
+    html.push(
+      `<div class="diff-line diff-${line.type}"><span class="diff-sign">${sign}</span><span class="diff-text">${segments}</span></div>`,
+    );
+  }
+  return html.join('');
+}
+
 export function createAiDialog(options: AiDialogOptions): AiDialog {
   const { elements } = options;
   let preset: AiDialogOpenPreset | null = null;
@@ -92,15 +156,29 @@ export function createAiDialog(options: AiDialogOptions): AiDialog {
   let aborter: AbortController | null = null;
   let requestId = 0;
   let copyTimer = 0;
+  let streamTimer = 0;
+  let streamText = '';
 
-  const generate =
+  const generate: NonNullable<AiDialogOptions['generate']> =
     options.generate ??
-    ((action: AiWritingAction, text: string, signal: AbortSignal) =>
+    ((action, text, signal, onDelta) =>
       runWritingAction({
         action,
         text,
         config: options.getConfig(),
         signal,
+        onDelta,
+      }));
+
+  const generateTemplate: NonNullable<AiDialogOptions['generateTemplate']> =
+    options.generateTemplate ??
+    ((template, text, signal, onDelta) =>
+      runPromptTemplate({
+        template,
+        text,
+        config: options.getConfig(),
+        signal,
+        onDelta,
       }));
 
   function setError(message: string): void {
@@ -127,15 +205,39 @@ export function createAiDialog(options: AiDialogOptions): AiDialog {
     elements.copyButton.textContent = t('复制');
   }
 
+  function clearStreamTimer(): void {
+    if (streamTimer !== 0) {
+      clearTimeout(streamTimer);
+      streamTimer = 0;
+    }
+  }
+
+  function setActiveView(view: 'result' | 'diff'): void {
+    const showDiff = view === 'diff';
+    elements.resultPreviewEl.hidden = showDiff;
+    elements.diffEl.hidden = !showDiff;
+    elements.viewResult.classList.toggle('active', !showDiff);
+    elements.viewDiff.classList.toggle('active', showDiff);
+    elements.viewResult.setAttribute('aria-pressed', String(!showDiff));
+    elements.viewDiff.setAttribute('aria-pressed', String(showDiff));
+  }
+
   function clearResult(): void {
+    clearStreamTimer();
     result = null;
     elements.resultPreviewEl.replaceChildren();
+    elements.diffEl.replaceChildren();
     elements.resultEl.hidden = true;
     elements.actionsEl.hidden = true;
+    elements.viewTabs.hidden = true;
+    elements.diffEl.hidden = true;
+    elements.resultPreviewEl.hidden = false;
+    setActiveView('result');
   }
 
   function abortRequest(): void {
     requestId += 1;
+    clearStreamTimer();
     if (aborter !== null) {
       aborter.abort();
       aborter = null;
@@ -145,10 +247,29 @@ export function createAiDialog(options: AiDialogOptions): AiDialog {
     elements.runActionsEl.hidden = false;
   }
 
-  function showResult(text: string, action: AiWritingAction, applyMode: AiApplyMode): void {
-    result = { text, action, applyMode };
+  function applyStreamPreview(): void {
+    try {
+      elements.resultPreviewEl.innerHTML = options.renderMarkdown(streamText);
+    } catch {
+      elements.resultPreviewEl.textContent = streamText;
+    }
+  }
+
+  function renderStreamPreview(id: number): void {
+    if (streamTimer !== 0) return;
+    applyStreamPreview();
+    streamTimer = window.setTimeout(() => {
+      streamTimer = 0;
+      if (id !== requestId) return;
+      applyStreamPreview();
+    }, STREAM_RENDER_INTERVAL_MS);
+  }
+
+  function showResult(text: string, current: AiDialogOpenPreset, actionKey: string): void {
+    clearStreamTimer();
+    result = { text, actionKey, applyMode: current.applyMode };
     elements.resultTitleEl.textContent = t('AI 结果 · {action}', {
-      action: aiWritingActionLabel(action),
+      action: presetDisplayName(current),
     });
     try {
       elements.resultPreviewEl.innerHTML = options.renderMarkdown(text);
@@ -160,6 +281,16 @@ export function createAiDialog(options: AiDialogOptions): AiDialog {
     elements.actionsEl.hidden = false;
     elements.runActionsEl.hidden = true;
     resetCopyFeedback();
+    if (current.applyMode === 'replace-selection' || current.applyMode === 'replace-document') {
+      elements.diffEl.innerHTML = renderDiffHtml(current.text, text);
+      elements.diffEl.scrollTop = 0;
+      elements.viewTabs.hidden = false;
+      setActiveView('diff');
+    } else {
+      elements.diffEl.replaceChildren();
+      elements.viewTabs.hidden = true;
+      setActiveView('result');
+    }
   }
 
   function startRequest(): void {
@@ -183,18 +314,46 @@ export function createAiDialog(options: AiDialogOptions): AiDialog {
     setBusy(true);
     setLoading(true);
     elements.runActionsEl.hidden = false;
+    elements.resultTitleEl.textContent = t('AI 结果 · {action}', {
+      action: presetDisplayName(current),
+    });
+    streamText = '';
+    let streamStarted = false;
 
-    void generate(current.action, current.text, controller.signal).then(
+    const onDelta = (delta: string): void => {
+      if (id !== requestId) return;
+      if (delta === '') return;
+      streamText += delta;
+      if (!streamStarted) {
+        streamStarted = true;
+        setLoading(false);
+        elements.resultEl.hidden = false;
+        elements.actionsEl.hidden = true;
+        elements.viewTabs.hidden = true;
+        setActiveView('result');
+      }
+      renderStreamPreview(id);
+    };
+
+    const actionKey = presetActionKey(current);
+    const promise =
+      current.template !== undefined
+        ? generateTemplate(current.template, current.text, controller.signal, onDelta)
+        : generate(current.action ?? 'polish', current.text, controller.signal, onDelta);
+
+    void promise.then(
       (output) => {
         if (id !== requestId) return;
         aborter = null;
+        clearStreamTimer();
         setBusy(false);
         setLoading(false);
-        showResult(output, current.action, current.applyMode);
+        showResult(output, current, actionKey);
       },
       (error: unknown) => {
         if (id !== requestId) return;
         aborter = null;
+        clearStreamTimer();
         setBusy(false);
         setLoading(false);
         if (controller.signal.aborted) return;
@@ -220,7 +379,7 @@ export function createAiDialog(options: AiDialogOptions): AiDialog {
     preset = nextPreset;
     const count = Array.from(nextPreset.text).length;
     elements.metaEl.textContent = t('{action} · {scope} · {count} 字符', {
-      action: aiWritingActionLabel(nextPreset.action),
+      action: presetDisplayName(nextPreset),
       scope: scopeDisplay(nextPreset.scopeLabel),
       count,
     });
@@ -235,6 +394,7 @@ export function createAiDialog(options: AiDialogOptions): AiDialog {
   }
 
   elements.dialog.addEventListener('close', () => {
+    clearStreamTimer();
     if (busy || aborter !== null) abortRequest();
     setLoading(false);
     resetCopyFeedback();
@@ -265,6 +425,16 @@ export function createAiDialog(options: AiDialogOptions): AiDialog {
     startRequest();
   });
 
+  elements.viewResult.addEventListener('click', () => {
+    setActiveView('result');
+  });
+
+  elements.viewDiff.addEventListener('click', () => {
+    if (result === null) return;
+    if (result.applyMode !== 'replace-selection' && result.applyMode !== 'replace-document') return;
+    setActiveView('diff');
+  });
+
   elements.copyButton.addEventListener('click', () => {
     const current = result;
     if (current === null) return;
@@ -287,7 +457,7 @@ export function createAiDialog(options: AiDialogOptions): AiDialog {
     if (current === null) return;
     abortRequest();
     elements.dialog.close();
-    options.onOpenInNewTab(current.text, current.action);
+    options.onOpenInNewTab(current.text, current.actionKey);
   });
 
   elements.applyButton.addEventListener('click', () => {
@@ -295,7 +465,7 @@ export function createAiDialog(options: AiDialogOptions): AiDialog {
     if (current === null) return;
     abortRequest();
     elements.dialog.close();
-    options.onApply(current.text, current.applyMode, current.action);
+    options.onApply(current.text, current.applyMode, current.actionKey);
   });
 
   return { open };

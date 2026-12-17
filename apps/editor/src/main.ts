@@ -13,8 +13,14 @@ import {
   TokenizerStallError,
 } from '@mdleaf/core';
 import { container, footnote, frontmatter, headingIds, math, mermaid, toc } from '@mdleaf/plugins';
+import { createAiChat } from './ai-chat.js';
 import { type AiApplyMode, type AiScopeLabel, createAiDialog } from './ai-dialog.js';
-import { type AiWritingAction, aiWritingActionLabel } from './ai-writing.js';
+import {
+  AI_WRITING_ACTIONS,
+  type AiWritingAction,
+  aiWritingActionLabel,
+  listPromptTemplates,
+} from './ai-writing.js';
 import { type BlockAnchor, blockAnchors, blockAnchorsOf } from './anchors.js';
 import { type BatchExportFormat, exportBatchWorkspace } from './batch-export.js';
 import { createBatchExportDialog } from './batch-export-dialog.js';
@@ -63,9 +69,18 @@ import { buildDocx } from './docx.js';
 import {
   aiApply,
   aiCancel,
+  aiChatClear,
+  aiChatClose,
+  aiChatInput,
+  aiChatMessages,
+  aiChatPanel,
+  aiChatSend,
+  aiChatStatus,
+  aiChatStop,
   aiClose,
   aiCopy,
   aiDialog,
+  aiDiff,
   aiError,
   aiLoading,
   aiMeta,
@@ -80,6 +95,9 @@ import {
   aiSource,
   aiSourceLabel,
   aiSourceText,
+  aiViewDiff,
+  aiViewResult,
+  aiViewTabs,
   batchCancel,
   batchClose,
   batchDialog,
@@ -235,6 +253,12 @@ import {
   promptForm,
   promptInput,
   promptLabel,
+  promptTemplateCancel,
+  promptTemplateClose,
+  promptTemplateDialog,
+  promptTemplatePreview,
+  promptTemplateRun,
+  promptTemplateSelect,
   promptTitle,
   recentList,
   recentMenu,
@@ -381,6 +405,7 @@ import { patchPreview, replacePreview } from './preview-patch.js';
 import { createPreviewTranslation } from './preview-translation.js';
 import { createPrintPreview } from './print-preview.js';
 import { createPromptDialog } from './prompt-dialog.js';
+import { createPromptTemplateDialog } from './prompt-template-dialog.js';
 import { renderRecentList } from './recent-view.js';
 import {
   applyAppearance,
@@ -792,7 +817,8 @@ type TranslateSettingKey =
   | 'translateApiKey'
   | 'translateModel'
   | 'translateTarget'
-  | 'translateGlossary';
+  | 'translateGlossary'
+  | 'aiPrompts';
 
 function isTranslateSettingKey(key: string | undefined): key is TranslateSettingKey {
   return (
@@ -800,7 +826,8 @@ function isTranslateSettingKey(key: string | undefined): key is TranslateSetting
     key === 'translateApiKey' ||
     key === 'translateModel' ||
     key === 'translateTarget' ||
-    key === 'translateGlossary'
+    key === 'translateGlossary' ||
+    key === 'aiPrompts'
   );
 }
 
@@ -937,20 +964,22 @@ function ensureAiServiceConfigured(): boolean {
   return false;
 }
 
-function aiWritingFileName(action: AiWritingAction): string {
+function aiWritingFileName(actionKey: string): string {
   const base = fileName.replace(/\.(md|markdown|mdx|txt)$/iu, '');
+  const isAction = (AI_WRITING_ACTIONS as readonly string[]).includes(actionKey);
+  const label = isAction ? aiWritingActionLabel(actionKey as AiWritingAction) : actionKey;
   const safe =
-    aiWritingActionLabel(action)
+    label
       .trim()
       .replace(/[\\/:*?"<>|\s]+/gu, '-')
       .replace(/^-+|-+$/gu, '')
-      .slice(0, 32) || action;
+      .slice(0, 32) || actionKey;
   return `${base === '' ? '未命名' : base}.${safe}.md`;
 }
 
-async function openAiResultInNewTab(text: string, action: AiWritingAction): Promise<void> {
+async function openAiResultInNewTab(text: string, actionKey: string): Promise<void> {
   if (!requireLicense()) return;
-  await showDocument(aiWritingFileName(action), text, null, null);
+  await showDocument(aiWritingFileName(actionKey), text, null, null);
   toast(t('已在新标签页打开 AI 结果'), 'success');
 }
 
@@ -1001,6 +1030,13 @@ function runAiWriting(action: AiWritingAction): void {
     return;
   }
   aiDialogBox.open({ action, text, scopeLabel, applyMode });
+}
+
+function runPromptTemplateFlow(): void {
+  if (!requireLicense()) return;
+  if (!ensureAiServiceConfigured()) return;
+  const templates = listPromptTemplates(settings.aiPrompts);
+  promptTemplateDialogBox.open(templates);
 }
 
 function togglePreviewTranslation(): void {
@@ -1520,7 +1556,11 @@ const aiDialogBox = createAiDialog({
     errorEl: aiError,
     resultEl: aiResult,
     resultTitleEl: aiResultTitle,
+    viewTabs: aiViewTabs,
+    viewResult: aiViewResult,
+    viewDiff: aiViewDiff,
     resultPreviewEl: aiResultPreview,
+    diffEl: aiDiff,
     runActionsEl: aiRunActions,
     actionsEl: aiResultActions,
     cancelButton: aiCancel,
@@ -1534,9 +1574,59 @@ const aiDialogBox = createAiDialog({
   renderMarkdown: (markdown) => renderMarkdownFragment(markdown),
   copyText: (text) => writeClipboard(text),
   onApply: (text, applyMode) => applyAiResult(text, applyMode),
-  onOpenInNewTab: (text, action) => void openAiResultInNewTab(text, action),
+  onOpenInNewTab: (text, actionKey) => void openAiResultInNewTab(text, actionKey),
   notify: (message, kind) => toast(message, kind ?? 'info'),
 });
+
+const promptTemplateDialogBox = createPromptTemplateDialog({
+  elements: {
+    dialog: promptTemplateDialog,
+    closeButton: promptTemplateClose,
+    select: promptTemplateSelect,
+    preview: promptTemplatePreview,
+    cancelButton: promptTemplateCancel,
+    runButton: promptTemplateRun,
+  },
+  onRun: (template) => {
+    const selected = editor.getSelectedText();
+    const hasSelection = selected.trim() !== '';
+    const text = hasSelection ? selected : editor.getValue();
+    const scopeLabel: AiScopeLabel = hasSelection ? 'selection' : 'document';
+    const applyMode: AiApplyMode = hasSelection ? 'replace-selection' : 'replace-document';
+    if (text.trim() === '') {
+      toast(t('编辑区为空，没有可写作的内容'), 'info', 2400);
+      return;
+    }
+    aiDialogBox.open({ template, text, scopeLabel, applyMode });
+  },
+});
+
+const aiChatBox = createAiChat({
+  panel: aiChatPanel,
+  messagesEl: aiChatMessages,
+  inputEl: aiChatInput,
+  sendButton: aiChatSend,
+  stopButton: aiChatStop,
+  clearButton: aiChatClear,
+  closeButton: aiChatClose,
+  statusEl: aiChatStatus,
+  ensureReady: () => {
+    if (!requireLicense()) return false;
+    return ensureAiServiceConfigured();
+  },
+  getDocumentText: () => editor.getValue(),
+  getConfig: () => translationConfig(),
+  renderAssistant: (markdown, container) => {
+    container.innerHTML = renderMarkdownFragment(markdown);
+    decoratePreviewNodes([container], previewOptions());
+  },
+  notify: (message, kind) => toast(message, kind ?? 'info'),
+});
+
+function openAiChat(): void {
+  if (!requireLicense() || !ensureAiServiceConfigured()) return;
+  aiChatBox.open();
+}
 
 const csvDialogBox = createCsvDialog({
   elements: {
@@ -4457,6 +4547,14 @@ function routeMenu(id: string): boolean {
     batchExportWorkspace();
     return true;
   }
+  if (id === 'ai-template') {
+    runPromptTemplateFlow();
+    return true;
+  }
+  if (id === 'ai-chat') {
+    openAiChat();
+    return true;
+  }
   return baseRouteMenu(id);
 }
 
@@ -4621,6 +4719,18 @@ function paletteCommands(): readonly PaletteCommand[] {
       hint: '',
       keywords: 'ai continue writing',
       run: () => runAiWriting('continue'),
+    },
+    {
+      label: t('AI 文档问答…'),
+      hint: '',
+      keywords: 'ai chat qa document',
+      run: () => openAiChat(),
+    },
+    {
+      label: t('AI 提示词模板…'),
+      hint: '',
+      keywords: 'prompt template ai',
+      run: () => runPromptTemplateFlow(),
     },
     {
       label: t('编辑模式'),

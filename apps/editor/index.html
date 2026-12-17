@@ -67,6 +67,8 @@
           <div class="menu-sep"></div>
           <button type="button" class="menu-row" role="menuitem" data-menu-id="translate"><span class="menu-check"></span><span class="menu-label">翻译…</span></button>
           <button type="button" class="menu-row" role="menuitem" data-menu-id="batch-translate"><span class="menu-check"></span><span class="menu-label">批量翻译标签页…</span></button>
+          <button type="button" class="menu-row" role="menuitem" data-menu-id="ai-template"><span class="menu-check"></span><span class="menu-label">AI 提示词模板…</span></button>
+          <button type="button" class="menu-row" role="menuitem" data-menu-id="ai-chat"><span class="menu-check"></span><span class="menu-label">AI 文档问答…</span></button>
           <button type="button" class="menu-row" role="menuitem" data-menu-id="csv-table"><span class="menu-check"></span><span class="menu-label">CSV 转表格…</span></button>
           <button type="button" class="menu-row" role="menuitem" data-menu-id="lint"><span class="menu-check"></span><span class="menu-label">检查 Markdown…</span></button>
           <button type="button" class="menu-row" role="menuitem" data-menu-id="speak"><span class="menu-check"></span><span class="menu-label">朗读</span></button>
@@ -752,6 +754,13 @@
                   </div>
                   <textarea id="translate-glossary" class="setting-input translate-glossary" data-translate-setting="translateGlossary" rows="3" placeholder="OpenAI=OpenAI&#10;提示块=callout" spellcheck="false"></textarea>
                 </div>
+                <div class="setting-field setting-field-wide">
+                  <div class="setting-field-head">
+                    <label for="ai-prompts">自定义提示词模板</label>
+                    <span class="setting-field-note">每行一条「名称=提示词」，同名覆盖内置模板</span>
+                  </div>
+                  <textarea id="ai-prompts" class="setting-input translate-glossary" data-translate-setting="aiPrompts" rows="3" placeholder="精简润色=请精简以下内容并保留原意" spellcheck="false"></textarea>
+                </div>
               </div>
             </section>
           </section>
@@ -1033,7 +1042,12 @@
     <p id="ai-error" class="translate-error" role="alert" hidden></p>
     <div id="ai-result" class="translate-result" hidden>
       <p id="ai-result-title" class="translate-result-title"></p>
+      <div id="ai-view-tabs" class="ai-view-tabs" hidden>
+        <button type="button" id="ai-view-result" class="ai-view-tab">结果预览</button>
+        <button type="button" id="ai-view-diff" class="ai-view-tab">差异对比</button>
+      </div>
       <div id="ai-result-preview" class="translate-result-preview markdown-body"></div>
+      <div id="ai-diff" class="ai-diff markdown-body" hidden></div>
     </div>
     <div id="ai-run-actions" class="dialog-actions">
       <button type="button" id="ai-cancel" class="btn ghost">取消</button>
@@ -1046,6 +1060,25 @@
       <button type="button" id="ai-apply" class="btn primary">应用</button>
     </div>
   </dialog>
+
+  <aside id="ai-chat-panel" class="ai-chat-panel" aria-label="AI 文档问答" hidden>
+    <header class="ai-chat-head">
+      <h2>AI 文档问答</h2>
+      <div class="ai-chat-head-actions">
+        <button type="button" id="ai-chat-clear" class="workspace-action" title="清空对话">清空</button>
+        <button type="button" id="ai-chat-close" class="icon-button" aria-label="关闭 AI 文档问答"><span data-icon="x"></span></button>
+      </div>
+    </header>
+    <div id="ai-chat-messages" class="ai-chat-messages" role="log" aria-live="polite" data-no-translate></div>
+    <p id="ai-chat-status" class="ai-chat-status" role="status" hidden></p>
+    <div class="ai-chat-compose">
+      <textarea id="ai-chat-input" class="setting-input ai-chat-input" rows="3" placeholder="针对当前文档提问…（Enter 发送，Shift+Enter 换行）" aria-label="输入问题"></textarea>
+      <div class="ai-chat-actions">
+        <button type="button" id="ai-chat-stop" class="btn ghost small" hidden>停止</button>
+        <button type="button" id="ai-chat-send" class="btn primary small">发送</button>
+      </div>
+    </div>
+  </aside>
 
   
   <dialog id="export-theme-dialog" class="dialog export-theme-dialog" aria-label="导出主题 HTML">
@@ -1083,6 +1116,20 @@
     <div class="dialog-actions">
       <button type="button" id="batch-export-cancel" class="btn ghost">取消</button>
       <button type="button" id="batch-export-run" class="btn primary">选择输出文件夹并导出</button>
+    </div>
+  </dialog>
+
+  <dialog id="prompt-template-dialog" class="dialog export-theme-dialog" aria-label="AI 提示词模板">
+    <header class="dialog-head">
+      <h2>AI 提示词模板</h2>
+      <button type="button" id="prompt-template-close" class="icon-button" aria-label="关闭 AI 提示词模板"><span data-icon="x"></span></button>
+    </header>
+    <p class="export-theme-hint">选择模板后会以当前选区（无选区时为全文）作为输入，结果支持流式输出、差异对比与确认应用。</p>
+    <div class="field"><label for="prompt-template-select">模板</label><select id="prompt-template-select" class="setting-input"></select></div>
+    <div class="field"><label>提示词</label><p id="prompt-template-preview" class="prompt-template-preview"></p></div>
+    <div class="dialog-actions">
+      <button type="button" id="prompt-template-cancel" class="btn ghost">取消</button>
+      <button type="button" id="prompt-template-run" class="btn primary">运行</button>
     </div>
   </dialog>
 

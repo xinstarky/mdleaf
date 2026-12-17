@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { editRange } from '../src/diff.js';
+import { type DiffLine, diffLines, editRange } from '../src/diff.js';
 
 /** 用 editRange 还原的区间重放一次编辑，必须能拼出新文档 */
 function replay(previous: string, next: string): string {
@@ -55,5 +55,100 @@ describe('编辑区间推导', () => {
       ).join('');
       expect(replay(previous, next)).toBe(next);
     }
+  });
+});
+
+function expectValidLines(lines: DiffLine[]): void {
+  for (const line of lines) {
+    expect(line.segments.length).toBeGreaterThan(0);
+    for (const segment of line.segments) {
+      expect(['same', 'add', 'del']).toContain(segment.type);
+    }
+  }
+}
+
+describe('diffLines', () => {
+  it('相同文本全部为 same', () => {
+    const lines = diffLines('第一行\n第二行', '第一行\n第二行');
+    expect(lines).toEqual([
+      { type: 'same', segments: [{ type: 'same', text: '第一行' }] },
+      { type: 'same', segments: [{ type: 'same', text: '第二行' }] },
+    ]);
+    expectValidLines(lines);
+  });
+
+  it('新增与删除行', () => {
+    const added = diffLines('a\nb', 'a\nb\nc');
+    expect(added.map((line) => line.type)).toEqual(['same', 'same', 'add']);
+    expect(added[2]?.segments).toEqual([{ type: 'add', text: 'c' }]);
+
+    const deleted = diffLines('a\nb\nc', 'a\nc');
+    expect(deleted.map((line) => line.type)).toEqual(['same', 'del', 'same']);
+    expect(deleted[1]?.segments).toEqual([{ type: 'del', text: 'b' }]);
+    expectValidLines(deleted);
+  });
+
+  it('修改行生成词级 add/del 片段并合并相邻同类型', () => {
+    const lines = diffLines('hello world', 'hello there');
+    expect(lines.map((line) => line.type)).toEqual(['del', 'add']);
+    expect(lines[0]).toEqual({
+      type: 'del',
+      segments: [
+        { type: 'same', text: 'hello ' },
+        { type: 'del', text: 'world' },
+      ],
+    });
+    expect(lines[1]).toEqual({
+      type: 'add',
+      segments: [
+        { type: 'same', text: 'hello ' },
+        { type: 'add', text: 'there' },
+      ],
+    });
+
+    const chinese = diffLines('你好世界', '你好朋友');
+    expect(chinese[0]?.segments).toEqual([
+      { type: 'same', text: '你好' },
+      { type: 'del', text: '世界' },
+    ]);
+    expect(chinese[1]?.segments).toEqual([
+      { type: 'same', text: '你好' },
+      { type: 'add', text: '朋友' },
+    ]);
+    expectValidLines(chinese);
+  });
+
+  it('数量不等的替换区块只配对前 min 行，其余整行单段', () => {
+    const lines = diffLines('old one\nold two\nold three', 'new one');
+    expect(lines.map((line) => line.type)).toEqual(['del', 'del', 'del', 'add']);
+    expect(lines[0]?.segments.some((segment) => segment.type === 'del')).toBe(true);
+    expect(lines[1]?.segments).toEqual([{ type: 'del', text: 'old two' }]);
+    expect(lines[2]?.segments).toEqual([{ type: 'del', text: 'old three' }]);
+    expect(lines[3]?.segments.some((segment) => segment.type === 'add')).toBe(true);
+    expectValidLines(lines);
+  });
+
+  it('空文本不抛错且每行 segments 非空', () => {
+    expectValidLines(diffLines('', ''));
+    expectValidLines(diffLines('', 'new'));
+    expectValidLines(diffLines('old', ''));
+    expectValidLines(diffLines('\n', ''));
+    const fromEmpty = diffLines('', 'new');
+    expect(fromEmpty.some((line) => line.type === 'add')).toBe(true);
+    const toEmpty = diffLines('old', '');
+    expect(toEmpty.some((line) => line.type === 'del')).toBe(true);
+  });
+
+  it('大文本走公共前后缀降级路径', () => {
+    const lines = Array.from({ length: 1001 }, (_, index) => `same-${index}`);
+    const previous = [...lines, 'old-tail'].join('\n');
+    const next = [...lines, 'new-tail'].join('\n');
+    const result = diffLines(previous, next);
+    expect(result).toHaveLength(1003);
+    expect(result.slice(0, 1001).every((line) => line.type === 'same')).toBe(true);
+    expect(result[1001]?.type).toBe('del');
+    expect(result[1001]?.segments.map((segment) => segment.text).join('')).toBe('old-tail');
+    expect(result[1002]?.type).toBe('add');
+    expect(result[1002]?.segments.map((segment) => segment.text).join('')).toBe('new-tail');
   });
 });

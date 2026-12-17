@@ -14,6 +14,7 @@ import {
   modelsUrl,
   normalizeTranslationBaseUrl,
   parseGlossary,
+  streamChatCompletion,
   stripCodeFence,
   TRANSLATION_PROVIDERS,
   TranslationError,
@@ -658,6 +659,301 @@ describe('chatCompletion', () => {
         config: { baseUrl: ' ', apiKey: '', model: 'm' },
         messages: [{ role: 'user', content: 'x' }],
         fetchImpl,
+      }),
+    ).rejects.toMatchObject({ code: 'missing-config' });
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+});
+
+function sseResponse(chunks: (string | Uint8Array)[], contentType = 'text/event-stream'): Response {
+  const encoder = new TextEncoder();
+  const stream = new ReadableStream<Uint8Array>({
+    start(controller) {
+      for (const chunk of chunks) {
+        controller.enqueue(typeof chunk === 'string' ? encoder.encode(chunk) : chunk);
+      }
+      controller.close();
+    },
+  });
+  return new Response(stream, { status: 200, headers: { 'Content-Type': contentType } });
+}
+
+function deltaEvent(content: unknown): string {
+  return `data: ${JSON.stringify({ choices: [{ delta: { content } }] })}\n\n`;
+}
+
+describe('streamChatCompletion', () => {
+  it('解析跨 chunk、多行 data、忽略注释与空事件并按顺序回调 onDelta', async () => {
+    const chunks = [
+      ': keep-alive\n\n',
+      'data: {"choices":[{"delta":{"content":"你',
+      '好"}}]}\n\n',
+      'data: {"choices":[{"delta":\ndata: {"content":" world"}}]}\n\n',
+      deltaEvent([{ type: 'text', text: '!' }, { text: '?' }]),
+      'data: {not json}\n\n',
+      'data: [DO',
+      'NE]\n\n',
+      'data: {"choices":[{"delta":{"content":"ignored"}}]}\n\n',
+    ];
+    const fetchImpl = vi.fn(async () => sseResponse(chunks));
+    const deltas: string[] = [];
+    const result = await streamChatCompletion({
+      config,
+      messages: [{ role: 'user', content: 'hi' }],
+      temperature: 0.4,
+      fetchImpl,
+      onDelta: (delta) => deltas.push(delta),
+    });
+    expect(deltas).toEqual(['你好', ' world', '!?']);
+    expect(result).toBe('你好 world!?');
+
+    const [url, init] = fetchImpl.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe('https://api.example.com/v1/chat/completions');
+    expect((init.headers as Record<string, string>).Authorization).toBe('Bearer sk-test');
+    const body = JSON.parse(String(init.body)) as {
+      model: string;
+      stream: boolean;
+      temperature: number;
+      messages: { role: string; content: string }[];
+    };
+    expect(body.model).toBe('test-model');
+    expect(body.stream).toBe(true);
+    expect(body.temperature).toBe(0.4);
+    expect(body.messages).toEqual([{ role: 'user', content: 'hi' }]);
+  });
+
+  it('正确解码跨 chunk 拆分的多字节 UTF-8 字符并处理结尾无空行事件', async () => {
+    const encoder = new TextEncoder();
+    const prefix = encoder.encode('data: {"choices":[{"delta":{"content":"');
+    const chinese = encoder.encode('中文');
+    const suffix = encoder.encode('"}}]}\n');
+    const chunks: Uint8Array[] = [
+      prefix,
+      chinese.slice(0, 2),
+      chinese.slice(2, 4),
+      chinese.slice(4),
+      suffix,
+    ];
+    const fetchImpl = vi.fn(async () => sseResponse(chunks));
+    const deltas: string[] = [];
+    const result = await streamChatCompletion({
+      config,
+      messages: [{ role: 'user', content: 'x' }],
+      fetchImpl,
+      onDelta: (delta) => deltas.push(delta),
+    });
+    expect(deltas).toEqual(['中文']);
+    expect(result).toBe('中文');
+  });
+
+  it('流结束时剥离整体代码围栏', async () => {
+    const fetchImpl = vi.fn(async () =>
+      sseResponse([
+        deltaEvent('```markdown\n# 标题\n'),
+        'data: {"choices":[{"delta":{"content":"正文\\n```"},"finish_reason":"stop"}]}\n\n',
+        'data: [DONE]\n\n',
+      ]),
+    );
+    const result = await streamChatCompletion({
+      config,
+      messages: [{ role: 'user', content: 'x' }],
+      fetchImpl,
+      onDelta: () => undefined,
+    });
+    expect(result).toBe('# 标题\n正文');
+  });
+
+  it('finish_reason=length 归为 truncated', async () => {
+    const deltas: string[] = [];
+    const fetchImpl = vi.fn(async () =>
+      sseResponse([
+        'data: {"choices":[{"delta":{"content":"partial"},"finish_reason":"length"}]}\n\n',
+        'data: [DONE]\n\n',
+      ]),
+    );
+    await expect(
+      streamChatCompletion({
+        config,
+        messages: [{ role: 'user', content: 'x' }],
+        fetchImpl,
+        onDelta: (delta) => deltas.push(delta),
+      }),
+    ).rejects.toMatchObject({ code: 'truncated' });
+    expect(deltas).toEqual(['partial']);
+  });
+
+  it('空内容归为 empty', async () => {
+    const fetchImpl = vi.fn(async () => sseResponse(['data: [DONE]\n\n']));
+    await expect(
+      streamChatCompletion({
+        config,
+        messages: [{ role: 'user', content: 'x' }],
+        fetchImpl,
+        onDelta: () => undefined,
+      }),
+    ).rejects.toMatchObject({ code: 'empty' });
+  });
+
+  it('非 SSE 响应回退为普通 JSON 并回调一次完整结果', async () => {
+    const fetchImpl = vi.fn(async () => chatResponse('```md\n# 完整结果\n```'));
+    const deltas: string[] = [];
+    const result = await streamChatCompletion({
+      config,
+      messages: [{ role: 'user', content: 'x' }],
+      fetchImpl,
+      onDelta: (delta) => deltas.push(delta),
+    });
+    expect(result).toBe('# 完整结果');
+    expect(deltas).toEqual(['# 完整结果']);
+  });
+
+  it('非 SSE 的普通 JSON 也检查截断与空内容', async () => {
+    const truncated = vi.fn(async () => chatResponse('# partial', 'length'));
+    await expect(
+      streamChatCompletion({
+        config,
+        messages: [{ role: 'user', content: 'x' }],
+        fetchImpl: truncated,
+        onDelta: () => undefined,
+      }),
+    ).rejects.toMatchObject({ code: 'truncated' });
+
+    const empty = vi.fn(async () => chatResponse('   '));
+    await expect(
+      streamChatCompletion({
+        config,
+        messages: [{ role: 'user', content: 'x' }],
+        fetchImpl: empty,
+        onDelta: () => undefined,
+      }),
+    ).rejects.toMatchObject({ code: 'empty' });
+
+    const invalid = vi.fn(
+      async () => new Response('oops', { status: 200, headers: { 'Content-Type': 'text/plain' } }),
+    );
+    await expect(
+      streamChatCompletion({
+        config,
+        messages: [{ role: 'user', content: 'x' }],
+        fetchImpl: invalid,
+        onDelta: () => undefined,
+      }),
+    ).rejects.toMatchObject({ code: 'invalid-response' });
+  });
+
+  it('HTTP 错误按 401/403/429/其他分类并带 detail，非 JSON 错误体容错', async () => {
+    const make = (status: number, body: string) =>
+      vi.fn(async () => new Response(body, { status }));
+    const run = (fetchImpl: ReturnType<typeof make>) =>
+      streamChatCompletion({
+        config,
+        messages: [{ role: 'user', content: 'x' }],
+        fetchImpl,
+        onDelta: () => undefined,
+      });
+
+    await expect(run(make(401, '{"error":{"message":"bad key"}}'))).rejects.toMatchObject({
+      code: 'auth',
+      status: 401,
+      detail: 'bad key',
+    });
+    await expect(run(make(403, 'forbidden'))).rejects.toMatchObject({
+      code: 'auth',
+      status: 403,
+      detail: '',
+    });
+    await expect(run(make(429, '{"message":"slow down"}'))).rejects.toMatchObject({
+      code: 'rate-limit',
+      status: 429,
+      detail: 'slow down',
+    });
+    await expect(run(make(500, '<html>oops</html>'))).rejects.toMatchObject({
+      code: 'http',
+      status: 500,
+      detail: '',
+    });
+  });
+
+  it('网络失败与超时分别归为 network 与 timeout', async () => {
+    const offline = vi.fn(async () => {
+      throw new TypeError('Failed to fetch');
+    });
+    await expect(
+      streamChatCompletion({
+        config,
+        messages: [{ role: 'user', content: 'x' }],
+        fetchImpl: offline,
+        onDelta: () => undefined,
+      }),
+    ).rejects.toMatchObject({ code: 'network' });
+
+    const timeoutFetch = vi.fn(
+      (_url: string, init?: RequestInit) =>
+        new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () => {
+            reject(new DOMException('Aborted', 'AbortError'));
+          });
+        }),
+    );
+    await expect(
+      streamChatCompletion({
+        config,
+        messages: [{ role: 'user', content: 'x' }],
+        fetchImpl: timeoutFetch,
+        timeoutMs: 10,
+        onDelta: () => undefined,
+      }),
+    ).rejects.toMatchObject({ code: 'timeout' });
+  });
+
+  it('外部取消与读取中止归为 aborted', async () => {
+    const controller = new AbortController();
+    const fetchImpl = vi.fn(
+      (_url: string, init?: RequestInit) =>
+        new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () => {
+            reject(new DOMException('Aborted', 'AbortError'));
+          });
+          controller.abort();
+        }),
+    );
+    await expect(
+      streamChatCompletion({
+        config,
+        messages: [{ role: 'user', content: 'x' }],
+        fetchImpl,
+        signal: controller.signal,
+        onDelta: () => undefined,
+      }),
+    ).rejects.toMatchObject({ code: 'aborted' });
+
+    const erroringStream = new Response(
+      new ReadableStream<Uint8Array>({
+        start(streamController) {
+          streamController.error(new DOMException('Aborted', 'AbortError'));
+        },
+      }),
+      { status: 200, headers: { 'Content-Type': 'text/event-stream' } },
+    );
+    const failingRead = vi.fn(async () => erroringStream);
+    await expect(
+      streamChatCompletion({
+        config,
+        messages: [{ role: 'user', content: 'x' }],
+        fetchImpl: failingRead,
+        onDelta: () => undefined,
+      }),
+    ).rejects.toMatchObject({ code: 'aborted' });
+  });
+
+  it('缺少配置时不发请求', async () => {
+    const fetchImpl = vi.fn();
+    await expect(
+      streamChatCompletion({
+        config: { baseUrl: '', apiKey: '', model: 'm' },
+        messages: [{ role: 'user', content: 'x' }],
+        fetchImpl,
+        onDelta: () => undefined,
       }),
     ).rejects.toMatchObject({ code: 'missing-config' });
     expect(fetchImpl).not.toHaveBeenCalled();
