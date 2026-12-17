@@ -131,6 +131,12 @@ import {
   historyPreview,
   historyRestore,
   imageInput,
+  imageRenameCancel,
+  imageRenameClose,
+  imageRenameDialog,
+  imageRenameError,
+  imageRenameForm,
+  imageRenameInput,
   licenseActivate,
   licenseActivatedMeta,
   licenseBanner,
@@ -305,6 +311,7 @@ import {
 import { createHistoryDialog } from './history-dialog.js';
 import { resolveUiLanguage, setUiLanguage, t, translateStaticDom, uiLanguage } from './i18n.js';
 import { hydrateIcons, icon } from './icons.js';
+import { createImageRenameDialog } from './image-rename-dialog.js';
 import { createImageTools } from './image-tools.js';
 import { createLanguageCombobox, type LanguageCombobox } from './language-combobox.js';
 import {
@@ -1371,6 +1378,15 @@ const exportThemeDialogBox = createExportThemeDialog({
   onExport: (templateId) => void exportDocument(templateId),
 });
 
+const imageRenameDialogBox = createImageRenameDialog({
+  dialog: imageRenameDialog,
+  form: imageRenameForm,
+  input: imageRenameInput,
+  error: imageRenameError,
+  closeButton: imageRenameClose,
+  cancelButton: imageRenameCancel,
+});
+
 function exportThemedDocument(): void {
   if (!requireLicense()) return;
   exportThemeDialogBox.open();
@@ -1687,6 +1703,20 @@ function previewRenderedText(): string {
   return (clone.innerText ?? clone.textContent ?? '').trim();
 }
 
+async function renamePreviewImage(oldSrc: string): Promise<void> {
+  const fileName = oldSrc.split(/[\\/]/u).pop() ?? oldSrc;
+  const next = await imageRenameDialogBox.open(fileName);
+  if (next === null) return;
+  try {
+    const newSrc = await imageTools.renameImage(oldSrc, next);
+    if (newSrc === oldSrc) return;
+    editor.replaceAllText(oldSrc, newSrc);
+    toast(t('图片已重命名为 {name}', { name: newSrc.split(/[\\/]/u).pop() ?? newSrc }), 'success');
+  } catch (error) {
+    toast(t('图片重命名失败：{error}', { error: errorMessage(error) }), 'error', 4200);
+  }
+}
+
 function previewContextEntries(target: Element): ContextMenuEntry[] {
   const entries: ContextMenuEntry[] = [];
   const addSeparator = (): void => {
@@ -1751,6 +1781,9 @@ function previewContextEntries(target: Element): ContextMenuEntry[] {
         run: () => void copyTextToClipboard(`![${alt}](${markdownSrc})`),
       },
     );
+    if (imageTools.canRenameImage(markdownSrc)) {
+      entries.push({ label: t('重命名图片…'), run: () => void renamePreviewImage(markdownSrc) });
+    }
   }
 
   const codeWrapper = target.closest<HTMLElement>('.code-block');

@@ -179,6 +179,22 @@ export async function desktopWriteBinary(path: string, bytes: Uint8Array): Promi
   await call('write_binary', { path, bytes: Array.from(bytes) });
 }
 
+export async function desktopBinaryExists(path: string): Promise<boolean> {
+  const call = invoke();
+  if (call === null) return false;
+  try {
+    return (await call<boolean>('binary_exists', { path })) === true;
+  } catch {
+    return false;
+  }
+}
+
+export async function desktopRenameBinary(from: string, to: string): Promise<void> {
+  const call = invoke();
+  if (call === null) throw new Error(t('当前不是桌面环境'));
+  await call('rename_binary', { from, to });
+}
+
 /** 桌面端走 Tauri 剪贴板插件，避免 WebView 的剪贴板权限提示 */
 export async function desktopReadClipboard(): Promise<string> {
   const call = invoke();

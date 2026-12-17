@@ -1,5 +1,7 @@
 import {
+  desktopBinaryExists,
   desktopReadBinary,
+  desktopRenameBinary,
   desktopWriteBinary,
   directoryOf,
   inDesktop,
@@ -33,9 +35,137 @@ const IMAGE_MIME: Record<string, string> = {
   avif: 'image/avif',
 };
 
+const ALLOWED_IMAGE_EXTENSIONS = new Set(Object.keys(IMAGE_MIME));
+const WINDOWS_RESERVED_NAME = /^(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])$/iu;
+const ILLEGAL_FILENAME_CHARS = /[\\/:*?"<>|]/gu;
+
+export const MAX_IMAGE_SOURCE_BYTES: number = 20 * 1024 * 1024;
+export const MAX_SAVED_IMAGE_BYTES: number = 5 * 1024 * 1024;
+const COMPRESS_THRESHOLD_BYTES: number = 1024 * 1024;
+export const COMPRESS_MAX_EDGE: number = 2560;
+const COMPRESS_QUALITY: number = 0.85;
+
 export function imageMime(path: string): string {
   const extension = path.split('.').pop()?.toLowerCase() ?? '';
   return IMAGE_MIME[extension] ?? 'application/octet-stream';
+}
+
+function extensionOf(name: string): string | null {
+  const match = /\.[^.]+$/u.exec(name);
+  return match === null ? null : match[0].slice(1).toLowerCase();
+}
+
+function replaceControlCharacters(value: string): string {
+  let result = '';
+  for (const character of value) {
+    const code = character.codePointAt(0) ?? 0;
+    result += code < 0x20 ? '-' : character;
+  }
+  return result;
+}
+
+function sanitizeBaseName(raw: string, stripExtension: boolean): string {
+  const withoutExtension = stripExtension ? raw.replace(/\.[^.]*$/u, '') : raw;
+  let base = replaceControlCharacters(withoutExtension.trim());
+  base = base.replace(ILLEGAL_FILENAME_CHARS, '-');
+  base = base.replace(/\s+/gu, '-');
+  base = base.replace(/-+/gu, '-');
+  base = base.replace(/^[.-]+|[.-]+$/gu, '');
+  base = base.slice(0, 60);
+  if (base === '' || WINDOWS_RESERVED_NAME.test(base)) return 'image';
+  return base;
+}
+
+/** 把原文件名归一化成安全的资产主文件名（不含扩展名）。 */
+export function sanitizeAssetBaseName(raw: string): string {
+  return sanitizeBaseName(raw, true);
+}
+
+/** 校验并归一化重命名输入；无效返回 null。 */
+export function normalizeRenameFileName(input: string, originalName: string): string | null {
+  const trimmed = input.trim();
+  if (trimmed === '') return null;
+  const lastDot = trimmed.lastIndexOf('.');
+  let basePart = trimmed;
+  let extension: string;
+  if (lastDot >= 0) {
+    extension = trimmed.slice(lastDot + 1).toLowerCase();
+    if (!ALLOWED_IMAGE_EXTENSIONS.has(extension)) return null;
+    basePart = trimmed.slice(0, lastDot);
+  } else {
+    extension = extensionOf(originalName.trim()) ?? 'png';
+  }
+  const baseInput = basePart.trim();
+  if (baseInput === '') return null;
+  return `${sanitizeBaseName(baseInput, false)}.${extension}`;
+}
+
+export interface PreparedImage {
+  bytes: Uint8Array;
+  extension: string;
+  compressed: boolean;
+}
+
+function extensionForFile(file: File): string {
+  const fromName = extensionOf(file.name.trim());
+  if (fromName !== null) return fromName;
+  const subtype = (file.type.split('/')[1] ?? '').split('+')[0]?.toLowerCase() ?? '';
+  if (subtype === '') return 'png';
+  return subtype.replace('jpeg', 'jpg');
+}
+
+function closeBitmap(bitmap: ImageBitmap): void {
+  try {
+    if (typeof bitmap.close === 'function') bitmap.close();
+  } catch {
+    /* 关闭失败不影响结果 */
+  }
+}
+
+/** 读取图片字节；大图或超长边时尝试缩放/转码为 WebP，失败或未变小时保留原图。 */
+export async function prepareImageForSave(file: File): Promise<PreparedImage> {
+  let originalBytes: Uint8Array;
+  try {
+    originalBytes = new Uint8Array(await file.arrayBuffer());
+  } catch {
+    originalBytes = new Uint8Array(0);
+  }
+  const extension = extensionForFile(file);
+  const original: PreparedImage = { bytes: originalBytes, extension, compressed: false };
+  if (extension === 'gif' || extension === 'svg') return original;
+  if (typeof createImageBitmap !== 'function') return original;
+  let bitmap: ImageBitmap | null = null;
+  try {
+    bitmap = await createImageBitmap(file);
+    const width = bitmap.width;
+    const height = bitmap.height;
+    if (file.size <= COMPRESS_THRESHOLD_BYTES && Math.max(width, height) <= COMPRESS_MAX_EDGE) {
+      return original;
+    }
+    const longestEdge = Math.max(width, height);
+    const scale = longestEdge > 0 ? Math.min(1, COMPRESS_MAX_EDGE / longestEdge) : 1;
+    const targetWidth = Math.max(1, Math.round(width * scale));
+    const targetHeight = Math.max(1, Math.round(height * scale));
+    const canvas = document.createElement('canvas');
+    canvas.width = targetWidth;
+    canvas.height = targetHeight;
+    const context = canvas.getContext('2d');
+    if (context === null) return original;
+    context.drawImage(bitmap, 0, 0, targetWidth, targetHeight);
+    const blob = await new Promise<Blob | null>((resolve) => {
+      canvas.toBlob(resolve, 'image/webp', COMPRESS_QUALITY);
+    });
+    if (blob === null || blob.size >= originalBytes.byteLength) return original;
+    return {
+      bytes: new Uint8Array(await blob.arrayBuffer()),
+      extension: 'webp',
+      compressed: true,
+    };
+  } catch {
+    return original;
+  } finally {
+    if (bitmap !== null) closeBitmap(bitmap);
+  }
 }
 
 function base64FromBytes(bytes: Uint8Array): string {
@@ -92,6 +222,8 @@ export interface ImageTools {
   resolveExportImage(src: string): Promise<string | null>;
   insertImageFromPath(path: string): Promise<void>;
   insertImageFile(file: File): Promise<void>;
+  canRenameImage(src: string): boolean;
+  renameImage(src: string, input: string): Promise<string>;
   openLightbox(src: string, alt: string): void;
   closeLightbox(): void;
 }
@@ -102,9 +234,7 @@ export function createImageTools(options: ImageToolsOptions): ImageTools {
   const localImageUrls = new Map<string, CachedImage>();
   let lightboxReturnFocus: HTMLElement | null = null;
 
-  function resolveImage(src: string): string | null {
-    const currentPath = options.getCurrentPath();
-    if (!inDesktop() || currentPath === null) return null;
+  function decodeRelativeImageSrc(src: string): string | null {
     if (/^(?:https?:|data:|blob:|file:|asset:|\/\/)/iu.test(src) || src.startsWith('#')) {
       return null;
     }
@@ -117,6 +247,14 @@ export function createImageTools(options: ImageToolsOptions): ImageTools {
       /* 保留原始 src */
     }
     if (TRAVERSAL.test(decoded)) return null;
+    return decoded;
+  }
+
+  function resolveImage(src: string): string | null {
+    const currentPath = options.getCurrentPath();
+    if (!inDesktop() || currentPath === null) return null;
+    const decoded = decodeRelativeImageSrc(src);
+    if (decoded === null) return null;
     if (/^(?:[A-Za-z]:[\\/]|[\\/])/u.test(decoded)) return decoded;
     return joinPath(directoryOf(currentPath), decoded);
   }
@@ -163,10 +301,6 @@ export function createImageTools(options: ImageToolsOptions): ImageTools {
     try {
       const name = nameOf(path);
       const bytes = await desktopReadBinary(path);
-      if (bytes.byteLength > 5 * 1024 * 1024) {
-        toast(t('图片超过 5MB，请压缩后再插入'), 'warning', 3200);
-        return;
-      }
       const extension = name.split('.').pop()?.toLowerCase() ?? 'png';
       const data = new ArrayBuffer(bytes.byteLength);
       new Uint8Array(data).set(bytes);
@@ -177,36 +311,93 @@ export function createImageTools(options: ImageToolsOptions): ImageTools {
     }
   }
 
+  async function chooseAssetRelativePath(
+    directory: string,
+    base: string,
+    extension: string,
+  ): Promise<string> {
+    for (let index = 0; index < 999; index += 1) {
+      const suffix = index === 0 ? '' : `-${index}`;
+      const relative = `assets/${base}${suffix}.${extension}`;
+      if (!(await desktopBinaryExists(joinPath(directory, relative)))) return relative;
+    }
+    return `assets/${base}-${Date.now()}.${extension}`;
+  }
+
   async function insertImageFile(file: File): Promise<void> {
     if (!file.type.startsWith('image/')) return;
-    if (file.size > 5 * 1024 * 1024) {
-      toast(t('图片超过 5MB，请压缩后再插入'), 'warning', 3200);
+    if (file.size > MAX_IMAGE_SOURCE_BYTES) {
+      toast(t('图片超过 20MB，请压缩或裁剪后再插入'), 'warning', 3200);
+      return;
+    }
+    const prepared = await prepareImageForSave(file);
+    if (prepared.bytes.byteLength > MAX_SAVED_IMAGE_BYTES) {
+      toast(t('图片压缩后仍超过 5MB，请裁剪后再插入'), 'warning', 3200);
       return;
     }
     const base = file.name.replace(/\.[^.]+$/u, '');
     const alt = base === '' ? t('图片') : base;
-    const extension =
-      file.name.split('.').pop()?.toLowerCase() ??
-      (file.type.split('/')[1] ?? 'png').replace('jpeg', 'jpg');
 
     const currentPath = options.getCurrentPath();
     if (inDesktop() && currentPath !== null) {
       try {
-        const bytes = new Uint8Array(await file.arrayBuffer());
-        const assetName = `image-${Date.now()}.${extension}`;
-        const relative = `assets/${assetName}`;
-        await desktopWriteBinary(joinPath(directoryOf(currentPath), relative), bytes);
+        const directory = directoryOf(currentPath);
+        const assetBase = sanitizeAssetBaseName(file.name);
+        const relative = await chooseAssetRelativePath(directory, assetBase, prepared.extension);
+        await desktopWriteBinary(joinPath(directory, relative), prepared.bytes);
         editor.insertImage(alt, relative);
-        toast(t('图片已保存到文档旁的 assets 目录'), 'success');
+        toast(
+          prepared.compressed
+            ? t('图片已压缩并保存到文档旁的 assets 目录')
+            : t('图片已保存到文档旁的 assets 目录'),
+          'success',
+        );
         return;
       } catch {
         toast(t('图片写入磁盘失败，已改用内嵌数据'), 'warning', 3200);
       }
     }
 
-    const dataUrl = await readAsDataUrl(file);
+    const type = imageMime(`x.${prepared.extension}`);
+    const buffer = new ArrayBuffer(prepared.bytes.byteLength);
+    new Uint8Array(buffer).set(prepared.bytes);
+    const fallbackFile = new File([buffer], file.name, { type });
+    const dataUrl = await readAsDataUrl(fallbackFile);
     editor.insertImage(alt, dataUrl);
-    toast(t('已插入图片'), 'success');
+    toast(prepared.compressed ? t('图片已压缩并插入') : t('已插入图片'), 'success');
+  }
+
+  function canRenameImage(src: string): boolean {
+    if (!inDesktop() || options.getCurrentPath() === null) return false;
+    const decoded = decodeRelativeImageSrc(src);
+    if (decoded === null) return false;
+    if (/^(?:[A-Za-z]:[\\/]|[\\/])/u.test(decoded)) return false;
+    const fileName = decoded.split(/[\\/]/u).pop() ?? '';
+    const extension = extensionOf(fileName);
+    return extension !== null && ALLOWED_IMAGE_EXTENSIONS.has(extension);
+  }
+
+  async function renameImage(src: string, input: string): Promise<string> {
+    if (!canRenameImage(src)) throw new Error(t('当前图片无法重命名'));
+    const currentPath = options.getCurrentPath();
+    if (currentPath === null) throw new Error(t('当前图片无法重命名'));
+    const separatorIndex = Math.max(src.lastIndexOf('/'), src.lastIndexOf('\\'));
+    const dirPrefix = separatorIndex >= 0 ? src.slice(0, separatorIndex + 1) : '';
+    const oldFileName = src.slice(separatorIndex + 1);
+    const newFileName = normalizeRenameFileName(input, oldFileName);
+    if (newFileName === null) {
+      throw new Error(t('请输入有效的图片文件名（如 note.png）'));
+    }
+    if (newFileName === oldFileName) return src;
+    const newSrc = `${dirPrefix}${newFileName}`;
+    const directory = directoryOf(currentPath);
+    const oldAbs = joinPath(directory, src);
+    const newAbs = joinPath(directory, newSrc);
+    if (await desktopBinaryExists(newAbs)) {
+      throw new Error(t('同名图片已存在'));
+    }
+    await desktopRenameBinary(oldAbs, newAbs);
+    return newSrc;
   }
 
   function openLightbox(src: string, alt: string): void {
@@ -259,6 +450,8 @@ export function createImageTools(options: ImageToolsOptions): ImageTools {
     resolveExportImage,
     insertImageFromPath,
     insertImageFile,
+    canRenameImage,
+    renameImage,
     openLightbox,
     closeLightbox,
   };

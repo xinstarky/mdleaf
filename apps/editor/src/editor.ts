@@ -89,6 +89,8 @@ export interface EditorHandle {
   getSelectedText(): string;
   replaceSelection(text: string, selectFrom?: number, selectTo?: number): void;
   replaceDocument(text: string): void;
+  /** 替换文档中所有 search 字符串（非重叠、从左到右），返回替换次数。 */
+  replaceAllText(search: string, replacement: string): number;
   /** 在选区末尾（无选区时为光标处）插入文本，不替换选区。 */
   insertAfterSelection(text: string): void;
   command(name: EditorCommand): void;
@@ -836,6 +838,20 @@ export function createEditor(options: EditorOptions): EditorHandle {
     insertImage(alt: string, src: string): void {
       if (notifyReadOnly()) return;
       replaceSelection(`![${alt}](${src})`, 2, 2 + alt.length);
+    },
+    replaceAllText(search: string, replacement: string): number {
+      if (notifyReadOnly()) return 0;
+      if (search === '') return 0;
+      const text = view.state.doc.toString();
+      const changes: { from: number; to: number; insert: string }[] = [];
+      let index = text.indexOf(search);
+      while (index !== -1) {
+        changes.push({ from: index, to: index + search.length, insert: replacement });
+        index = text.indexOf(search, index + search.length);
+      }
+      if (changes.length === 0) return 0;
+      view.dispatch({ changes });
+      return changes.length;
     },
     insertTable(): void {
       if (notifyReadOnly()) return;

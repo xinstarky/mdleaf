@@ -174,6 +174,13 @@ export const exportThemeClose: HTMLButtonElement = byId<HTMLButtonElement>('expo
 export const exportThemeSelect: HTMLSelectElement = byId<HTMLSelectElement>('export-theme-select');
 export const exportThemeCancel: HTMLButtonElement = byId<HTMLButtonElement>('export-theme-cancel');
 export const exportThemeRun: HTMLButtonElement = byId<HTMLButtonElement>('export-theme-run');
+export const imageRenameDialog: HTMLDialogElement = byId<HTMLDialogElement>('image-rename-dialog');
+export const imageRenameForm: HTMLFormElement = byId<HTMLFormElement>('image-rename-form');
+export const imageRenameInput: HTMLInputElement = byId<HTMLInputElement>('image-rename-input');
+export const imageRenameError: HTMLParagraphElement =
+  byId<HTMLParagraphElement>('image-rename-error');
+export const imageRenameClose: HTMLButtonElement = byId<HTMLButtonElement>('image-rename-close');
+export const imageRenameCancel: HTMLButtonElement = byId<HTMLButtonElement>('image-rename-cancel');
 export const translateConfigStatus: HTMLParagraphElement =
   byId<HTMLParagraphElement>('translate-config-status');
 export const translateTestButton: HTMLButtonElement =

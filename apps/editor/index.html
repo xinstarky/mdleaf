@@ -1048,6 +1048,26 @@
     </div>
   </dialog>
 
+  <dialog id="image-rename-dialog" class="dialog image-rename-dialog" aria-label="重命名图片">
+    <form id="image-rename-form">
+      <header class="dialog-head">
+        <h2>重命名图片</h2>
+        <button type="button" id="image-rename-close" class="icon-button" aria-label="关闭重命名图片">
+          <span data-icon="x"></span>
+        </button>
+      </header>
+      <div class="field">
+        <label for="image-rename-input">文件名</label>
+        <input id="image-rename-input" class="setting-input" type="text" autocomplete="off" spellcheck="false" />
+      </div>
+      <p id="image-rename-error" class="translate-error" role="alert" hidden></p>
+      <div class="dialog-actions">
+        <button type="button" id="image-rename-cancel" class="btn ghost">取消</button>
+        <button type="submit" id="image-rename-confirm" class="btn primary">重命名</button>
+      </div>
+    </form>
+  </dialog>
+
   <dialog id="trial-dialog" class="dialog trial-dialog" aria-label="欢迎使用 Mdleaf">
     <h2 id="trial-dialog-title">欢迎使用 Mdleaf</h2>
     <p id="trial-dialog-text" class="trial-dialog-text"></p>

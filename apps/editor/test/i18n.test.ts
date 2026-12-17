@@ -464,4 +464,46 @@ describe('i18n', () => {
     );
     expect(t('已开始 {days} 天免费试用', { days: 14 })).toBe('Started your 14-day free trial');
   });
+
+  it('图片压缩与重命名文案有英文映射', () => {
+    setUiLanguage('en');
+    expect(t('重命名图片…')).toBe('Rename image…');
+    expect(t('重命名图片')).toBe('Rename image');
+    expect(t('关闭重命名图片')).toBe('Close rename image');
+    expect(t('文件名')).toBe('File name');
+    expect(t('请输入文件名')).toBe('Enter a file name');
+    expect(t('重命名')).toBe('Rename');
+    expect(t('请输入有效的图片文件名（如 note.png）')).toBe(
+      'Enter a valid image file name (e.g. note.png)',
+    );
+    expect(t('同名图片已存在')).toBe('An image with that name already exists');
+    expect(t('当前图片无法重命名')).toBe('This image cannot be renamed');
+    expect(t('图片已重命名为 {name}', { name: 'a.png' })).toBe('Image renamed to a.png');
+    expect(t('图片重命名失败：{error}', { error: 'boom' })).toBe('Failed to rename image: boom');
+    expect(t('图片已压缩并保存到文档旁的 assets 目录')).toBe(
+      'Image compressed and saved to the assets folder next to the document',
+    );
+    expect(t('图片已压缩并插入')).toBe('Compressed image inserted');
+    expect(t('图片超过 20MB，请压缩或裁剪后再插入')).toBe(
+      'Image exceeds 20 MB; compress or crop it before inserting',
+    );
+    expect(t('图片压缩后仍超过 5MB，请裁剪后再插入')).toBe(
+      'Image still exceeds 5 MB after compression; crop it before inserting',
+    );
+  });
+
+  it('图片重命名对话框静态文案会翻译', () => {
+    const body = /<body[^>]*>([\s\S]*)<\/body>/iu.exec(indexHtml)?.[1] ?? '';
+    document.body.innerHTML = body.replace(/<(link|script)\b[^>]*>/giu, '');
+
+    setUiLanguage('en');
+    translateStaticDom();
+
+    expect(document.getElementById('image-rename-dialog')?.getAttribute('aria-label')).toBe(
+      'Rename image',
+    );
+    expect(document.querySelector('#image-rename-dialog h2')?.textContent).toBe('Rename image');
+    expect(document.querySelector('#image-rename-dialog label')?.textContent).toBe('File name');
+    expect(document.getElementById('image-rename-confirm')?.textContent).toBe('Rename');
+  });
 });

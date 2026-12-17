@@ -50,6 +50,53 @@ describe('editor insertAfterSelection', () => {
   });
 });
 
+describe('editor replaceAllText', () => {
+  it('替换文档中所有非重叠匹配并返回次数', () => {
+    const editor = setup('a.png b.png a.png.png');
+    expect(editor.replaceAllText('a.png', 'b.png')).toBe(2);
+    expect(editor.getValue()).toBe('b.png b.png b.png.png');
+  });
+
+  it('非重叠从左到右替换', () => {
+    const editor = setup('aaaa');
+    expect(editor.replaceAllText('aa', 'b')).toBe(2);
+    expect(editor.getValue()).toBe('bb');
+  });
+
+  it('空搜索或无匹配时不做修改', () => {
+    const editor = setup('hello');
+    expect(editor.replaceAllText('', 'x')).toBe(0);
+    expect(editor.replaceAllText('missing', 'x')).toBe(0);
+    expect(editor.getValue()).toBe('hello');
+  });
+
+  it('只读时不替换', () => {
+    const onReadOnly = vi.fn();
+    const parent = document.createElement('div');
+    document.body.append(parent);
+    const editor = createEditor({
+      parent,
+      doc: 'a.png',
+      lineNumbers: false,
+      spellcheck: false,
+      onChange: vi.fn(),
+      onSelection: vi.fn(),
+      onScroll: vi.fn(),
+      onSave: vi.fn(),
+      onSaveAs: vi.fn(),
+      onLink: vi.fn(),
+      onNewTab: vi.fn(),
+      onCloseTab: vi.fn(),
+      onToggleFocus: vi.fn(),
+      onReadOnly,
+    });
+    editor.setReadOnly(true);
+    expect(editor.replaceAllText('a.png', 'b.png')).toBe(0);
+    expect(editor.getValue()).toBe('a.png');
+    expect(onReadOnly).toHaveBeenCalled();
+  });
+});
+
 describe('editor 片段补全与检查提示开关', () => {
   it('默认启用，可通过开关重配且保留文档', () => {
     const editor = setup('# 标题');

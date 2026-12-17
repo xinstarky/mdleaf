@@ -981,6 +981,42 @@ fn write_binary(
     fs::write(&target, bytes).map_err(|error| format!("{}: {error}", target.display()))
 }
 
+/// 判断二进制文件是否存在且位于可读授权范围内（用于图片资产重名检测）。
+#[tauri::command]
+fn binary_exists(path: String, grants: tauri::State<'_, Grants>) -> Result<bool, String> {
+    let path = PathBuf::from(&path);
+    ensure_extension(&path, &BINARY_EXTENSIONS)?;
+    let Ok(target) = path.canonicalize() else {
+        return Ok(false);
+    };
+    if !target.is_file() {
+        return Ok(false);
+    }
+    Ok(grants.allows_read(&target))
+}
+
+/// 重命名图片资产：源与目标扩展名都必须在图片白名单内，源必须在可写授权目录内，目标不得已存在。
+#[tauri::command]
+fn rename_binary(from: String, to: String, grants: tauri::State<'_, Grants>) -> Result<(), String> {
+    let source_raw = PathBuf::from(&from);
+    ensure_extension(&source_raw, &BINARY_EXTENSIONS)?;
+    let source = source_raw
+        .canonicalize()
+        .map_err(|error| format!("{}: {error}", source_raw.display()))?;
+    if !source.is_file() {
+        return Err(format!("{}: 不是文件", source.display()));
+    }
+    grants.ensure_allowed(&source)?;
+    let target = prepare_write(&to, &BINARY_EXTENSIONS, &grants)?;
+    if target == source {
+        return Ok(());
+    }
+    if target.exists() {
+        return Err("目标文件已存在".to_string());
+    }
+    fs::rename(&source, &target).map_err(|error| format!("{}: {error}", source.display()))
+}
+
 /// 校验外链并统一大小写判断（前端允许 `HTTPS://`，Rust 侧不能只认小写）。
 fn validated_external_url(url: &str) -> Result<String, String> {
     let trimmed = url.trim();
@@ -1501,6 +1537,8 @@ pub fn run() {
             read_binary,
             write_text,
             write_binary,
+            binary_exists,
+            rename_binary,
             open_external,
             quit_app,
             hide_main_window,

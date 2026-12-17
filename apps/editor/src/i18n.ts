@@ -284,7 +284,24 @@ const EN: Record<string, string> = {
   '图片写入磁盘失败，已改用内嵌数据':
     'Could not write the image to disk; embedded data was used instead',
   '图片已保存到文档旁的 assets 目录': 'Image saved to the assets folder next to the document',
-  '图片超过 5MB，请压缩后再插入': 'Images larger than 5 MB must be compressed first',
+  '图片已压缩并保存到文档旁的 assets 目录':
+    'Image compressed and saved to the assets folder next to the document',
+  图片已压缩并插入: 'Compressed image inserted',
+  '图片超过 20MB，请压缩或裁剪后再插入':
+    'Image exceeds 20 MB; compress or crop it before inserting',
+  '图片压缩后仍超过 5MB，请裁剪后再插入':
+    'Image still exceeds 5 MB after compression; crop it before inserting',
+  '重命名图片…': 'Rename image…',
+  重命名图片: 'Rename image',
+  关闭重命名图片: 'Close rename image',
+  文件名: 'File name',
+  请输入文件名: 'Enter a file name',
+  重命名: 'Rename',
+  '请输入有效的图片文件名（如 note.png）': 'Enter a valid image file name (e.g. note.png)',
+  同名图片已存在: 'An image with that name already exists',
+  当前图片无法重命名: 'This image cannot be renamed',
+  '图片已重命名为 {name}': 'Image renamed to {name}',
+  '图片重命名失败：{error}': 'Failed to rename image: {error}',
   '图表渲染失败，已显示原始定义。': 'Failed to render the diagram; showing its source.',
   复制代码: 'Copy code',
   复制失败: 'Copy failed',
@@ -845,6 +862,7 @@ const CHROME_SELECTORS = [
   '#history-dialog',
   '#lint-dialog',
   '#export-theme-dialog',
+  '#image-rename-dialog',
   '#preview-toolbar',
   '#confirm-dialog',
   '#trial-dialog',
