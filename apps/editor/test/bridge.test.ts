@@ -10,6 +10,7 @@ import {
   desktopPickFolder,
   desktopRead,
   desktopReadBinary,
+  desktopReplaceWorkspace,
   desktopSave,
   desktopSearchWorkspace,
   desktopSetAlwaysOnTop,
@@ -221,7 +222,14 @@ describe('bridge 桌面调用', () => {
       'not an object',
     ]);
     setTauri({ core: { invoke } });
-    await expect(desktopSearchWorkspace('/docs', 'hello', true)).resolves.toEqual([
+    const options = {
+      query: 'hello',
+      caseSensitive: true,
+      regex: false,
+      wholeWord: true,
+      fileFilter: '*.md',
+    };
+    await expect(desktopSearchWorkspace('/docs', options)).resolves.toEqual([
       { path: '/docs/a.md', line: 2, preview: 'hello' },
       { path: '/docs/f.md', line: 3, preview: 'world' },
     ]);
@@ -229,13 +237,65 @@ describe('bridge 桌面调用', () => {
       root: '/docs',
       query: 'hello',
       caseSensitive: true,
+      regex: false,
+      wholeWord: true,
+      fileFilter: '*.md',
     });
 
+    const fallback = {
+      query: 'x',
+      caseSensitive: false,
+      regex: true,
+      wholeWord: false,
+      fileFilter: '',
+    };
     setTauri({ core: { invoke: invokeOf(async () => 'not an array') } });
-    await expect(desktopSearchWorkspace('/docs', 'x', false)).resolves.toEqual([]);
+    await expect(desktopSearchWorkspace('/docs', fallback)).resolves.toEqual([]);
 
     setTauri(undefined);
-    await expect(desktopSearchWorkspace('/docs', 'x', false)).rejects.toThrow('当前不是桌面环境');
+    await expect(desktopSearchWorkspace('/docs', fallback)).rejects.toThrow('当前不是桌面环境');
+  });
+
+  it('批量替换走 replace_workspace 并解析结果', async () => {
+    const invoke = invokeOf(async () => ({
+      filesChanged: 2,
+      replacements: 3,
+      files: ['/docs/a.md', 42, '/docs/b.md', null],
+    }));
+    setTauri({ core: { invoke } });
+    const options = {
+      query: 'hello',
+      caseSensitive: true,
+      regex: false,
+      wholeWord: false,
+      fileFilter: 'notes/*.md',
+    };
+    await expect(desktopReplaceWorkspace('/docs', options, 'world')).resolves.toEqual({
+      filesChanged: 2,
+      replacements: 3,
+      files: ['/docs/a.md', '/docs/b.md'],
+    });
+    expect(invoke).toHaveBeenCalledWith('replace_workspace', {
+      root: '/docs',
+      query: 'hello',
+      replacement: 'world',
+      caseSensitive: true,
+      regex: false,
+      wholeWord: false,
+      fileFilter: 'notes/*.md',
+    });
+
+    setTauri({ core: { invoke: invokeOf(async () => null) } });
+    await expect(desktopReplaceWorkspace('/docs', options, 'world')).resolves.toEqual({
+      filesChanged: 0,
+      replacements: 0,
+      files: [],
+    });
+
+    setTauri(undefined);
+    await expect(desktopReplaceWorkspace('/docs', options, 'world')).rejects.toThrow(
+      '当前不是桌面环境',
+    );
   });
 
   it('首次启动读取命令行里的文件路径', async () => {

@@ -1,3 +1,4 @@
+import type { WorkspaceReplaceResult, WorkspaceSearchOptions } from './bridge.js';
 import { joinPath, nameOf, type WorkspaceSearchMatch } from './bridge.js';
 import type { ContextMenuEntry } from './context-menu.js';
 import { errorMessage } from './errors.js';
@@ -23,6 +24,12 @@ interface WorkspaceElements {
   close: HTMLButtonElement;
   searchInput: HTMLInputElement;
   caseToggle: HTMLInputElement;
+  fileFilterInput: HTMLInputElement;
+  regexToggle: HTMLInputElement;
+  wholeWordToggle: HTMLInputElement;
+  replaceBar: HTMLElement;
+  replaceInput: HTMLInputElement;
+  replaceAllButton: HTMLButtonElement;
   searchStatus: HTMLElement;
   searchResults: HTMLElement;
 }
@@ -48,9 +55,13 @@ export interface WorkspaceControllerOptions extends WorkspaceElements {
   openFile: (path: string) => Promise<void> | void;
   searchWorkspace?: (
     root: string,
-    query: string,
-    caseSensitive: boolean,
+    options: WorkspaceSearchOptions,
   ) => Promise<WorkspaceSearchMatch[]>;
+  replaceWorkspace?: (
+    root: string,
+    options: WorkspaceSearchOptions,
+    replacement: string,
+  ) => Promise<WorkspaceReplaceResult>;
   openFileAtLine?: (path: string, line: number) => Promise<void> | void;
   onFolderChange?: (root: string | null) => void;
   notify?: (message: string, kind?: WorkspaceNotifyKind) => void;
@@ -340,6 +351,12 @@ export function createWorkspaceController(
     close: closeButton,
     searchInput,
     caseToggle,
+    fileFilterInput,
+    regexToggle,
+    wholeWordToggle,
+    replaceBar,
+    replaceInput,
+    replaceAllButton,
     searchStatus,
     searchResults,
   } = options;
@@ -355,11 +372,24 @@ export function createWorkspaceController(
   const collapsed = new Set<string>();
 
   searchInput.value = '';
+  fileFilterInput.value = '';
+  replaceInput.value = '';
+  replaceBar.hidden = true;
   searchResults.replaceChildren();
   searchResults.hidden = true;
   tree.hidden = false;
   searchStatus.hidden = true;
   searchStatus.textContent = '';
+
+  function currentSearchOptions(): WorkspaceSearchOptions {
+    return {
+      query: searchInput.value.trim(),
+      caseSensitive: caseToggle.checked,
+      regex: regexToggle.checked,
+      wholeWord: wholeWordToggle.checked,
+      fileFilter: fileFilterInput.value.trim(),
+    };
+  }
 
   function setStatus(message: string, tone: 'info' | 'error' = 'info'): void {
     status.textContent = message;
@@ -392,6 +422,7 @@ export function createWorkspaceController(
     if (clearInput) searchInput.value = '';
     searchResults.replaceChildren();
     searchResults.hidden = true;
+    replaceBar.hidden = true;
     tree.hidden = false;
     setSearchStatus('');
     if (rootPath !== null) render();
@@ -460,29 +491,74 @@ export function createWorkspaceController(
       clearTimeout(searchTimer);
       searchTimer = null;
     }
-    const query = searchInput.value.trim();
-    if (rootPath === null || query === '') {
+    const searchOptions = currentSearchOptions();
+    if (rootPath === null || searchOptions.query === '') {
       clearSearch(false);
       return;
     }
     const root = rootPath;
-    const caseSensitive = caseToggle.checked;
     const token = ++searchToken;
     tree.hidden = true;
     searchResults.hidden = false;
+    replaceBar.hidden = false;
     searchResults.replaceChildren();
     setSearchStatus(t('搜索中…'));
     try {
       const matches =
         options.searchWorkspace === undefined
           ? []
-          : await options.searchWorkspace(root, query, caseSensitive);
+          : await options.searchWorkspace(root, searchOptions);
       if (token !== searchToken || rootPath !== root) return;
       renderSearchResults(root, matches);
     } catch (error) {
       if (token !== searchToken || rootPath !== root) return;
       searchResults.replaceChildren();
       setSearchStatus(t('搜索工作区失败：{error}', { error: errorMessage(error) }), 'error');
+    }
+  }
+
+  async function replaceAllInWorkspace(): Promise<void> {
+    const root = rootPath;
+    const searchOptions = currentSearchOptions();
+    const replaceWorkspace = options.replaceWorkspace;
+    if (root === null || searchOptions.query === '' || replaceWorkspace === undefined) {
+      return;
+    }
+    const replacement = replaceInput.value;
+    if (options.confirmAction !== undefined) {
+      let confirmed = false;
+      try {
+        confirmed = await options.confirmAction(
+          t('确定将工作区中匹配「{query}」的内容全部替换为「{replacement}」吗？此操作不可撤销。', {
+            query: searchOptions.query,
+            replacement: replacement === '' ? t('（空）') : replacement,
+          }),
+          t('全部替换'),
+          t('批量替换'),
+        );
+      } catch (error) {
+        notifyFailure(error);
+        return;
+      }
+      if (!confirmed) return;
+    }
+    replaceAllButton.disabled = true;
+    replaceAllButton.textContent = t('替换中…');
+    try {
+      const result = await replaceWorkspace(root, searchOptions, replacement);
+      options.notify?.(
+        t('已替换 {count} 处（{files} 个文件）', {
+          count: String(result.replacements),
+          files: String(result.filesChanged),
+        }),
+        'success',
+      );
+      await refresh();
+    } catch (error) {
+      options.notify?.(t('替换工作区失败：{error}', { error: errorMessage(error) }), 'error');
+    } finally {
+      replaceAllButton.disabled = false;
+      replaceAllButton.textContent = t('全部替换');
     }
   }
 
@@ -1039,6 +1115,11 @@ export function createWorkspaceController(
     clearDropHighlight();
     clearDragging();
     clearSearch(true);
+    fileFilterInput.value = '';
+    regexToggle.checked = false;
+    wholeWordToggle.checked = false;
+    replaceInput.value = '';
+    replaceBar.hidden = true;
     tree.replaceChildren();
     panel.hidden = true;
     title.textContent = t('工作区');
@@ -1059,10 +1140,25 @@ export function createWorkspaceController(
     event.preventDefault();
     void runSearch();
   });
-  caseToggle.addEventListener('change', () => {
-    if (rootPath === null || searchInput.value.trim() === '') return;
+  fileFilterInput.addEventListener('input', () => {
+    if (rootPath === null || searchInput.value.trim() === '') {
+      clearSearch(false);
+      return;
+    }
+    scheduleSearch();
+  });
+  fileFilterInput.addEventListener('keydown', (event) => {
+    if (event.key !== 'Enter') return;
+    event.preventDefault();
     void runSearch();
   });
+  for (const toggle of [caseToggle, regexToggle, wholeWordToggle]) {
+    toggle.addEventListener('change', () => {
+      if (rootPath === null || searchInput.value.trim() === '') return;
+      void runSearch();
+    });
+  }
+  replaceAllButton.addEventListener('click', () => void replaceAllInWorkspace());
   refreshButton.addEventListener('click', () => void refresh());
   closeButton.addEventListener('click', () => close());
 

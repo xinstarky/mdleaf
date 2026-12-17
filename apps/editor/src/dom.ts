@@ -269,8 +269,21 @@ export const workspaceRefresh: HTMLButtonElement = byId<HTMLButtonElement>('work
 export const workspaceClose: HTMLButtonElement = byId<HTMLButtonElement>('workspace-close');
 export const workspaceSearchInput: HTMLInputElement =
   byId<HTMLInputElement>('workspace-search-input');
+export const workspaceFileFilterInput: HTMLInputElement = byId<HTMLInputElement>(
+  'workspace-file-filter-input',
+);
 export const workspaceCaseToggle: HTMLInputElement =
   byId<HTMLInputElement>('workspace-case-toggle');
+export const workspaceRegexToggle: HTMLInputElement =
+  byId<HTMLInputElement>('workspace-regex-toggle');
+export const workspaceWholeWordToggle: HTMLInputElement = byId<HTMLInputElement>(
+  'workspace-whole-word-toggle',
+);
+export const workspaceReplaceBar: HTMLElement = byId<HTMLElement>('workspace-replace-bar');
+export const workspaceReplaceInput: HTMLInputElement =
+  byId<HTMLInputElement>('workspace-replace-input');
+export const workspaceReplaceAll: HTMLButtonElement =
+  byId<HTMLButtonElement>('workspace-replace-all');
 export const workspaceSearchStatus: HTMLElement = byId<HTMLElement>('workspace-search-status');
 export const workspaceSearchResults: HTMLElement = byId<HTMLElement>('workspace-search-results');
 export const settingInputs: (HTMLInputElement | HTMLTextAreaElement)[] = [

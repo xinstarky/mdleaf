@@ -34,6 +34,7 @@ import {
   desktopPickFolder,
   desktopRead,
   desktopRenameWorkspaceEntry,
+  desktopReplaceWorkspace,
   desktopSave,
   desktopSearchWorkspace,
   desktopSetAlwaysOnTop,
@@ -294,14 +295,20 @@ import {
   windowMinimize,
   workspaceCaseToggle,
   workspaceClose,
+  workspaceFileFilterInput,
   workspacePanel,
   workspaceRefresh,
+  workspaceRegexToggle,
+  workspaceReplaceAll,
+  workspaceReplaceBar,
+  workspaceReplaceInput,
   workspaceSearchInput,
   workspaceSearchResults,
   workspaceSearchStatus,
   workspaceStatus,
   workspaceTitle,
   workspaceTree,
+  workspaceWholeWordToggle,
 } from './dom.js';
 import {
   loadSession,
@@ -3185,6 +3192,61 @@ async function handleWorkspacePathDelete(deletedPath: string): Promise<void> {
   }
 }
 
+/** 批量替换后刷新已打开的标签：清洁标签重新读取，脏标签保留并提示。 */
+async function handleWorkspaceFilesReplaced(paths: readonly string[]): Promise<void> {
+  let hadDirty = false;
+  for (const path of paths) {
+    for (const tab of tabs) {
+      if (
+        tab.path === null ||
+        !isPathSameOrInside(path, tab.path) ||
+        !isPathSameOrInside(tab.path, path)
+      ) {
+        continue;
+      }
+      const activeNow = tab.id === activeTabId;
+      if (activeNow ? dirty : tab.dirty) {
+        hadDirty = true;
+        continue;
+      }
+      let file: Awaited<ReturnType<typeof desktopRead>>;
+      try {
+        file = await desktopRead(path);
+      } catch {
+        continue;
+      }
+      const stillActive = tab.id === activeTabId;
+      if (stillActive && dirty) {
+        hadDirty = true;
+        continue;
+      }
+      if (stillActive) {
+        cancelTimers();
+        editor.setDoc(file.contents);
+        dirty = false;
+        persistedToFile = true;
+        previousSource = null;
+        tab.contents = file.contents;
+        tab.dirty = false;
+        tab.editorState = undefined;
+        updateFileName();
+        renderNow();
+        statusBar.updateSaveState();
+      } else {
+        tab.contents = file.contents;
+        tab.editorState = undefined;
+        tab.dirty = false;
+      }
+      void externalWatch?.noteSaved(path);
+    }
+  }
+  if (hadDirty) {
+    toast(t('部分已打开的文件有未保存修改，未自动刷新，请手动检查'), 'warning', 4200);
+  }
+  renderTabs();
+  scheduleSession();
+}
+
 workspaceController = createWorkspaceController({
   panel: workspacePanel,
   title: workspaceTitle,
@@ -3194,6 +3256,12 @@ workspaceController = createWorkspaceController({
   close: workspaceClose,
   searchInput: workspaceSearchInput,
   caseToggle: workspaceCaseToggle,
+  fileFilterInput: workspaceFileFilterInput,
+  regexToggle: workspaceRegexToggle,
+  wholeWordToggle: workspaceWholeWordToggle,
+  replaceBar: workspaceReplaceBar,
+  replaceInput: workspaceReplaceInput,
+  replaceAllButton: workspaceReplaceAll,
   searchStatus: workspaceSearchStatus,
   searchResults: workspaceSearchResults,
   pickFolder: () => desktopPickFolder(),
@@ -3221,8 +3289,12 @@ workspaceController = createWorkspaceController({
     await openPath(path);
     workspaceController?.setActiveFile(path);
   },
-  searchWorkspace: (root, query, caseSensitive) =>
-    desktopSearchWorkspace(root, query, caseSensitive),
+  searchWorkspace: (root, options) => desktopSearchWorkspace(root, options),
+  replaceWorkspace: async (root, options, replacement) => {
+    const result = await desktopReplaceWorkspace(root, options, replacement);
+    await handleWorkspaceFilesReplaced(result.files);
+    return result;
+  },
   openFileAtLine: async (path, line) => {
     await openPath(path);
     workspaceController?.setActiveFile(path);

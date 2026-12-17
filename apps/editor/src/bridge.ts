@@ -178,14 +178,34 @@ export interface WorkspaceSearchMatch {
   preview: string;
 }
 
+export interface WorkspaceSearchOptions {
+  query: string;
+  caseSensitive: boolean;
+  regex: boolean;
+  wholeWord: boolean;
+  fileFilter: string;
+}
+
+export interface WorkspaceReplaceResult {
+  filesChanged: number;
+  replacements: number;
+  files: string[];
+}
+
 export async function desktopSearchWorkspace(
   root: string,
-  query: string,
-  caseSensitive: boolean,
+  options: WorkspaceSearchOptions,
 ): Promise<WorkspaceSearchMatch[]> {
   const call = invoke();
   if (call === null) throw new Error(t('当前不是桌面环境'));
-  const found = await call<unknown>('search_workspace', { root, query, caseSensitive });
+  const found = await call<unknown>('search_workspace', {
+    root,
+    query: options.query,
+    caseSensitive: options.caseSensitive,
+    regex: options.regex,
+    wholeWord: options.wholeWord,
+    fileFilter: options.fileFilter,
+  });
   if (!Array.isArray(found)) return [];
   const matches: WorkspaceSearchMatch[] = [];
   for (const entry of found) {
@@ -197,6 +217,36 @@ export async function desktopSearchWorkspace(
     matches.push({ path, line, preview });
   }
   return matches;
+}
+
+export async function desktopReplaceWorkspace(
+  root: string,
+  options: WorkspaceSearchOptions,
+  replacement: string,
+): Promise<WorkspaceReplaceResult> {
+  const call = invoke();
+  if (call === null) throw new Error(t('当前不是桌面环境'));
+  const result = await call<unknown>('replace_workspace', {
+    root,
+    query: options.query,
+    replacement,
+    caseSensitive: options.caseSensitive,
+    regex: options.regex,
+    wholeWord: options.wholeWord,
+    fileFilter: options.fileFilter,
+  });
+  const record =
+    typeof result === 'object' && result !== null ? (result as Record<string, unknown>) : {};
+  const rawFilesChanged = record.filesChanged ?? record.files_changed;
+  const rawReplacements = record.replacements;
+  const rawFiles = Array.isArray(record.files) ? record.files : [];
+  return {
+    filesChanged:
+      typeof rawFilesChanged === 'number' && Number.isFinite(rawFilesChanged) ? rawFilesChanged : 0,
+    replacements:
+      typeof rawReplacements === 'number' && Number.isFinite(rawReplacements) ? rawReplacements : 0,
+    files: rawFiles.filter((entry): entry is string => typeof entry === 'string'),
+  };
 }
 
 export async function desktopRead(path: string): Promise<DesktopFile> {

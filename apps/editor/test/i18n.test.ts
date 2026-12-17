@@ -548,6 +548,57 @@ describe('i18n', () => {
     expect(t('未命名.md')).toBe('Untitled.md');
   });
 
+  it('工作区高级搜索与批量替换文案有英文映射', () => {
+    setUiLanguage('en');
+    expect(t('筛选文件名（如 notes/*.md）')).toBe('Filter file names (e.g. notes/*.md)');
+    expect(t('按文件名过滤')).toBe('Filter by file name');
+    expect(t('正则')).toBe('Regex');
+    expect(t('全词')).toBe('Whole word');
+    expect(t('替换为…')).toBe('Replace with…');
+    expect(t('全部替换')).toBe('Replace all');
+    expect(t('替换中…')).toBe('Replacing…');
+    expect(t('批量替换')).toBe('Replace in workspace');
+    expect(t('（空）')).toBe('(empty)');
+    expect(
+      t('确定将工作区中匹配「{query}」的内容全部替换为「{replacement}」吗？此操作不可撤销。', {
+        query: 'hello',
+        replacement: 'world',
+      }),
+    ).toBe(
+      'Replace all occurrences of “hello” in the workspace with “world”? This cannot be undone.',
+    );
+    expect(t('已替换 {count} 处（{files} 个文件）', { count: 3, files: 2 })).toBe(
+      'Replaced 3 occurrences (2 files)',
+    );
+    expect(t('替换工作区失败：{error}', { error: 'boom' })).toBe('Workspace replace failed: boom');
+    expect(t('部分已打开的文件有未保存修改，未自动刷新，请手动检查')).toBe(
+      'Some open files have unsaved changes and were not refreshed automatically; please check them manually',
+    );
+
+    const body = /<body[^>]*>([\s\S]*)<\/body>/iu.exec(indexHtml)?.[1] ?? '';
+    document.body.innerHTML = body.replace(/<(link|script)\b[^>]*>/giu, '');
+    translateStaticDom();
+    expect(
+      document.getElementById('workspace-file-filter-input')?.getAttribute('placeholder'),
+    ).toBe('Filter file names (e.g. notes/*.md)');
+    expect(document.getElementById('workspace-file-filter-input')?.getAttribute('aria-label')).toBe(
+      'Filter by file name',
+    );
+    expect(
+      document.getElementById('workspace-regex-toggle')?.parentElement?.textContent?.trim(),
+    ).toBe('Regex');
+    expect(
+      document.getElementById('workspace-whole-word-toggle')?.parentElement?.textContent?.trim(),
+    ).toBe('Whole word');
+    expect(document.getElementById('workspace-replace-input')?.getAttribute('placeholder')).toBe(
+      'Replace with…',
+    );
+    expect(document.getElementById('workspace-replace-input')?.getAttribute('aria-label')).toBe(
+      'Replace with',
+    );
+    expect(document.getElementById('workspace-replace-all')?.textContent).toBe('Replace all');
+  });
+
   it('输入对话框静态文案会翻译', () => {
     const body = /<body[^>]*>([\s\S]*)<\/body>/iu.exec(indexHtml)?.[1] ?? '';
     document.body.innerHTML = body.replace(/<(link|script)\b[^>]*>/giu, '');

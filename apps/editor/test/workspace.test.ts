@@ -1,6 +1,10 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { WorkspaceSearchMatch } from '../src/bridge.js';
+import type {
+  WorkspaceReplaceResult,
+  WorkspaceSearchMatch,
+  WorkspaceSearchOptions,
+} from '../src/bridge.js';
 import type { ContextMenuEntry } from '../src/context-menu.js';
 import { setUiLanguage } from '../src/i18n.js';
 import {
@@ -79,10 +83,25 @@ function setup(withOpenAtLine = true) {
       </div>
       <div class="workspace-search">
         <input id="workspace-search-input" type="search" />
-        <label class="workspace-case-toggle">
-          <input id="workspace-case-toggle" type="checkbox" />
-          <span>区分大小写</span>
-        </label>
+        <input id="workspace-file-filter-input" type="search" />
+        <div class="workspace-search-options">
+          <label class="workspace-case-toggle">
+            <input id="workspace-case-toggle" type="checkbox" />
+            <span>区分大小写</span>
+          </label>
+          <label class="workspace-case-toggle">
+            <input id="workspace-regex-toggle" type="checkbox" />
+            <span>正则</span>
+          </label>
+          <label class="workspace-case-toggle">
+            <input id="workspace-whole-word-toggle" type="checkbox" />
+            <span>全词</span>
+          </label>
+        </div>
+      </div>
+      <div id="workspace-replace-bar" hidden>
+        <input id="workspace-replace-input" type="text" />
+        <button type="button" id="workspace-replace-all">全部替换</button>
       </div>
       <p id="workspace-search-status" role="status" hidden></p>
       <div id="workspace-search-results" role="list" hidden></div>
@@ -98,17 +117,30 @@ function setup(withOpenAtLine = true) {
   const close = document.getElementById('workspace-close') as HTMLButtonElement;
   const searchInput = document.getElementById('workspace-search-input') as HTMLInputElement;
   const caseToggle = document.getElementById('workspace-case-toggle') as HTMLInputElement;
+  const fileFilterInput = document.getElementById(
+    'workspace-file-filter-input',
+  ) as HTMLInputElement;
+  const regexToggle = document.getElementById('workspace-regex-toggle') as HTMLInputElement;
+  const wholeWordToggle = document.getElementById(
+    'workspace-whole-word-toggle',
+  ) as HTMLInputElement;
+  const replaceBar = document.getElementById('workspace-replace-bar')!;
+  const replaceInput = document.getElementById('workspace-replace-input') as HTMLInputElement;
+  const replaceAllButton = document.getElementById('workspace-replace-all') as HTMLButtonElement;
   const searchStatus = document.getElementById('workspace-search-status')!;
   const searchResults = document.getElementById('workspace-search-results')!;
   const pickFolder = vi.fn(async (): Promise<string | null> => null);
   const listFiles = vi.fn(async (_root: string): Promise<string[]> => []);
   const openFile = vi.fn((_path: string): void => {});
   const searchWorkspace = vi.fn(
+    async (_root: string, _options: WorkspaceSearchOptions): Promise<WorkspaceSearchMatch[]> => [],
+  );
+  const replaceWorkspace = vi.fn(
     async (
       _root: string,
-      _query: string,
-      _caseSensitive: boolean,
-    ): Promise<WorkspaceSearchMatch[]> => [],
+      _options: WorkspaceSearchOptions,
+      _replacement: string,
+    ): Promise<WorkspaceReplaceResult> => ({ filesChanged: 0, replacements: 0, files: [] }),
   );
   const openFileAtLine = vi.fn((_path: string, _line: number): void => {});
   const onFolderChange = vi.fn((_root: string | null): void => {});
@@ -136,6 +168,12 @@ function setup(withOpenAtLine = true) {
     close,
     searchInput,
     caseToggle,
+    fileFilterInput,
+    regexToggle,
+    wholeWordToggle,
+    replaceBar,
+    replaceInput,
+    replaceAllButton,
     searchStatus,
     searchResults,
     pickFolder,
@@ -150,6 +188,7 @@ function setup(withOpenAtLine = true) {
     openMenu,
     openFile,
     searchWorkspace,
+    replaceWorkspace,
     ...(withOpenAtLine ? { openFileAtLine } : {}),
     onFolderChange,
     notify,
@@ -163,6 +202,12 @@ function setup(withOpenAtLine = true) {
     close,
     searchInput,
     caseToggle,
+    fileFilterInput,
+    regexToggle,
+    wholeWordToggle,
+    replaceBar,
+    replaceInput,
+    replaceAllButton,
     searchStatus,
     searchResults,
     pickFolder,
@@ -177,6 +222,7 @@ function setup(withOpenAtLine = true) {
     openMenu,
     openFile,
     searchWorkspace,
+    replaceWorkspace,
     openFileAtLine,
     onFolderChange,
     notify,
@@ -191,6 +237,20 @@ function typeQuery(ctx: ReturnType<typeof setup>, value: string): void {
 
 function pressEnter(ctx: ReturnType<typeof setup>): void {
   ctx.searchInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
+}
+
+function searchOptions(
+  query: string,
+  overrides: Partial<Omit<WorkspaceSearchOptions, 'query'>> = {},
+): WorkspaceSearchOptions {
+  return {
+    query,
+    caseSensitive: false,
+    regex: false,
+    wholeWord: false,
+    fileFilter: '',
+    ...overrides,
+  };
 }
 
 describe('createWorkspaceController', () => {
@@ -378,7 +438,7 @@ describe('workspace search', () => {
     expect(ctx.searchWorkspace).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(1);
     expect(ctx.searchWorkspace).toHaveBeenCalledTimes(1);
-    expect(ctx.searchWorkspace).toHaveBeenCalledWith('/docs', 'needle', false);
+    expect(ctx.searchWorkspace).toHaveBeenCalledWith('/docs', searchOptions('needle'));
     expect(ctx.tree.hidden).toBe(true);
     expect(ctx.searchResults.hidden).toBe(false);
     expect(ctx.searchStatus.hidden).toBe(false);
@@ -393,7 +453,7 @@ describe('workspace search', () => {
     typeQuery(ctx, 'other');
     pressEnter(ctx);
     expect(ctx.searchWorkspace).toHaveBeenCalledTimes(2);
-    expect(ctx.searchWorkspace).toHaveBeenLastCalledWith('/docs', 'other', false);
+    expect(ctx.searchWorkspace).toHaveBeenLastCalledWith('/docs', searchOptions('other'));
   });
 
   it('按文件分组渲染结果，点击结果调用 openFileAtLine 并设置激活文件', async () => {
@@ -470,17 +530,20 @@ describe('workspace search', () => {
     await vi.waitFor(() => {
       expect(ctx.searchWorkspace).toHaveBeenCalledTimes(1);
     });
-    expect(ctx.searchWorkspace).toHaveBeenLastCalledWith('/docs', 'Hello', false);
+    expect(ctx.searchWorkspace).toHaveBeenLastCalledWith('/docs', searchOptions('Hello'));
 
     ctx.caseToggle.checked = true;
     ctx.caseToggle.dispatchEvent(new Event('change'));
     expect(ctx.searchWorkspace).toHaveBeenCalledTimes(2);
-    expect(ctx.searchWorkspace).toHaveBeenLastCalledWith('/docs', 'Hello', true);
+    expect(ctx.searchWorkspace).toHaveBeenLastCalledWith(
+      '/docs',
+      searchOptions('Hello', { caseSensitive: true }),
+    );
 
     ctx.caseToggle.checked = false;
     ctx.caseToggle.dispatchEvent(new Event('change'));
     expect(ctx.searchWorkspace).toHaveBeenCalledTimes(3);
-    expect(ctx.searchWorkspace).toHaveBeenLastCalledWith('/docs', 'Hello', false);
+    expect(ctx.searchWorkspace).toHaveBeenLastCalledWith('/docs', searchOptions('Hello'));
   });
 
   it('无结果与失败时显示对应文案', async () => {
@@ -596,7 +659,7 @@ describe('workspace search', () => {
     await vi.waitFor(() => {
       expect(ctx.searchWorkspace).toHaveBeenCalledTimes(2);
     });
-    expect(ctx.searchWorkspace).toHaveBeenLastCalledWith('/docs', 'hit', false);
+    expect(ctx.searchWorkspace).toHaveBeenLastCalledWith('/docs', searchOptions('hit'));
     await vi.waitFor(() => {
       expect(ctx.searchStatus.textContent).toBe('找到 2 处匹配');
     });
@@ -610,6 +673,235 @@ describe('workspace search', () => {
     expect(ctx.searchWorkspace).not.toHaveBeenCalled();
     expect(ctx.tree.hidden).toBe(false);
     expect(ctx.searchResults.hidden).toBe(true);
+  });
+
+  it('正则、全词、文件过滤与大小写选项会传给搜索并随切换重搜', async () => {
+    const ctx = setup();
+    ctx.listFiles.mockResolvedValue(['/docs/a.md']);
+    await ctx.controller.openFolder('/docs');
+
+    ctx.regexToggle.checked = true;
+    ctx.regexToggle.dispatchEvent(new Event('change'));
+    expect(ctx.searchWorkspace).not.toHaveBeenCalled();
+
+    ctx.wholeWordToggle.checked = true;
+    ctx.caseToggle.checked = true;
+    ctx.fileFilterInput.value = 'notes/*.md';
+    typeQuery(ctx, 'h.*o');
+    pressEnter(ctx);
+    await vi.waitFor(() => {
+      expect(ctx.searchWorkspace).toHaveBeenCalledTimes(1);
+    });
+    expect(ctx.searchWorkspace).toHaveBeenLastCalledWith('/docs', {
+      query: 'h.*o',
+      caseSensitive: true,
+      regex: true,
+      wholeWord: true,
+      fileFilter: 'notes/*.md',
+    });
+
+    ctx.wholeWordToggle.checked = false;
+    ctx.wholeWordToggle.dispatchEvent(new Event('change'));
+    expect(ctx.searchWorkspace).toHaveBeenCalledTimes(2);
+    expect(ctx.searchWorkspace).toHaveBeenLastCalledWith('/docs', {
+      query: 'h.*o',
+      caseSensitive: true,
+      regex: true,
+      wholeWord: false,
+      fileFilter: 'notes/*.md',
+    });
+  });
+
+  it('文件过滤输入防抖触发搜索，按 Enter 立即搜索', async () => {
+    vi.useFakeTimers();
+    const ctx = setup();
+    ctx.listFiles.mockResolvedValue(['/docs/a.md']);
+    await ctx.controller.openFolder('/docs');
+    ctx.searchWorkspace.mockResolvedValue([]);
+    typeQuery(ctx, 'needle');
+    pressEnter(ctx);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(ctx.searchWorkspace).toHaveBeenCalledTimes(1);
+    ctx.searchWorkspace.mockClear();
+
+    ctx.fileFilterInput.value = '*.md';
+    ctx.fileFilterInput.dispatchEvent(new Event('input'));
+    expect(ctx.searchWorkspace).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(249);
+    expect(ctx.searchWorkspace).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(ctx.searchWorkspace).toHaveBeenCalledTimes(1);
+    expect(ctx.searchWorkspace).toHaveBeenLastCalledWith(
+      '/docs',
+      searchOptions('needle', { fileFilter: '*.md' }),
+    );
+
+    ctx.searchWorkspace.mockClear();
+    ctx.fileFilterInput.value = 'docs/*';
+    ctx.fileFilterInput.dispatchEvent(new Event('input'));
+    ctx.fileFilterInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
+    expect(ctx.searchWorkspace).toHaveBeenCalledTimes(1);
+    expect(ctx.searchWorkspace).toHaveBeenLastCalledWith(
+      '/docs',
+      searchOptions('needle', { fileFilter: 'docs/*' }),
+    );
+    await vi.advanceTimersByTimeAsync(300);
+    expect(ctx.searchWorkspace).toHaveBeenCalledTimes(1);
+  });
+
+  it('搜索时显示替换栏，无匹配仍显示，清空查询时隐藏', async () => {
+    const ctx = setup();
+    ctx.listFiles.mockResolvedValue(['/docs/a.md']);
+    await ctx.controller.openFolder('/docs');
+    expect(ctx.replaceBar.hidden).toBe(true);
+
+    ctx.searchWorkspace.mockResolvedValueOnce([]);
+    typeQuery(ctx, 'missing');
+    pressEnter(ctx);
+    await vi.waitFor(() => {
+      expect(ctx.searchStatus.textContent).toBe('未找到匹配');
+    });
+    expect(ctx.replaceBar.hidden).toBe(false);
+
+    typeQuery(ctx, '');
+    expect(ctx.replaceBar.hidden).toBe(true);
+    expect(ctx.tree.hidden).toBe(false);
+  });
+
+  it('全部替换：确认取消不调用，确认后替换、提示成功、刷新并重搜', async () => {
+    const ctx = setup();
+    ctx.listFiles.mockResolvedValue(['/docs/a.md', '/docs/b.md']);
+    await ctx.controller.openFolder('/docs');
+    ctx.searchWorkspace.mockResolvedValue([{ path: '/docs/a.md', line: 1, preview: 'hello' }]);
+    typeQuery(ctx, 'hello');
+    pressEnter(ctx);
+    await vi.waitFor(() => {
+      expect(ctx.searchWorkspace).toHaveBeenCalledTimes(1);
+    });
+
+    ctx.replaceInput.value = 'world';
+    ctx.confirmAction.mockResolvedValueOnce(false);
+    ctx.replaceAllButton.click();
+    await vi.waitFor(() => {
+      expect(ctx.confirmAction).toHaveBeenCalledTimes(1);
+    });
+    expect(ctx.confirmAction).toHaveBeenLastCalledWith(
+      '确定将工作区中匹配「hello」的内容全部替换为「world」吗？此操作不可撤销。',
+      '全部替换',
+      '批量替换',
+    );
+    expect(ctx.replaceWorkspace).not.toHaveBeenCalled();
+    expect(ctx.replaceAllButton.disabled).toBe(false);
+
+    ctx.replaceInput.value = '';
+    ctx.confirmAction.mockResolvedValueOnce(false);
+    ctx.replaceAllButton.click();
+    await vi.waitFor(() => {
+      expect(ctx.confirmAction).toHaveBeenCalledTimes(2);
+    });
+    expect(ctx.confirmAction).toHaveBeenLastCalledWith(
+      '确定将工作区中匹配「hello」的内容全部替换为「（空）」吗？此操作不可撤销。',
+      '全部替换',
+      '批量替换',
+    );
+    expect(ctx.replaceWorkspace).not.toHaveBeenCalled();
+
+    ctx.replaceInput.value = 'world';
+    ctx.confirmAction.mockResolvedValueOnce(true);
+    let resolveReplace: (result: WorkspaceReplaceResult) => void = () => {};
+    ctx.replaceWorkspace.mockImplementationOnce(
+      () =>
+        new Promise<WorkspaceReplaceResult>((resolve) => {
+          resolveReplace = resolve;
+        }),
+    );
+    ctx.replaceAllButton.click();
+    await vi.waitFor(() => {
+      expect(ctx.replaceWorkspace).toHaveBeenCalledTimes(1);
+    });
+    expect(ctx.replaceWorkspace).toHaveBeenCalledWith('/docs', searchOptions('hello'), 'world');
+    expect(ctx.replaceAllButton.disabled).toBe(true);
+    expect(ctx.replaceAllButton.textContent).toBe('替换中…');
+
+    resolveReplace({
+      filesChanged: 2,
+      replacements: 3,
+      files: ['/docs/a.md', '/docs/b.md'],
+    });
+    await vi.waitFor(() => {
+      expect(ctx.notify).toHaveBeenCalledWith('已替换 3 处（2 个文件）', 'success');
+    });
+    await vi.waitFor(() => {
+      expect(ctx.searchWorkspace).toHaveBeenCalledTimes(2);
+    });
+    expect(ctx.searchWorkspace).toHaveBeenLastCalledWith('/docs', searchOptions('hello'));
+    await vi.waitFor(() => {
+      expect(ctx.replaceAllButton.disabled).toBe(false);
+    });
+    expect(ctx.replaceAllButton.textContent).toBe('全部替换');
+  });
+
+  it('全部替换失败时通知错误并恢复按钮', async () => {
+    const ctx = setup();
+    ctx.listFiles.mockResolvedValue(['/docs/a.md']);
+    await ctx.controller.openFolder('/docs');
+    ctx.searchWorkspace.mockResolvedValue([{ path: '/docs/a.md', line: 1, preview: 'hit' }]);
+    typeQuery(ctx, 'hit');
+    pressEnter(ctx);
+    await vi.waitFor(() => {
+      expect(ctx.searchWorkspace).toHaveBeenCalledTimes(1);
+    });
+    ctx.replaceInput.value = 'x';
+    ctx.confirmAction.mockResolvedValueOnce(true);
+    ctx.replaceWorkspace.mockRejectedValueOnce(new Error('boom'));
+
+    ctx.replaceAllButton.click();
+    await vi.waitFor(() => {
+      expect(ctx.notify).toHaveBeenCalledWith('替换工作区失败：boom', 'error');
+    });
+    await vi.waitFor(() => {
+      expect(ctx.replaceAllButton.disabled).toBe(false);
+    });
+    expect(ctx.replaceAllButton.textContent).toBe('全部替换');
+    expect(ctx.searchWorkspace).toHaveBeenCalledTimes(1);
+  });
+
+  it('无工作区或查询为空时点击全部替换不执行', async () => {
+    const ctx = setup();
+    ctx.replaceInput.value = 'x';
+    ctx.replaceAllButton.click();
+    await Promise.resolve();
+    expect(ctx.confirmAction).not.toHaveBeenCalled();
+    expect(ctx.replaceWorkspace).not.toHaveBeenCalled();
+
+    await ctx.controller.openFolder('/docs');
+    ctx.replaceAllButton.click();
+    await Promise.resolve();
+    expect(ctx.confirmAction).not.toHaveBeenCalled();
+    expect(ctx.replaceWorkspace).not.toHaveBeenCalled();
+  });
+
+  it('关闭工作区时重置文件过滤、正则/全词、替换输入并隐藏替换栏', async () => {
+    const ctx = setup();
+    ctx.listFiles.mockResolvedValue(['/docs/a.md']);
+    await ctx.controller.openFolder('/docs');
+    ctx.searchWorkspace.mockResolvedValue([{ path: '/docs/a.md', line: 1, preview: 'hit' }]);
+    ctx.fileFilterInput.value = '*.md';
+    ctx.regexToggle.checked = true;
+    ctx.wholeWordToggle.checked = true;
+    ctx.replaceInput.value = 'replacement';
+    typeQuery(ctx, 'hit');
+    pressEnter(ctx);
+    await vi.waitFor(() => {
+      expect(ctx.replaceBar.hidden).toBe(false);
+    });
+
+    ctx.close.click();
+    expect(ctx.fileFilterInput.value).toBe('');
+    expect(ctx.regexToggle.checked).toBe(false);
+    expect(ctx.wholeWordToggle.checked).toBe(false);
+    expect(ctx.replaceInput.value).toBe('');
+    expect(ctx.replaceBar.hidden).toBe(true);
   });
 });
 

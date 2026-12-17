@@ -543,75 +543,77 @@ struct WorkspaceMatch {
     preview: String,
 }
 
-/// 把字符序列按小写折叠，并记录每个折叠后字符来自原序列的哪个下标。
-/// 某些字符（如 `İ`）小写后长度会变化，保留映射才能在原串上安全地算切片边界。
-fn fold_chars(chars: &[char]) -> (Vec<char>, Vec<usize>) {
-    let mut folded = Vec::new();
-    let mut origins = Vec::new();
-    for (index, ch) in chars.iter().enumerate() {
-        for lower in ch.to_lowercase() {
-            folded.push(lower);
-            origins.push(index);
-        }
-    }
-    (folded, origins)
+/// 批量替换结果：改动文件数、替换次数与涉及的绝对路径。
+#[derive(Debug, serde::Serialize)]
+struct WorkspaceReplaceResult {
+    files_changed: usize,
+    replacements: usize,
+    files: Vec<String>,
 }
 
-/// 返回一行里所有匹配的字符区间 `(start, end)`（原串字符下标，非字节）。
-fn find_match_ranges(
-    line_chars: &[char],
-    needle: &str,
+/// 按搜索选项编译工作区正则：字面查询先转义，全词时用 `\b` 包裹。
+fn build_workspace_regex(
+    query: &str,
     case_sensitive: bool,
-) -> Vec<(usize, usize)> {
-    let needle_chars: Vec<char> = needle.chars().collect();
-    if needle_chars.is_empty() || line_chars.is_empty() {
-        return Vec::new();
+    regex: bool,
+    whole_word: bool,
+) -> Result<regex::Regex, String> {
+    let trimmed = query.trim();
+    let mut pattern = if regex {
+        trimmed.to_string()
+    } else {
+        regex::escape(trimmed)
+    };
+    if whole_word {
+        pattern = format!(r"\b(?:{pattern})\b");
+    }
+    regex::RegexBuilder::new(&pattern)
+        .case_insensitive(!case_sensitive)
+        .build()
+        .map_err(|error| format!("正则表达式无效：{error}"))
+}
+
+/// 文件名/路径过滤：filter 含 `/` 时匹配相对 root 的路径，否则只匹配文件名；
+/// 支持 `*` / `?` 通配符，不含通配符时按子串匹配。
+fn file_filter_matches(root: &Path, file: &Path, filter: &str, case_sensitive: bool) -> bool {
+    let trimmed = filter.trim();
+    if trimmed.is_empty() {
+        return true;
+    }
+    let relative = file
+        .strip_prefix(root)
+        .unwrap_or(file)
+        .to_string_lossy()
+        .replace('\\', "/");
+    let target = if trimmed.contains('/') {
+        relative
+    } else {
+        file.file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or(relative)
+    };
+    if trimmed.contains('*') || trimmed.contains('?') {
+        let pattern = regex::escape(trimmed)
+            .replace(r"\*", ".*")
+            .replace(r"\?", ".");
+        let anchored = format!("^{pattern}$");
+        return regex::RegexBuilder::new(&anchored)
+            .case_insensitive(!case_sensitive)
+            .build()
+            .is_ok_and(|compiled| compiled.is_match(&target));
     }
     if case_sensitive {
-        if needle_chars.len() > line_chars.len() {
-            return Vec::new();
-        }
-        let mut ranges = Vec::new();
-        let mut index = 0;
-        while index + needle_chars.len() <= line_chars.len() {
-            if line_chars[index..index + needle_chars.len()] == needle_chars[..] {
-                let end = index + needle_chars.len();
-                ranges.push((index, end));
-                index = end;
-            } else {
-                index += 1;
-            }
-        }
-        return ranges;
+        target.contains(trimmed)
+    } else {
+        target.to_lowercase().contains(&trimmed.to_lowercase())
     }
-    let (haystack, origins) = fold_chars(line_chars);
-    let (needle_folded, _) = fold_chars(&needle_chars);
-    if needle_folded.is_empty() || needle_folded.len() > haystack.len() {
-        return Vec::new();
-    }
-    let mut ranges = Vec::new();
-    let mut index = 0;
-    while index + needle_folded.len() <= haystack.len() {
-        if haystack[index..index + needle_folded.len()] == needle_folded[..] {
-            let folded_end = index + needle_folded.len();
-            let start = origins[index];
-            let end = if folded_end >= origins.len() {
-                line_chars.len()
-            } else {
-                let origin = origins[folded_end];
-                if origins[folded_end - 1] == origin {
-                    origin + 1
-                } else {
-                    origin
-                }
-            };
-            ranges.push((start, end));
-            index = folded_end;
-        } else {
-            index += 1;
-        }
-    }
-    ranges
+}
+
+/// 把行内字节偏移换算成字符下标，供预览截断使用。
+fn char_index_for_byte(line: &str, byte: usize) -> usize {
+    line.char_indices()
+        .take_while(|(index, _)| *index < byte)
+        .count()
 }
 
 /// 生成匹配行预览：整行未超上限原样返回；超出时以匹配为中心截断并加 `…`。
@@ -673,24 +675,30 @@ fn build_match_preview(
 /// 在工作区文件列表里逐行搜索 `query`。
 ///
 /// 结果按 `files` 顺序、行号、行内匹配位置排列；超过 `max_matches` 立即停止。
-/// `root` 保留在签名里与调用方对齐，返回的 `path` 始终是传入文件的完整路径。
+/// 返回的 `path` 始终是传入文件的完整路径。
+#[allow(clippy::too_many_arguments)]
 fn search_workspace_files(
     root: &Path,
     files: &[PathBuf],
     query: &str,
     case_sensitive: bool,
+    regex: bool,
+    whole_word: bool,
+    file_filter: &str,
     max_matches: usize,
     max_bytes: u64,
-) -> Vec<WorkspaceMatch> {
-    let _ = root;
-    let needle = query.trim();
+) -> Result<Vec<WorkspaceMatch>, String> {
     let mut matches = Vec::new();
-    if needle.is_empty() || max_matches == 0 {
-        return matches;
+    if query.trim().is_empty() || max_matches == 0 {
+        return Ok(matches);
     }
+    let compiled = build_workspace_regex(query, case_sensitive, regex, whole_word)?;
     for file in files {
         if matches.len() >= max_matches {
             break;
+        }
+        if !file_filter_matches(root, file, file_filter, case_sensitive) {
+            continue;
         }
         let Ok(metadata) = fs::metadata(file) else {
             continue;
@@ -704,13 +712,15 @@ fn search_workspace_files(
         let path_text = file.to_string_lossy().into_owned();
         for (index, line) in contents.lines().enumerate() {
             if matches.len() >= max_matches {
-                return matches;
+                return Ok(matches);
             }
             let line_chars: Vec<char> = line.chars().collect();
-            for (start, end) in find_match_ranges(&line_chars, needle, case_sensitive) {
+            for found in compiled.find_iter(line) {
                 if matches.len() >= max_matches {
-                    return matches;
+                    return Ok(matches);
                 }
+                let start = char_index_for_byte(line, found.start());
+                let end = char_index_for_byte(line, found.end());
                 matches.push(WorkspaceMatch {
                     path: path_text.clone(),
                     line: index + 1,
@@ -724,7 +734,68 @@ fn search_workspace_files(
             }
         }
     }
-    matches
+    Ok(matches)
+}
+
+/// 在给定文件列表里批量替换匹配内容，只写回发生变化的文件。
+#[allow(clippy::too_many_arguments)]
+fn replace_in_workspace_files<F>(
+    root: &Path,
+    files: &[PathBuf],
+    query: &str,
+    replacement: &str,
+    case_sensitive: bool,
+    regex: bool,
+    whole_word: bool,
+    file_filter: &str,
+    max_bytes: u64,
+    mut ensure_write: F,
+) -> Result<WorkspaceReplaceResult, String>
+where
+    F: FnMut(&Path) -> Result<(), String>,
+{
+    let mut result = WorkspaceReplaceResult {
+        files_changed: 0,
+        replacements: 0,
+        files: Vec::new(),
+    };
+    if query.trim().is_empty() {
+        return Ok(result);
+    }
+    let compiled = build_workspace_regex(query, case_sensitive, regex, whole_word)?;
+    for file in files {
+        if !file_filter_matches(root, file, file_filter, case_sensitive) {
+            continue;
+        }
+        let Ok(metadata) = fs::metadata(file) else {
+            continue;
+        };
+        if !metadata.is_file() || metadata.len() > max_bytes {
+            continue;
+        }
+        let Ok(contents) = fs::read_to_string(file) else {
+            continue;
+        };
+        let count = compiled.find_iter(&contents).count();
+        if count == 0 {
+            continue;
+        }
+        let replaced = if regex {
+            compiled.replace_all(&contents, replacement)
+        } else {
+            compiled.replace_all(&contents, regex::NoExpand(replacement))
+        };
+        if replaced.as_ref() == contents {
+            continue;
+        }
+        ensure_write(file)?;
+        fs::write(file, replaced.as_ref())
+            .map_err(|error| format!("{}: {error}", file.display()))?;
+        result.files_changed += 1;
+        result.replacements += count;
+        result.files.push(file.to_string_lossy().into_owned());
+    }
+    Ok(result)
 }
 
 /// 解析工作区根目录：必须真实存在、是文件夹，并经过调用方指定的授权检查。
@@ -1274,6 +1345,9 @@ fn search_workspace(
     root: String,
     query: String,
     case_sensitive: bool,
+    regex: bool,
+    whole_word: bool,
+    file_filter: String,
     grants: tauri::State<'_, Grants>,
 ) -> Result<Vec<WorkspaceMatch>, String> {
     let raw = PathBuf::from(&root);
@@ -1288,14 +1362,60 @@ fn search_workspace(
         return Ok(Vec::new());
     }
     let files = collect_workspace_files(&canonical);
-    Ok(search_workspace_files(
+    search_workspace_files(
         &canonical,
         &files,
         &query,
         case_sensitive,
+        regex,
+        whole_word,
+        &file_filter,
         WORKSPACE_SEARCH_MAX_MATCHES,
         WORKSPACE_SEARCH_MAX_BYTES,
-    ))
+    )
+}
+
+/// 在工作区内批量替换 Markdown 文件中的匹配内容；只允许改动已授权目录。
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+fn replace_workspace(
+    root: String,
+    query: String,
+    replacement: String,
+    case_sensitive: bool,
+    regex: bool,
+    whole_word: bool,
+    file_filter: String,
+    grants: tauri::State<'_, Grants>,
+) -> Result<WorkspaceReplaceResult, String> {
+    let raw = PathBuf::from(&root);
+    let canonical = raw
+        .canonicalize()
+        .map_err(|error| format!("{}: {error}", raw.display()))?;
+    if !canonical.is_dir() {
+        return Err(format!("{}: 不是文件夹", canonical.display()));
+    }
+    grants.ensure_allowed(&canonical)?;
+    if query.trim().is_empty() {
+        return Ok(WorkspaceReplaceResult {
+            files_changed: 0,
+            replacements: 0,
+            files: Vec::new(),
+        });
+    }
+    let files = collect_workspace_files(&canonical);
+    replace_in_workspace_files(
+        &canonical,
+        &files,
+        &query,
+        &replacement,
+        case_sensitive,
+        regex,
+        whole_word,
+        &file_filter,
+        WORKSPACE_SEARCH_MAX_BYTES,
+        |file| grants.ensure_allowed(file),
+    )
 }
 
 /// 由 Rust 弹原生保存对话框并授权目标目录；用户没写扩展名时按过滤器补齐，
@@ -1942,6 +2062,7 @@ pub fn run() {
             workspace_delete_entry,
             file_stamp,
             search_workspace,
+            replace_workspace,
             read_text,
             read_binary,
             write_text,
@@ -2968,25 +3089,59 @@ mod tests {
         );
         let files = vec![file];
 
-        let sensitive = search_workspace_files(&root, &files, "hello", true, 100, u64::MAX);
+        let sensitive = search_workspace_files(
+            &root,
+            &files,
+            "hello",
+            true,
+            false,
+            false,
+            "",
+            100,
+            u64::MAX,
+        )
+        .unwrap();
         assert_eq!(
             sensitive.iter().map(|item| item.line).collect::<Vec<_>>(),
             vec![2, 5]
         );
 
-        let insensitive = search_workspace_files(&root, &files, "Hello", false, 100, u64::MAX);
+        let insensitive = search_workspace_files(
+            &root,
+            &files,
+            "Hello",
+            false,
+            false,
+            false,
+            "",
+            100,
+            u64::MAX,
+        )
+        .unwrap();
         assert_eq!(
             insensitive.iter().map(|item| item.line).collect::<Vec<_>>(),
             vec![1, 2, 3, 4, 5]
         );
 
-        let chinese = search_workspace_files(&root, &files, "测试", true, 100, u64::MAX);
+        let chinese =
+            search_workspace_files(&root, &files, "测试", true, false, false, "", 100, u64::MAX)
+                .unwrap();
         assert_eq!(chinese.len(), 1);
         assert_eq!(chinese[0].line, 4);
         assert!(chinese[0].preview.contains("中文 Hello 测试"));
 
-        let chinese_mixed =
-            search_workspace_files(&root, &files, "中文 hELLO", false, 100, u64::MAX);
+        let chinese_mixed = search_workspace_files(
+            &root,
+            &files,
+            "中文 hELLO",
+            false,
+            false,
+            false,
+            "",
+            100,
+            u64::MAX,
+        )
+        .unwrap();
         assert_eq!(
             chinese_mixed
                 .iter()
@@ -2995,12 +3150,22 @@ mod tests {
             vec![4, 5]
         );
 
-        // İ 小写后展开成 i + 组合点，折叠序列的起点映射回原串下标不能 panic
-        let ascii_in_unicode =
-            search_workspace_files(&root, &files, "STANBUL", false, 100, u64::MAX);
-        assert_eq!(ascii_in_unicode.len(), 1);
-        assert_eq!(ascii_in_unicode[0].line, 6);
-        assert!(ascii_in_unicode[0].preview.contains("İstanbul"));
+        // 多字节字符行的预览截断按字符下标换算，不能 panic
+        let unicode = search_workspace_files(
+            &root,
+            &files,
+            "STANBUL",
+            false,
+            false,
+            false,
+            "",
+            100,
+            u64::MAX,
+        )
+        .unwrap();
+        assert_eq!(unicode.len(), 1);
+        assert_eq!(unicode[0].line, 6);
+        assert!(unicode[0].preview.contains("İstanbul"));
 
         let _ = fs::remove_dir_all(&root);
     }
@@ -3012,7 +3177,9 @@ mod tests {
         let second = write_search_fixture(&root, "a.md", "foo\nfoo bar\n");
         let files = vec![first.clone(), second.clone()];
 
-        let matches = search_workspace_files(&root, &files, "foo", true, 100, u64::MAX);
+        let matches =
+            search_workspace_files(&root, &files, "foo", true, false, false, "", 100, u64::MAX)
+                .unwrap();
         let summary: Vec<(String, usize)> = matches
             .iter()
             .map(|item| (item.path.clone(), item.line))
@@ -3031,7 +3198,9 @@ mod tests {
         );
         assert_eq!(matches[0].preview, "foo bar foo");
 
-        let truncated = search_workspace_files(&root, &files, "foo", true, 2, u64::MAX);
+        let truncated =
+            search_workspace_files(&root, &files, "foo", true, false, false, "", 2, u64::MAX)
+                .unwrap();
         assert_eq!(truncated.len(), 2);
         assert_eq!(truncated[0].line, 1);
         assert_eq!(truncated[1].line, 1);
@@ -3049,17 +3218,43 @@ mod tests {
         let html = write_search_fixture(&root, "page.html", "needle\n");
 
         let files = vec![small.clone(), large.clone(), invalid, html.clone()];
-        assert!(search_workspace_files(&root, &files, "   ", true, 100, u64::MAX).is_empty());
+        assert!(search_workspace_files(
+            &root,
+            &files,
+            "   ",
+            true,
+            false,
+            false,
+            "",
+            100,
+            u64::MAX
+        )
+        .unwrap()
+        .is_empty());
 
         let markdown_only = vec![small.clone(), large.clone(), files[2].clone()];
-        let limited = search_workspace_files(&root, &markdown_only, "needle", true, 100, 10);
+        let limited = search_workspace_files(
+            &root,
+            &markdown_only,
+            "needle",
+            true,
+            false,
+            false,
+            "",
+            100,
+            10,
+        )
+        .unwrap();
         assert_eq!(limited.len(), 1);
         assert_eq!(limited[0].path, small.to_string_lossy());
 
         // 调用方 collect_workspace_files 不会把 html 放进输入列表
         let collected = collect_workspace_files(&root);
         assert!(!collected.iter().any(|path| path.ends_with("page.html")));
-        let matches = search_workspace_files(&root, &collected, "needle", true, 100, 1024);
+        let matches = search_workspace_files(
+            &root, &collected, "needle", true, false, false, "", 100, 1024,
+        )
+        .unwrap();
         assert_eq!(matches.len(), 4);
         assert!(matches
             .iter()
@@ -3079,12 +3274,34 @@ mod tests {
         let file = write_search_fixture(&root, "long.md", &format!("  hello  \n{long_line}\n"));
         let files = vec![file];
 
-        let hello = search_workspace_files(&root, &files, "hello", true, 100, u64::MAX);
+        let hello = search_workspace_files(
+            &root,
+            &files,
+            "hello",
+            true,
+            false,
+            false,
+            "",
+            100,
+            u64::MAX,
+        )
+        .unwrap();
         assert_eq!(hello.len(), 1);
         assert_eq!(hello[0].preview, "hello");
 
-        let preview =
-            &search_workspace_files(&root, &files, "needle", true, 100, u64::MAX)[0].preview;
+        let preview = &search_workspace_files(
+            &root,
+            &files,
+            "needle",
+            true,
+            false,
+            false,
+            "",
+            100,
+            u64::MAX,
+        )
+        .unwrap()[0]
+            .preview;
         assert!(preview.contains("needle"), "匹配词必须保留: {preview}");
         assert!(preview.starts_with('…'), "左侧应截断: {preview}");
         assert!(preview.ends_with('…'), "右侧应截断: {preview}");
@@ -3097,6 +3314,255 @@ mod tests {
             !preview.contains("   needle"),
             "首尾空白应已去除: {preview}"
         );
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn search_workspace_files_supports_regex_whole_word_and_file_filter() {
+        let root = temp_tree("workspace-search-options");
+        let notes = write_search_fixture(
+            &root,
+            "notes/a.md",
+            "cat\nconcatenate\ncat.\nhallo hxllo\nHELLO world\n",
+        );
+        let docs = write_search_fixture(&root, "docs/b.md", "cat\n");
+        let root_txt = write_search_fixture(&root, "c.txt", "cat\n");
+        let files = vec![notes.clone(), docs.clone(), root_txt.clone()];
+
+        let regexed = search_workspace_files(
+            &root,
+            &files,
+            "h[ae]llo",
+            false,
+            true,
+            false,
+            "",
+            100,
+            u64::MAX,
+        )
+        .unwrap();
+        assert_eq!(
+            regexed
+                .iter()
+                .map(|item| (item.path.clone(), item.line))
+                .collect::<Vec<_>>(),
+            vec![
+                (notes.to_string_lossy().into_owned(), 4),
+                (notes.to_string_lossy().into_owned(), 5),
+            ]
+        );
+
+        let whole =
+            search_workspace_files(&root, &files, "cat", true, false, true, "", 100, u64::MAX)
+                .unwrap();
+        assert_eq!(
+            whole
+                .iter()
+                .map(|item| (item.path.clone(), item.line))
+                .collect::<Vec<_>>(),
+            vec![
+                (notes.to_string_lossy().into_owned(), 1),
+                (notes.to_string_lossy().into_owned(), 3),
+                (docs.to_string_lossy().into_owned(), 1),
+                (root_txt.to_string_lossy().into_owned(), 1),
+            ]
+        );
+
+        let insensitive = search_workspace_files(
+            &root,
+            &files,
+            "hello",
+            false,
+            false,
+            false,
+            "",
+            100,
+            u64::MAX,
+        )
+        .unwrap();
+        assert_eq!(insensitive.len(), 1);
+        assert_eq!(insensitive[0].line, 5);
+
+        let by_name = search_workspace_files(
+            &root,
+            &files,
+            "cat",
+            true,
+            false,
+            false,
+            "a.md",
+            100,
+            u64::MAX,
+        )
+        .unwrap();
+        assert_eq!(by_name.len(), 3);
+        assert!(by_name
+            .iter()
+            .all(|item| item.path == notes.to_string_lossy()));
+
+        let by_glob = search_workspace_files(
+            &root,
+            &files,
+            "cat",
+            true,
+            false,
+            false,
+            "*.md",
+            100,
+            u64::MAX,
+        )
+        .unwrap();
+        assert_eq!(by_glob.len(), 4);
+        assert!(by_glob
+            .iter()
+            .all(|item| item.path != root_txt.to_string_lossy()));
+
+        let by_path_glob = search_workspace_files(
+            &root,
+            &files,
+            "cat",
+            true,
+            false,
+            false,
+            "docs/*",
+            100,
+            u64::MAX,
+        )
+        .unwrap();
+        assert_eq!(by_path_glob.len(), 1);
+        assert_eq!(by_path_glob[0].path, docs.to_string_lossy());
+
+        let invalid =
+            search_workspace_files(&root, &files, "(", true, true, false, "", 100, u64::MAX);
+        assert!(invalid.unwrap_err().starts_with("正则表达式无效："));
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn replace_in_workspace_files_handles_literal_regex_and_unchanged_files() {
+        let root = temp_tree("workspace-replace");
+        let literal = write_search_fixture(&root, "literal.md", "a $1 a\n");
+        let regex = write_search_fixture(&root, "regex.md", "foo123 foo456\n");
+        let unchanged = write_search_fixture(&root, "unchanged.md", "xyz\n");
+        let filtered = write_search_fixture(&root, "notes/filtered.md", "a a\n");
+        let files = vec![
+            literal.clone(),
+            regex.clone(),
+            unchanged.clone(),
+            filtered.clone(),
+        ];
+        let allow = |_path: &Path| Ok::<(), String>(());
+
+        let literal_result = replace_in_workspace_files(
+            &root,
+            &files,
+            "a",
+            "$1",
+            true,
+            false,
+            false,
+            "",
+            u64::MAX,
+            allow,
+        )
+        .unwrap();
+        assert_eq!(literal_result.files_changed, 2);
+        assert_eq!(literal_result.replacements, 4);
+        assert_eq!(fs::read_to_string(&literal).unwrap(), "$1 $1 $1\n");
+        assert_eq!(fs::read_to_string(&filtered).unwrap(), "$1 $1\n");
+        assert_eq!(fs::read_to_string(&unchanged).unwrap(), "xyz\n");
+        assert!(!literal_result
+            .files
+            .contains(&unchanged.to_string_lossy().into_owned()));
+
+        let regex_result = replace_in_workspace_files(
+            &root,
+            &files,
+            "foo(\\d+)",
+            "[$1]",
+            true,
+            true,
+            false,
+            "",
+            u64::MAX,
+            allow,
+        )
+        .unwrap();
+        assert_eq!(regex_result.files_changed, 1);
+        assert_eq!(regex_result.replacements, 2);
+        assert_eq!(fs::read_to_string(&regex).unwrap(), "[123] [456]\n");
+        assert_eq!(
+            regex_result.files,
+            vec![regex.to_string_lossy().into_owned()]
+        );
+
+        let filtered_result = replace_in_workspace_files(
+            &root,
+            &files,
+            "$1",
+            "x",
+            true,
+            false,
+            false,
+            "literal.md",
+            u64::MAX,
+            allow,
+        )
+        .unwrap();
+        assert_eq!(filtered_result.files_changed, 1);
+        assert_eq!(filtered_result.replacements, 3);
+        assert_eq!(fs::read_to_string(&literal).unwrap(), "x x x\n");
+        assert_eq!(fs::read_to_string(&filtered).unwrap(), "$1 $1\n");
+
+        let no_change = replace_in_workspace_files(
+            &root,
+            &files,
+            "xyz",
+            "xyz",
+            true,
+            false,
+            false,
+            "",
+            u64::MAX,
+            allow,
+        )
+        .unwrap();
+        assert_eq!(no_change.files_changed, 0);
+        assert!(no_change.files.is_empty());
+        assert_eq!(fs::read_to_string(&unchanged).unwrap(), "xyz\n");
+
+        let empty = replace_in_workspace_files(
+            &root,
+            &files,
+            "   ",
+            "x",
+            true,
+            false,
+            false,
+            "",
+            u64::MAX,
+            allow,
+        )
+        .unwrap();
+        assert_eq!(empty.files_changed, 0);
+        assert_eq!(empty.replacements, 0);
+        assert!(empty.files.is_empty());
+
+        let invalid = replace_in_workspace_files(
+            &root,
+            &files,
+            "(",
+            "x",
+            true,
+            true,
+            false,
+            "",
+            u64::MAX,
+            allow,
+        );
+        assert!(invalid.unwrap_err().starts_with("正则表达式无效："));
 
         let _ = fs::remove_dir_all(&root);
     }

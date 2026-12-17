@@ -1547,6 +1547,56 @@ html[data-outline="off"] .outline-panel {
   color: var(--fg-subtle);
 }
 
+.workspace-search-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  margin: 0 8px;
+}
+
+.workspace-search-options .workspace-case-toggle {
+  align-self: center;
+}
+
+.workspace-replace-bar {
+  display: flex;
+  gap: 6px;
+  margin: 0 8px 4px;
+  align-items: center;
+}
+
+.workspace-replace-bar[hidden] {
+  display: none;
+}
+
+.workspace-replace-bar input {
+  box-sizing: border-box;
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 5px 8px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: var(--surface-2);
+  color: var(--fg);
+  font-size: 12px;
+  outline: none;
+  transition: border-color 0.12s ease, background 0.12s ease;
+}
+
+.workspace-replace-bar input:focus {
+  border-color: var(--accent);
+  background: var(--surface);
+}
+
+.workspace-replace-bar input::placeholder {
+  color: var(--fg-subtle);
+}
+
+.workspace-replace-bar .workspace-action {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
 .workspace-case-toggle {
   display: inline-flex;
   align-items: center;

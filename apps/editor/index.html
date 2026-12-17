@@ -217,10 +217,25 @@
         </div>
         <div class="workspace-search">
           <input id="workspace-search-input" type="search" placeholder="在工作区中搜索…" autocomplete="off" spellcheck="false" aria-label="在工作区中搜索" />
-          <label class="workspace-case-toggle" title="区分大小写">
-            <input id="workspace-case-toggle" type="checkbox" />
-            <span>区分大小写</span>
-          </label>
+          <input id="workspace-file-filter-input" type="search" placeholder="筛选文件名（如 notes/*.md）" autocomplete="off" spellcheck="false" aria-label="按文件名过滤" />
+          <div class="workspace-search-options">
+            <label class="workspace-case-toggle" title="区分大小写">
+              <input id="workspace-case-toggle" type="checkbox" />
+              <span>区分大小写</span>
+            </label>
+            <label class="workspace-case-toggle" title="使用正则表达式">
+              <input id="workspace-regex-toggle" type="checkbox" />
+              <span>正则</span>
+            </label>
+            <label class="workspace-case-toggle" title="全词匹配">
+              <input id="workspace-whole-word-toggle" type="checkbox" />
+              <span>全词</span>
+            </label>
+          </div>
+        </div>
+        <div id="workspace-replace-bar" class="workspace-replace-bar" hidden>
+          <input id="workspace-replace-input" type="text" placeholder="替换为…" autocomplete="off" spellcheck="false" aria-label="替换为" />
+          <button type="button" id="workspace-replace-all" class="workspace-action">全部替换</button>
         </div>
         <p id="workspace-search-status" class="workspace-search-status" role="status" hidden></p>
         <div id="workspace-search-results" class="workspace-search-results" role="list" aria-label="搜索结果" hidden></div>
