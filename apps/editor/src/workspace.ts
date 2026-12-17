@@ -64,6 +64,7 @@ export interface WorkspaceControllerOptions extends WorkspaceElements {
   ) => Promise<WorkspaceReplaceResult>;
   openFileAtLine?: (path: string, line: number) => Promise<void> | void;
   onFolderChange?: (root: string | null) => void;
+  onChanged?: (root: string | null) => void;
   notify?: (message: string, kind?: WorkspaceNotifyKind) => void;
 }
 
@@ -746,6 +747,7 @@ export function createWorkspaceController(
       render();
       updateCountStatus();
       options.onFolderChange?.(nextRoot);
+      options.onChanged?.(nextRoot);
       return true;
     } catch (error) {
       if (request !== loadToken) return false;
@@ -791,6 +793,7 @@ export function createWorkspaceController(
       render();
       updateCountStatus();
       if (searchInput.value.trim() !== '') await runSearch();
+      options.onChanged?.(current);
     } catch (error) {
       if (request !== loadToken || rootPath !== current) return;
       setStatus(t('刷新工作区失败：{error}', { error: errorMessage(error) }), 'error');
@@ -811,6 +814,7 @@ export function createWorkspaceController(
       render();
       updateCountStatus();
       if (searchInput.value.trim() !== '') await runSearch();
+      options.onChanged?.(current);
       return true;
     } catch {
       return false;
@@ -1125,7 +1129,10 @@ export function createWorkspaceController(
     title.textContent = t('工作区');
     title.removeAttribute('title');
     setStatus('');
-    if (hadRoot) options.onFolderChange?.(null);
+    if (hadRoot) {
+      options.onFolderChange?.(null);
+      options.onChanged?.(null);
+    }
   }
 
   searchInput.addEventListener('input', () => {

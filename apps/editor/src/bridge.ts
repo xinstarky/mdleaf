@@ -118,6 +118,36 @@ export async function desktopListWorkspaceDirs(root: string): Promise<string[]> 
   return listed.filter((entry): entry is string => typeof entry === 'string');
 }
 
+export interface KnowledgeEntry {
+  path: string;
+  title: string;
+  tags: string[];
+  links: string[];
+}
+
+export async function desktopWorkspaceKnowledge(root: string): Promise<KnowledgeEntry[]> {
+  const call = invoke();
+  if (call === null) throw new Error(t('当前不是桌面环境'));
+  const found = await call<unknown>('workspace_knowledge', { root });
+  if (!Array.isArray(found)) return [];
+  const entries: KnowledgeEntry[] = [];
+  for (const item of found) {
+    if (typeof item !== 'object' || item === null) continue;
+    const record = item as Record<string, unknown>;
+    const { path, title, tags, links } = record;
+    if (typeof path !== 'string' || typeof title !== 'string') continue;
+    entries.push({
+      path,
+      title,
+      tags: Array.isArray(tags) ? tags.filter((tag): tag is string => typeof tag === 'string') : [],
+      links: Array.isArray(links)
+        ? links.filter((link): link is string => typeof link === 'string')
+        : [],
+    });
+  }
+  return entries;
+}
+
 export async function desktopCreateWorkspaceFile(
   root: string,
   path: string,

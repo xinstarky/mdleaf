@@ -115,6 +115,7 @@
           <button type="button" class="menu-row" role="menuitemradio" aria-checked="true" data-menu-id="view-split" data-menu-view="split"><span class="menu-check"></span><span class="menu-label">分栏模式</span><span class="menu-accel">Ctrl Shift 2</span></button>
           <button type="button" class="menu-row" role="menuitemradio" aria-checked="false" data-menu-id="view-preview" data-menu-view="preview"><span class="menu-check"></span><span class="menu-label">预览模式</span><span class="menu-accel">Ctrl Shift 3</span></button>
           <button type="button" class="menu-row" role="menuitem" data-menu-id="present"><span class="menu-check"></span><span class="menu-label">开始演示</span></button>
+          <button type="button" class="menu-row" role="menuitem" data-menu-id="knowledge-graph"><span class="menu-check"></span><span class="menu-label">知识关系图…</span></button>
           <div class="menu-sep desktop-only"></div>
           <button type="button" class="menu-row desktop-only" role="menuitemcheckbox" aria-checked="false" data-menu-id="fullscreen" data-menu-check="fullscreen"><span class="menu-check"></span><span class="menu-label">全屏</span><span class="menu-accel">F11</span></button>
           <div class="menu-sep"></div>
@@ -259,6 +260,10 @@
       <div id="frontmatter-card" class="frontmatter-card">
         <h3>文档信息</h3>
         <div id="frontmatter" class="frontmatter-form"></div>
+      </div>
+      <div id="knowledge-card" class="knowledge-card">
+        <h3>知识</h3>
+        <div id="knowledge-body" class="knowledge-body"></div>
       </div>
     </aside>
     <div id="outline-backdrop" class="backdrop" hidden></div>
@@ -1245,6 +1250,19 @@
     <div id="lint-list" class="lint-list" role="list" aria-label="检查结果列表" data-no-translate></div>
     <div class="dialog-actions">
       <button type="button" id="lint-cancel" class="btn ghost">关闭</button>
+    </div>
+  </dialog>
+
+  <dialog id="knowledge-graph-dialog" class="dialog knowledge-graph-dialog" aria-label="知识关系图">
+    <header class="dialog-head">
+      <h2>知识关系图</h2>
+      <button type="button" id="knowledge-graph-close" class="icon-button" aria-label="关闭知识关系图"><span data-icon="x"></span></button>
+    </header>
+    <p class="export-theme-hint">展示当前工作区文档之间的双链关系；点击节点可打开对应笔记。</p>
+    <div id="knowledge-graph-canvas" class="knowledge-graph-canvas" data-no-translate></div>
+    <div class="dialog-actions">
+      <button type="button" id="knowledge-graph-export" class="btn ghost">导出 SVG</button>
+      <button type="button" id="knowledge-graph-close-action" class="btn primary">关闭</button>
     </div>
   </dialog>
 

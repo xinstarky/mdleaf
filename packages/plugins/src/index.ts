@@ -10,6 +10,7 @@ import type { InlineMathNode, MathBlockNode } from './math.js';
 import type { MermaidNode } from './mermaid.js';
 import type { TocNode } from './toc.js';
 import { extractOutline, toc } from './toc.js';
+import type { WikiLinkNode } from './wikilink.js';
 
 export type { ContainerNode, ContainerOptions } from './container.js';
 export type {
@@ -27,6 +28,8 @@ export { mermaid } from './mermaid.js';
 export type { HeadingCollectOptions, HeadingEntry } from './slug.js';
 export { collectHeadings, slugify, toPlainText } from './slug.js';
 export type { TocItem, TocNode, TocOptions } from './toc.js';
+export type { WikiLinkNode } from './wikilink.js';
+export { wikilink } from './wikilink.js';
 export {
   container,
   extractFrontmatter,
@@ -68,6 +71,7 @@ declare module '@mdleaf/core' {
     footnoteRef: FootnoteRefNode;
     footnoteDefinition: FootnoteDefinitionNode;
     footnotes: FootnotesNode;
+    wikiLink: WikiLinkNode;
   }
 
   interface BlockNodeMap {
@@ -83,5 +87,6 @@ declare module '@mdleaf/core' {
   interface InlineNodeMap {
     inlineMath: InlineMathNode;
     footnoteRef: FootnoteRefNode;
+    wikiLink: WikiLinkNode;
   }
 }

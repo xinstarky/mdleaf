@@ -896,6 +896,29 @@ const EN: Record<string, string> = {
     'Agree to the trial to start your {days}-day free trial, or activate with a license key now.',
   请先同意试用或激活授权码: 'Agree to the trial or activate a license key first',
   '已开始 {days} 天免费试用': 'Started your {days}-day free trial',
+
+  // ---------- 知识管理 ----------
+  知识: 'Knowledge',
+  当前标签: 'Current tags',
+  无标签: 'No tags',
+  工作区标签: 'Workspace tags',
+  反向链接: 'Backlinks',
+  暂无反向链接: 'No backlinks',
+  打开工作区后可查看全部标签与反向链接: 'Open a workspace to see all tags and backlinks',
+  '关系图…': 'Graph…',
+  知识关系图: 'Knowledge graph',
+  '知识关系图…': 'Knowledge graph…',
+  关闭知识关系图: 'Close knowledge graph',
+  '导出 SVG': 'Export SVG',
+  '展示当前工作区文档之间的双链关系；点击节点可打开对应笔记。':
+    'Shows wiki-link relationships between workspace documents; click a node to open the note.',
+  工作区暂无文档: 'No documents in the workspace',
+  双链跳转需要先打开工作区文件夹: 'Open a workspace folder to follow wiki links',
+  '未找到笔记：{target}': 'Note not found: {target}',
+  打开双链目标: 'Open wiki link target',
+  复制双链目标: 'Copy wiki link target',
+  已复制双链目标: 'Wiki link target copied',
+  知识关系图仅在桌面端可用: 'Knowledge graph is only available in the desktop app',
 };
 
 let current: UiLanguage = 'zh';
@@ -991,6 +1014,9 @@ const CHROME_SELECTORS = [
   '#tts-bar',
   // 文档信息卡的标题：它自身是静态界面文案，动态内容在同级的 #frontmatter 里
   '#frontmatter-card h3',
+  // 知识卡的标题是静态文案，动态内容在同级的 #knowledge-body 里
+  '#knowledge-card h3',
+  '#knowledge-graph-dialog',
 ] as const;
 
 /**

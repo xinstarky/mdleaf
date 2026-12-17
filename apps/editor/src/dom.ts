@@ -35,6 +35,18 @@ export const outlineFilter: HTMLInputElement = byId<HTMLInputElement>('outline-f
 export const outlineCount: HTMLSpanElement = byId<HTMLSpanElement>('outline-count');
 export const frontmatterCard: HTMLDivElement = byId<HTMLDivElement>('frontmatter-card');
 export const frontmatterEl: HTMLElement = byId<HTMLElement>('frontmatter');
+export const knowledgeCard: HTMLDivElement = byId<HTMLDivElement>('knowledge-card');
+export const knowledgeBody: HTMLDivElement = byId<HTMLDivElement>('knowledge-body');
+export const knowledgeGraphDialog: HTMLDialogElement =
+  byId<HTMLDialogElement>('knowledge-graph-dialog');
+export const knowledgeGraphClose: HTMLButtonElement =
+  byId<HTMLButtonElement>('knowledge-graph-close');
+export const knowledgeGraphCloseAction: HTMLButtonElement = byId<HTMLButtonElement>(
+  'knowledge-graph-close-action',
+);
+export const knowledgeGraphCanvas: HTMLDivElement = byId<HTMLDivElement>('knowledge-graph-canvas');
+export const knowledgeGraphExport: HTMLButtonElement =
+  byId<HTMLButtonElement>('knowledge-graph-export');
 export const editorHost: HTMLDivElement = byId<HTMLDivElement>('editor');
 export const editorPane: HTMLElement | null = document.querySelector<HTMLElement>('.editor-pane');
 export const previewEl: HTMLDivElement = byId<HTMLDivElement>('preview');

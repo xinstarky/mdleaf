@@ -12,7 +12,16 @@ import {
   SanitizePolicyError,
   TokenizerStallError,
 } from '@mdleaf/core';
-import { container, footnote, frontmatter, headingIds, math, mermaid, toc } from '@mdleaf/plugins';
+import {
+  container,
+  footnote,
+  frontmatter,
+  headingIds,
+  math,
+  mermaid,
+  toc,
+  wikilink,
+} from '@mdleaf/plugins';
 import { createAiChat } from './ai-chat.js';
 import { type AiApplyMode, type AiScopeLabel, createAiDialog } from './ai-dialog.js';
 import {
@@ -50,6 +59,7 @@ import {
   desktopSetAlwaysOnTop,
   desktopSetWindowTheme,
   desktopWindowTheme,
+  desktopWorkspaceKnowledge,
   desktopWriteText,
   HTML_FILTER,
   inDesktop,
@@ -177,6 +187,13 @@ import {
   imageRenameError,
   imageRenameForm,
   imageRenameInput,
+  knowledgeBody,
+  knowledgeCard,
+  knowledgeGraphCanvas,
+  knowledgeGraphClose,
+  knowledgeGraphCloseAction,
+  knowledgeGraphDialog,
+  knowledgeGraphExport,
   licenseActivate,
   licenseActivatedMeta,
   licenseBanner,
@@ -377,6 +394,9 @@ import { resolveUiLanguage, setUiLanguage, t, translateStaticDom, uiLanguage } f
 import { hydrateIcons, icon } from './icons.js';
 import { createImageRenameDialog } from './image-rename-dialog.js';
 import { createImageTools } from './image-tools.js';
+import { createKnowledgeIndex, type WorkspaceKnowledge } from './knowledge.js';
+import { createKnowledgeGraphDialog } from './knowledge-graph-dialog.js';
+import { createKnowledgePanel } from './knowledge-panel.js';
 import { createLanguageCombobox, type LanguageCombobox } from './language-combobox.js';
 import {
   createLicenseController,
@@ -529,6 +549,10 @@ let historyTimer = 0;
 let recentFiles: RecentFile[] = loadRecent();
 let workspaceController: WorkspaceController | null = null;
 let externalWatch: ExternalFileWatch | null = null;
+let knowledgeIndex: WorkspaceKnowledge | null = null;
+let knowledgeRoot: string | null = null;
+let knowledgeToken = 0;
+let knowledgeRefreshTimer = 0;
 
 const AUTOSAVE_DELAY_MS = 1400;
 const AUTOSAVE_RETRY_MS = 200;
@@ -701,6 +725,12 @@ const frontmatterForm = createFrontmatterForm({
   getMarkdown: () => editor.getValue(),
   applyMarkdown: (next) => applyFrontmatterMarkdown(next),
   notify: (message, kind) => toast(message, kind ?? 'error'),
+});
+
+const knowledgePanel = createKnowledgePanel({
+  elements: { card: knowledgeCard, body: knowledgeBody },
+  onOpenFile: (path) => void openPath(path),
+  onOpenGraph: () => void openKnowledgeGraph(),
 });
 
 const clipboardActions = createClipboardActions(editor);
@@ -1714,6 +1744,20 @@ function openHistoryDialog(): void {
   historyDialogBox.open({ docKey: activeHistoryKey(), title: fileName });
 }
 
+const knowledgeGraphDialogBox = createKnowledgeGraphDialog({
+  elements: {
+    dialog: knowledgeGraphDialog,
+    closeButton: knowledgeGraphClose,
+    closeAction: knowledgeGraphCloseAction,
+    canvas: knowledgeGraphCanvas,
+    exportButton: knowledgeGraphExport,
+  },
+  onOpenFile: (path) => {
+    knowledgeGraphDialogBox.close();
+    void openPath(path);
+  },
+});
+
 function openLinkDialog(): void {
   if (!requireLicense()) return;
   linkDialogBox.open();
@@ -1753,6 +1797,20 @@ function openPreviewLink(href: string): void {
   void openExternal(href).catch((error: unknown) => {
     toast(t('无法打开链接：{error}', { error: errorMessage(error) }), 'error', 3200);
   });
+}
+
+function handleWikiLinkClick(target: string, section: string): void {
+  void section;
+  if (!inDesktop() || knowledgeIndex === null) {
+    toast(t('双链跳转需要先打开工作区文件夹'), 'info', 3200);
+    return;
+  }
+  const resolved = knowledgeIndex.resolveLink(target, currentPath ?? undefined);
+  if (resolved === null) {
+    toast(t('未找到笔记：{target}', { target }), 'warning', 3200);
+    return;
+  }
+  void openPath(resolved.path);
 }
 
 function markdownHeadingLink(label: string, id: string): string {
@@ -1908,7 +1966,22 @@ function previewContextEntries(target: Element): ContextMenuEntry[] {
   const anchor = target.closest<HTMLAnchorElement>('a[href]');
   if (anchor !== null) {
     addSeparator();
-    if (anchor.classList.contains('heading-anchor')) {
+    if (anchor.classList.contains('wiki-link')) {
+      const wikiTarget = anchor.dataset.wikiTarget ?? '';
+      const wikiSection = anchor.dataset.wikiSection ?? '';
+      if (wikiTarget !== '') {
+        entries.push(
+          {
+            label: t('打开双链目标'),
+            run: () => handleWikiLinkClick(wikiTarget, wikiSection),
+          },
+          {
+            label: t('复制双链目标'),
+            run: () => void copyTextToClipboard(wikiTarget, t('已复制双链目标')),
+          },
+        );
+      }
+    } else if (anchor.classList.contains('heading-anchor')) {
       entries.push({
         label: t('复制 Markdown 链接'),
         run: () =>
@@ -2085,6 +2158,7 @@ function buildProcessor(): Processor {
       toc(),
       ...(settings.math ? [math()] : []),
       ...(settings.mermaid ? [mermaid()] : []),
+      wikilink(),
       blockAnchors(),
     ],
   });
@@ -2217,6 +2291,7 @@ function renderNow(forceFull = false): void {
     outlineResult = buildOutline(tree, 4);
     outlineView.render(outlineResult);
     frontmatterForm.render(value);
+    knowledgePanel.update(value, currentPath);
     statusBar.updateStats(value);
     statusBar.updateEol(value);
     statusBar.updateEmpty(value);
@@ -3370,6 +3445,60 @@ async function handleWorkspaceFilesReplaced(paths: readonly string[]): Promise<v
   }
   renderTabs();
   scheduleSession();
+  if (inDesktop() && workspaceController?.root() != null) void refreshKnowledgeIndex();
+}
+
+function scheduleKnowledgeRefresh(): void {
+  if (knowledgeRefreshTimer !== 0) clearTimeout(knowledgeRefreshTimer);
+  knowledgeRefreshTimer = window.setTimeout(() => {
+    knowledgeRefreshTimer = 0;
+    void refreshKnowledgeIndex();
+  }, 400);
+}
+
+async function refreshKnowledgeIndex(): Promise<void> {
+  const root = workspaceController?.root() ?? null;
+  if (!inDesktop() || root === null) {
+    knowledgeToken += 1;
+    knowledgeRoot = null;
+    knowledgeIndex = null;
+    knowledgePanel.setIndex(null);
+    return;
+  }
+  const token = ++knowledgeToken;
+  knowledgeRoot = root;
+  try {
+    const entries = await desktopWorkspaceKnowledge(root);
+    if (
+      token !== knowledgeToken ||
+      knowledgeRoot !== root ||
+      workspaceController?.root() !== root
+    ) {
+      return;
+    }
+    knowledgeIndex = createKnowledgeIndex(entries, root);
+    knowledgePanel.setIndex(knowledgeIndex);
+  } catch {
+    if (token !== knowledgeToken || knowledgeRoot !== root) return;
+    knowledgeIndex = null;
+    knowledgePanel.setIndex(null);
+  }
+}
+
+async function openKnowledgeGraph(): Promise<void> {
+  if (!inDesktop()) {
+    toast(t('知识关系图仅在桌面端可用'), 'info', 3200);
+    return;
+  }
+  const root = workspaceController?.root() ?? null;
+  if (root === null) {
+    toast(t('请先打开工作区文件夹'), 'info', 3200);
+    return;
+  }
+  if (knowledgeIndex === null || knowledgeRoot !== root) {
+    await refreshKnowledgeIndex();
+  }
+  knowledgeGraphDialogBox.open(knowledgeIndex, currentPath);
 }
 
 workspaceController = createWorkspaceController({
@@ -3429,6 +3558,7 @@ workspaceController = createWorkspaceController({
     settings.workspaceFolder = root ?? '';
     saveSettings(settings);
   },
+  onChanged: () => void refreshKnowledgeIndex(),
   notify: (message, kind) => toast(message, kind ?? 'info', kind === 'error' ? 4200 : 2400),
 });
 
@@ -3467,6 +3597,9 @@ function markSaved(savedContents: string, silent: boolean): void {
   renderTabs();
   scheduleSession();
   if (inDesktop() && currentPath !== null) void externalWatch?.noteSaved(currentPath);
+  if (inDesktop() && workspaceController?.root() != null && currentPath !== null) {
+    scheduleKnowledgeRefresh();
+  }
   if (!silent) captureHistoryForActive('save');
   if (!silent) toast(t('已保存'), 'success');
 }
@@ -4305,6 +4438,11 @@ previewEl.addEventListener(
     const anchor = target.closest<HTMLAnchorElement>('a[href]');
     if (anchor !== null) {
       const href = anchor.getAttribute('href') ?? '';
+      if (anchor.classList.contains('wiki-link')) {
+        event.preventDefault();
+        handleWikiLinkClick(anchor.dataset.wikiTarget ?? '', anchor.dataset.wikiSection ?? '');
+        return;
+      }
       if (anchor.classList.contains('heading-anchor')) {
         event.preventDefault();
         void copyTextToClipboard(headingAnchorMarkdown(anchor), t('已复制 Markdown 链接'));
@@ -4555,6 +4693,10 @@ function routeMenu(id: string): boolean {
     openAiChat();
     return true;
   }
+  if (id === 'knowledge-graph') {
+    void openKnowledgeGraph();
+    return true;
+  }
   return baseRouteMenu(id);
 }
 
@@ -4731,6 +4873,12 @@ function paletteCommands(): readonly PaletteCommand[] {
       hint: '',
       keywords: 'prompt template ai',
       run: () => runPromptTemplateFlow(),
+    },
+    {
+      label: t('知识关系图…'),
+      hint: '',
+      keywords: 'graph knowledge backlink',
+      run: () => void openKnowledgeGraph(),
     },
     {
       label: t('编辑模式'),
