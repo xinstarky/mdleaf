@@ -67,7 +67,7 @@ function setup() {
     'm2',
   ]);
   let providerId = '';
-  const applyPreset = vi.fn((provider: { id: string }) => {
+  const applyPreset = vi.fn((provider: { id: string }, _model: string) => {
     providerId = provider.id;
   });
   const applyCustom = vi.fn((_baseUrl: string, _model: string) => {
@@ -141,7 +141,7 @@ afterEach(() => {
 });
 
 describe('translate-settings', () => {
-  it('点击服务商填充地址与默认模型并激活，不改动 API Key', () => {
+  it('点击服务商只填充地址并激活，不填入固定模型也不改动 API Key', () => {
     const ctx = setup();
     ctx.apiKeyInput.value = 'sk-keep';
     const deepseek = ctx.buttonById('deepseek');
@@ -149,16 +149,16 @@ describe('translate-settings', () => {
     deepseek.click();
 
     expect(ctx.baseUrlInput.value).toBe('https://api.deepseek.com');
-    expect(ctx.modelInput.value).toBe('deepseek-flash');
+    expect(ctx.modelInput.value).toBe('');
     expect(ctx.apiKeyInput.value).toBe('sk-keep');
-    expect(ctx.applyPreset).toHaveBeenCalledWith(provider);
+    expect(ctx.applyPreset).toHaveBeenCalledWith(provider, '');
     expect(deepseek.classList.contains('active')).toBe(true);
     expect(deepseek.getAttribute('aria-pressed')).toBe('true');
-    expect(ctx.configStatus.textContent).toBe('已配置');
-    expect(ctx.configStatus.dataset.tone).toBe('success');
+    expect(ctx.configStatus.textContent).toBe('未配置：缺少 模型');
+    expect(ctx.configStatus.dataset.tone).toBe('warning');
     expect(ctx.onModelOptionsChange).not.toHaveBeenCalled();
     expect(ctx.apiKeyInput.placeholder).toBe('sk-…');
-    expect(ctx.modelInput.placeholder).toBe('deepseek-flash');
+    expect(ctx.modelInput.placeholder).toBe('输入模型 ID');
   });
 
   it('按 API 地址匹配服务商，同一服务商切换模型仍保持激活', () => {
@@ -170,7 +170,7 @@ describe('translate-settings', () => {
     expect(deepseek.classList.contains('active')).toBe(true);
     expect(deepseek.getAttribute('aria-pressed')).toBe('true');
     expect(ctx.onModelOptionsChange).not.toHaveBeenCalled();
-    expect(ctx.modelInput.placeholder).toBe('deepseek-flash');
+    expect(ctx.modelInput.placeholder).toBe('输入模型 ID');
 
     ctx.baseUrlInput.value = 'https://api.deepseek.com/chat/completions';
     ctx.controller.refresh();
@@ -278,16 +278,42 @@ describe('translate-settings', () => {
     expect(ctx.configStatus.dataset.tone).toBe('success');
   });
 
-  it('占位提示随服务商更新（Gemini、Ollama 等）', () => {
+  it('同一服务商再次点击保留已填模型并持久化', () => {
+    const ctx = setup();
+    const deepseek = ctx.buttonById('deepseek');
+    const provider = findProviderById('deepseek');
+    deepseek.click();
+    ctx.modelInput.value = 'my-model';
+    deepseek.click();
+
+    expect(ctx.baseUrlInput.value).toBe('https://api.deepseek.com');
+    expect(ctx.modelInput.value).toBe('my-model');
+    expect(ctx.applyPreset).toHaveBeenLastCalledWith(provider, 'my-model');
+    expect(deepseek.classList.contains('active')).toBe(true);
+  });
+
+  it('切换到不同服务商时清空模型', () => {
+    const ctx = setup();
+    ctx.buttonById('deepseek').click();
+    ctx.modelInput.value = 'my-model';
+    ctx.buttonById('openai').click();
+
+    const openaiProvider = findProviderById('openai');
+    expect(ctx.modelInput.value).toBe('');
+    expect(ctx.baseUrlInput.value).toBe('https://api.openai.com/v1');
+    expect(ctx.applyPreset).toHaveBeenLastCalledWith(openaiProvider, '');
+  });
+
+  it('占位提示随服务商更新（API Key），模型占位始终为通用提示', () => {
     const ctx = setup();
     ctx.buttonById('gemini').click();
     expect(ctx.apiKeyInput.placeholder).toBe('AIza…');
-    expect(ctx.modelInput.placeholder).toBe('gemini-3.8-flash');
+    expect(ctx.modelInput.placeholder).toBe('输入模型 ID');
     expect(ctx.onModelOptionsChange).not.toHaveBeenCalled();
 
     ctx.buttonById('ollama').click();
     expect(ctx.apiKeyInput.placeholder).toBe('本地可留空');
-    expect(ctx.modelInput.placeholder).toBe('qwen3:8b');
+    expect(ctx.modelInput.placeholder).toBe('输入模型 ID');
     expect(ctx.onModelOptionsChange).not.toHaveBeenCalled();
   });
 

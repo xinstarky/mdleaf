@@ -567,7 +567,6 @@ const EN: Record<string, string> = {
   本地服务: 'Local services',
   自定义: 'Custom',
   自定义接口: 'Custom endpoint',
-  'OpenAI 兼容': 'OpenAI-compatible',
   Ollama: 'Ollama',
   选择模型: 'Choose model',
   '点击「获取模型」加载，也可自定义输入': 'Click “Fetch models” to load, or enter a custom model',

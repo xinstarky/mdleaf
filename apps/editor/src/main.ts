@@ -1389,10 +1389,10 @@ translateSettingsController = createTranslateSettings({
     testStatus: translateTestStatus,
     dialog: settingsDialog,
   },
-  applyPreset: (provider: TranslationProvider) => {
+  applyPreset: (provider: TranslationProvider, model: string) => {
     settings.translateProvider = provider.id;
     settings.translateBaseUrl = provider.baseUrl;
-    settings.translateModel = provider.defaultModel;
+    settings.translateModel = model.trim();
     saveSettings(settings);
     syncSettingsUI();
   },

@@ -157,56 +157,47 @@ describe('translation config', () => {
       'local',
     ];
     expect(TRANSLATION_PROVIDERS.map((provider) => provider.category)).toEqual(expectedCategories);
-    const expected: Record<string, { label: string; baseUrl: string; defaultModel: string }> = {
+    const expected: Record<string, { label: string; baseUrl: string }> = {
       deepseek: {
         label: 'DeepSeek',
         baseUrl: 'https://api.deepseek.com',
-        defaultModel: 'deepseek-flash',
       },
       qwen: {
         label: '通义千问',
         baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
-        defaultModel: 'qwen3.5-plus',
       },
       kimi: {
         label: 'Kimi',
         baseUrl: 'https://api.moonshot.cn/v1',
-        defaultModel: 'kimi-k3',
       },
       glm: {
         label: '智谱 GLM',
         baseUrl: 'https://open.bigmodel.cn/api/paas/v4',
-        defaultModel: 'glm-5.3-flash',
       },
       openai: {
         label: 'OpenAI',
         baseUrl: 'https://api.openai.com/v1',
-        defaultModel: 'gpt-6.2-sol',
       },
       gemini: {
         label: 'Google Gemini',
         baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai/',
-        defaultModel: 'gemini-3.8-flash',
       },
       openrouter: {
         label: 'OpenRouter',
         baseUrl: 'https://openrouter.ai/api/v1',
-        defaultModel: 'openrouter/auto',
       },
       ollama: {
         label: 'Ollama',
         baseUrl: 'http://127.0.0.1:11434/v1',
-        defaultModel: 'qwen3:8b',
       },
     };
     for (const provider of TRANSLATION_PROVIDERS) {
       expect(provider.label).toBe(expected[provider.id]?.label);
       expect(provider.baseUrl).toBe(expected[provider.id]?.baseUrl);
-      expect(provider.defaultModel).toBe(expected[provider.id]?.defaultModel);
+      expect('defaultModel' in provider).toBe(false);
       expect(provider.keyPlaceholder).not.toBe('');
       expect(TRANSLATION_PROVIDERS.find((p) => p.baseUrl === provider.baseUrl)).toBe(provider);
     }
-    expect(findProviderById('gemini')?.defaultModel).toBe('gemini-3.8-flash');
     expect(findProviderById('unknown')).toBeUndefined();
   });
 

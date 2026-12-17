@@ -2454,16 +2454,6 @@ body.resizing .cm-editor {
   font-weight: 600;
 }
 
-.provider-model {
-  color: var(--fg-subtle);
-  font-family: var(--mono);
-  font-size: 10.5px;
-  overflow-wrap: anywhere;
-}
-
-.provider-card.active .provider-model {
-  color: var(--accent);
-}
 
 .translate-key-row {
   display: flex;

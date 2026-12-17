@@ -24,8 +24,6 @@ export interface TranslationProvider {
   category: ProviderCategory;
   /** OpenAI 兼容根路径（不含 /chat/completions）。 */
   baseUrl: string;
-  /** 点击服务商时填入的模型。 */
-  defaultModel: string;
   /** API Key 输入框占位提示。 */
   keyPlaceholder: string;
 }
@@ -36,7 +34,6 @@ export const TRANSLATION_PROVIDERS: readonly TranslationProvider[] = [
     label: 'DeepSeek',
     category: 'cn',
     baseUrl: 'https://api.deepseek.com',
-    defaultModel: 'deepseek-flash',
     keyPlaceholder: 'sk-…',
   },
   {
@@ -44,7 +41,6 @@ export const TRANSLATION_PROVIDERS: readonly TranslationProvider[] = [
     label: '通义千问',
     category: 'cn',
     baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
-    defaultModel: 'qwen3.5-plus',
     keyPlaceholder: 'sk-…',
   },
   {
@@ -52,7 +48,6 @@ export const TRANSLATION_PROVIDERS: readonly TranslationProvider[] = [
     label: 'Kimi',
     category: 'cn',
     baseUrl: 'https://api.moonshot.cn/v1',
-    defaultModel: 'kimi-k3',
     keyPlaceholder: 'sk-…',
   },
   {
@@ -60,7 +55,6 @@ export const TRANSLATION_PROVIDERS: readonly TranslationProvider[] = [
     label: '智谱 GLM',
     category: 'cn',
     baseUrl: 'https://open.bigmodel.cn/api/paas/v4',
-    defaultModel: 'glm-5.3-flash',
     keyPlaceholder: 'id.secret',
   },
   {
@@ -68,7 +62,6 @@ export const TRANSLATION_PROVIDERS: readonly TranslationProvider[] = [
     label: 'OpenAI',
     category: 'global',
     baseUrl: 'https://api.openai.com/v1',
-    defaultModel: 'gpt-6.2-sol',
     keyPlaceholder: 'sk-…',
   },
   {
@@ -76,7 +69,6 @@ export const TRANSLATION_PROVIDERS: readonly TranslationProvider[] = [
     label: 'Google Gemini',
     category: 'global',
     baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai/',
-    defaultModel: 'gemini-3.8-flash',
     keyPlaceholder: 'AIza…',
   },
   {
@@ -84,7 +76,6 @@ export const TRANSLATION_PROVIDERS: readonly TranslationProvider[] = [
     label: 'OpenRouter',
     category: 'global',
     baseUrl: 'https://openrouter.ai/api/v1',
-    defaultModel: 'openrouter/auto',
     keyPlaceholder: 'sk-or-…',
   },
   {
@@ -92,7 +83,6 @@ export const TRANSLATION_PROVIDERS: readonly TranslationProvider[] = [
     label: 'Ollama',
     category: 'local',
     baseUrl: 'http://127.0.0.1:11434/v1',
-    defaultModel: 'qwen3:8b',
     keyPlaceholder: '本地可留空',
   },
 ] as const;

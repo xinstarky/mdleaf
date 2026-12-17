@@ -166,7 +166,7 @@ describe('i18n', () => {
     expect(document.querySelector('#preview p')?.textContent).toBe('设置');
   });
 
-  it('翻译设置的服务商卡片与模型组合框文案会翻译，模型 ID 不会被误翻', () => {
+  it('翻译设置的服务商卡片只显示服务商名称并会翻译，不再显示固定模型', () => {
     const body = /<body[^>]*>([\s\S]*)<\/body>/iu.exec(indexHtml)?.[1] ?? '';
     document.body.innerHTML = body.replace(/<(link|script)\b[^>]*>/giu, '');
 
@@ -180,12 +180,11 @@ describe('i18n', () => {
     expect(dialog?.textContent).toContain('Custom');
     const custom = dialog?.querySelector('[data-translate-preset="custom"]');
     expect(custom?.querySelector('.provider-name')?.textContent).toBe('Custom endpoint');
-    expect(custom?.querySelector('.provider-model')?.textContent).toBe('OpenAI-compatible');
     const qwen = dialog?.querySelector('[data-translate-preset="qwen"]');
     expect(qwen?.querySelector('.provider-name')?.textContent).toBe('Qwen');
-    expect(qwen?.querySelector('.provider-model')?.textContent).toBe('qwen3.5-plus');
     const glm = dialog?.querySelector('[data-translate-preset="glm"] .provider-name');
     expect(glm?.textContent).toBe('Zhipu GLM');
+    expect(dialog?.querySelector('.provider-model')).toBeNull();
     expect(document.getElementById('translate-model-toggle')?.getAttribute('aria-label')).toBe(
       'Choose model',
     );

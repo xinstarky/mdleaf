@@ -43,7 +43,7 @@ export interface FetchModelsOptions {
 export interface TranslateSettingsOptions {
   elements: TranslateSettingsElements;
   /** 把服务商预设写入设置并持久化；输入框已由控制器同步。 */
-  applyPreset: (provider: TranslationProvider) => void;
+  applyPreset: (provider: TranslationProvider, model: string) => void;
   /** 持久化「自定义接口」选择（translateProvider='custom' 与当前地址/模型）。 */
   applyCustom: (baseUrl: string, model: string) => void;
   /** 读取设置中保存的预设 id（内置 provider id、'custom' 或空字符串）。 */
@@ -119,7 +119,7 @@ export function createTranslateSettings(
       button.setAttribute('aria-pressed', String(active));
     }
     elements.apiKeyInput.placeholder = t(provider?.keyPlaceholder ?? 'sk-…');
-    elements.modelInput.placeholder = provider?.defaultModel ?? t('输入模型 ID');
+    elements.modelInput.placeholder = t('输入模型 ID');
     if (
       fetchedBaseUrl !== '' &&
       normalizeTranslationBaseUrl(elements.baseUrlInput.value) !== fetchedBaseUrl
@@ -264,9 +264,12 @@ export function createTranslateSettings(
       const presetId = button.dataset.translatePreset ?? '';
       const provider = findProviderById(presetId);
       if (provider !== undefined) {
+        const previousBaseUrl = normalizeTranslationBaseUrl(elements.baseUrlInput.value);
         elements.baseUrlInput.value = provider.baseUrl;
-        elements.modelInput.value = provider.defaultModel;
-        options.applyPreset(provider);
+        if (previousBaseUrl !== normalizeTranslationBaseUrl(provider.baseUrl)) {
+          elements.modelInput.value = '';
+        }
+        options.applyPreset(provider, elements.modelInput.value);
         refresh();
         return;
       }
