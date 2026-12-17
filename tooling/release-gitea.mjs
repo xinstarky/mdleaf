@@ -239,10 +239,35 @@ async function main() {
   console.log(`→ 创建/更新 Gitea Release：${repo} ${tag}`);
   let release = await getReleaseByTag();
   if (release === undefined) {
+    // git 先推送标签时 Gitea 会生成一条 API 不可见的 tag-only 记录，直接创建 Release 会冲突；
+    // 记下标签指向的提交，删掉该记录后由创建 Release 重新建标签。
+    let targetCommitish = '';
+    const tagResponse = await fetch(`${apiBase}/tags/${encodeURIComponent(tag)}`, { headers });
+    if (tagResponse.ok) {
+      const tagInfo = await tagResponse.json();
+      const sha = tagInfo?.commit?.sha;
+      if (typeof sha === 'string') targetCommitish = sha;
+      const deleteTagResponse = await fetch(`${apiBase}/tags/${encodeURIComponent(tag)}`, {
+        method: 'DELETE',
+        headers,
+      });
+      if (deleteTagResponse.status !== 204 && !deleteTagResponse.ok) {
+        await readFailure(deleteTagResponse);
+      }
+    } else if (tagResponse.status !== 404) {
+      await readFailure(tagResponse);
+    }
     const response = await fetch(`${apiBase}/releases`, {
       method: 'POST',
       headers: { ...headers, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ tag_name: tag, name, body, draft: false, prerelease: false }),
+      body: JSON.stringify({
+        tag_name: tag,
+        name,
+        body,
+        draft: false,
+        prerelease: false,
+        ...(targetCommitish !== '' ? { target_commitish: targetCommitish } : {}),
+      }),
     });
     if (!response.ok) await readFailure(response);
     release = await response.json();
