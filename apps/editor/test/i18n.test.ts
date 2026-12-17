@@ -42,6 +42,24 @@ describe('i18n', () => {
     expect(t('墨绿')).toBe('Forest');
   });
 
+  it('Frontmatter 表单文案有英文映射', () => {
+    setUiLanguage('en');
+    expect(t('暂无文档信息')).toBe('No document info');
+    expect(t('添加文档信息')).toBe('Add document info');
+    expect(t('标签')).toBe('Tags');
+    expect(t('日期')).toBe('Date');
+    expect(t('未设置')).toBe('Not set');
+    expect(t('用逗号分隔')).toBe('Separate with commas');
+    expect(t('删除字段')).toBe('Remove field');
+    expect(t('添加字段')).toBe('Add field');
+    expect(t('字段名')).toBe('Field name');
+    expect(t('字段值')).toBe('Field value');
+    expect(t('添加')).toBe('Add');
+    expect(t('字段名无效：请使用字母、数字、下划线、点或短横线')).toBe(
+      'Invalid field name: use letters, digits, underscores, dots or hyphens',
+    );
+  });
+
   it('AI 写作文案与设置分组有英文映射', () => {
     setUiLanguage('en');
     expect(t('AI 写作助手')).toBe('AI Writing Assistant');

@@ -1,5 +1,5 @@
 import { type Heading, type Root, visit } from '@mdleaf/core';
-import { extractFrontmatter, toPlainText } from '@mdleaf/plugins';
+import { toPlainText } from '@mdleaf/plugins';
 import { t } from './i18n.js';
 
 export interface OutlineItem {
@@ -14,11 +14,6 @@ export interface OutlineItem {
 export interface OutlineResult {
   roots: OutlineItem[];
   flat: OutlineItem[];
-}
-
-interface FrontmatterRow {
-  key: string;
-  value: string;
 }
 
 function nest(items: Omit<OutlineItem, 'children'>[]): OutlineItem[] {
@@ -90,15 +85,4 @@ export function activeOutlineId(flat: readonly OutlineItem[], offset: number): s
     active = item.id;
   }
   return active;
-}
-
-/** 文档头部 frontmatter 的展示行。 */
-export function outlineFrontmatter(root: Root): FrontmatterRow[] | null {
-  const node = extractFrontmatter(root);
-  if (node === null) return null;
-  const rows: FrontmatterRow[] = [];
-  for (const [key, value] of Object.entries(node.fields)) {
-    rows.push({ key, value: Array.isArray(value) ? value.join('、') : value });
-  }
-  return rows;
 }

@@ -88,6 +88,8 @@ export interface EditorHandle {
   getCursor(): number;
   getSelectedText(): string;
   replaceSelection(text: string, selectFrom?: number, selectTo?: number): void;
+  /** 用 insert 替换 [from, to) 区间；返回是否应用（只读时 false）。 */
+  replaceRange(from: number, to: number, insert: string): boolean;
   replaceDocument(text: string): void;
   /** 替换文档中所有 search 字符串（非重叠、从左到右），返回替换次数。 */
   replaceAllText(search: string, replacement: string): number;
@@ -758,6 +760,14 @@ export function createEditor(options: EditorOptions): EditorHandle {
     getSelectedText: () =>
       view.state.sliceDoc(view.state.selection.main.from, view.state.selection.main.to),
     replaceSelection,
+    replaceRange(from: number, to: number, insert: string): boolean {
+      if (notifyReadOnly()) return false;
+      const length = view.state.doc.length;
+      const safeFrom = Math.max(0, Math.min(length, from));
+      const safeTo = Math.max(safeFrom, Math.min(length, to));
+      view.dispatch({ changes: { from: safeFrom, to: safeTo, insert } });
+      return true;
+    },
     replaceDocument(text: string): void {
       if (notifyReadOnly()) return;
       view.dispatch({

@@ -1834,24 +1834,94 @@ html[data-outline="off"] .outline-panel {
   text-transform: uppercase;
 }
 
-.frontmatter-card dl {
+.frontmatter-form dl {
   display: grid;
-  grid-template-columns: auto 1fr;
-  gap: 4px 10px;
+  grid-template-columns: minmax(56px, auto) 1fr;
+  gap: 6px 8px;
   margin: 0;
+  font-size: 11.5px;
+  align-items: center;
+}
+
+.frontmatter-form dt {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  color: var(--fg-subtle);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.frontmatter-form dd {
+  margin: 0;
+  min-width: 0;
+}
+
+.frontmatter-input,
+.frontmatter-new-key,
+.frontmatter-new-value {
+  width: 100%;
+  min-width: 0;
+  padding: 4px 6px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface-2);
+  color: var(--fg);
+  font-size: 11.5px;
+  outline: none;
+}
+
+.frontmatter-input:focus,
+.frontmatter-new-key:focus,
+.frontmatter-new-value:focus {
+  border-color: var(--accent);
+  background: var(--surface);
+}
+
+.frontmatter-empty {
+  margin: 0 0 6px;
+  color: var(--fg-subtle);
   font-size: 11.5px;
 }
 
-.frontmatter-card dt {
-  color: var(--fg-subtle);
+.frontmatter-action,
+.frontmatter-add,
+.frontmatter-remove {
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface-2);
+  color: var(--fg-muted);
+  font-size: 11px;
+  padding: 3px 7px;
+  cursor: pointer;
 }
 
-.frontmatter-card dd {
-  margin: 0;
-  overflow: hidden;
-  color: var(--fg-muted);
-  white-space: nowrap;
-  text-overflow: ellipsis;
+.frontmatter-action:hover,
+.frontmatter-add:hover,
+.frontmatter-remove:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.frontmatter-remove {
+  padding: 1px 5px;
+}
+
+.frontmatter-add-row {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  min-width: 0;
+}
+
+.frontmatter-add-row input {
+  flex: 1 1 0;
+}
+
+.frontmatter-add-row .frontmatter-add {
+  flex: 0 0 auto;
 }
 
 /* ============ 编辑/预览面板 ============ */

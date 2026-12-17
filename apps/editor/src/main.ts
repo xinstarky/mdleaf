@@ -338,6 +338,8 @@ import { errorMessage } from './errors.js';
 import { downloadBinaryFile, downloadFile, exportFileName, standaloneHtml } from './export.js';
 import { createExportThemeDialog, type ExportDialogConfig } from './export-theme-dialog.js';
 import { createExternalFileWatch, type ExternalFileWatch } from './external-file-watch.js';
+import { minimalEdit } from './frontmatter-editor.js';
+import { createFrontmatterForm } from './frontmatter-form.js';
 import {
   addHistorySnapshot,
   clearHistorySnapshots,
@@ -365,7 +367,7 @@ import { createLintDialog } from './lint-dialog.js';
 import { lintMarkdown } from './markdown-lint.js';
 import { createMenuRouter, TOGGLE_IDS, type ToggleId } from './menu.js';
 import { createMenuController } from './menu-controller.js';
-import { buildOutline, type OutlineResult, outlineFrontmatter } from './outline.js';
+import { buildOutline, type OutlineResult } from './outline.js';
 import { createOutlineView } from './outline-view.js';
 import { createPresentation } from './presentation.js';
 import {
@@ -667,6 +669,13 @@ const outlineView = createOutlineView({
   count: outlineCount,
   filter: outlineFilter,
   getCursor: () => editor.getCursor(),
+});
+
+const frontmatterForm = createFrontmatterForm({
+  elements: { card: frontmatterCard, container: frontmatterEl },
+  getMarkdown: () => editor.getValue(),
+  applyMarkdown: (next) => applyFrontmatterMarkdown(next),
+  notify: (message, kind) => toast(message, kind ?? 'error'),
 });
 
 const clipboardActions = createClipboardActions(editor);
@@ -2117,7 +2126,7 @@ function renderNow(forceFull = false): void {
     anchors = blockAnchorsOf(tree);
     outlineResult = buildOutline(tree, 4);
     outlineView.render(outlineResult);
-    renderFrontmatter(tree);
+    frontmatterForm.render(value);
     statusBar.updateStats(value);
     statusBar.updateEol(value);
     statusBar.updateEmpty(value);
@@ -2335,21 +2344,11 @@ function updateBadges(): void {
 
 /* ---------------- 大纲 ---------------- */
 
-function renderFrontmatter(root: Root): void {
-  const rows = outlineFrontmatter(root);
-  frontmatterEl.replaceChildren();
-  if (rows === null || rows.length === 0) {
-    frontmatterCard.hidden = true;
-    return;
-  }
-  for (const row of rows) {
-    const term = document.createElement('dt');
-    term.textContent = row.key;
-    const value = document.createElement('dd');
-    value.textContent = row.value;
-    frontmatterEl.append(term, value);
-  }
-  frontmatterCard.hidden = false;
+function applyFrontmatterMarkdown(next: string): void {
+  const old = editor.getValue();
+  const edit = minimalEdit(old, next);
+  if (edit === null) return;
+  editor.replaceRange(edit.from, edit.to, edit.insert);
 }
 
 /* ---------------- 视图与布局 ---------------- */
@@ -2723,6 +2722,12 @@ async function flushPendingAutosave(): Promise<void> {
 }
 
 async function applyTab(tab: TabState, resetHistory: boolean): Promise<void> {
+  if (
+    frontmatterCard.contains(document.activeElement) &&
+    document.activeElement instanceof HTMLElement
+  ) {
+    document.activeElement.blur();
+  }
   if (tab.id !== activeTabId) {
     speech.stop();
     cancelHistorySnapshot();

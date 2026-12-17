@@ -97,6 +97,60 @@ describe('editor replaceAllText', () => {
   });
 });
 
+describe('editor replaceRange', () => {
+  it('替换指定区间并返回 true', () => {
+    const editor = setup('hello world');
+    expect(editor.replaceRange(6, 11, 'there')).toBe(true);
+    expect(editor.getValue()).toBe('hello there');
+  });
+
+  it('边界夹紧到文档范围，to 小于 from 时按空区间处理', () => {
+    const editor = setup('abcdef');
+    editor.replaceRange(-5, 2, 'X');
+    expect(editor.getValue()).toBe('Xcdef');
+    editor.replaceRange(4, 1, 'Y');
+    expect(editor.getValue()).toBe('XcdeYf');
+    editor.replaceRange(100, 200, 'Z');
+    expect(editor.getValue()).toBe('XcdeYfZ');
+  });
+
+  it('改动可撤销且不改变当前选区', () => {
+    const editor = setup('abc');
+    editor.view.dispatch({ selection: { anchor: 1 } });
+    editor.replaceRange(0, 1, 'A');
+    expect(editor.getValue()).toBe('Abc');
+    expect(editor.getCursor()).toBe(1);
+    editor.command('undo');
+    expect(editor.getValue()).toBe('abc');
+  });
+
+  it('只读时返回 false 且不修改文档', () => {
+    const onReadOnly = vi.fn();
+    const parent = document.createElement('div');
+    document.body.append(parent);
+    const editor = createEditor({
+      parent,
+      doc: 'abc',
+      lineNumbers: false,
+      spellcheck: false,
+      onChange: vi.fn(),
+      onSelection: vi.fn(),
+      onScroll: vi.fn(),
+      onSave: vi.fn(),
+      onSaveAs: vi.fn(),
+      onLink: vi.fn(),
+      onNewTab: vi.fn(),
+      onCloseTab: vi.fn(),
+      onToggleFocus: vi.fn(),
+      onReadOnly,
+    });
+    editor.setReadOnly(true);
+    expect(editor.replaceRange(0, 1, 'X')).toBe(false);
+    expect(editor.getValue()).toBe('abc');
+    expect(onReadOnly).toHaveBeenCalled();
+  });
+});
+
 describe('editor 片段补全与检查提示开关', () => {
   it('默认启用，可通过开关重配且保留文档', () => {
     const editor = setup('# 标题');
