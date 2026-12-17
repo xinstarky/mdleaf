@@ -2477,8 +2477,21 @@ body.resizing .cm-editor {
   min-width: 0;
 }
 
+.translate-model-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.translate-model-row .language-picker {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
 .translate-field-toggle {
   flex: 0 0 auto;
+  white-space: nowrap;
   padding: 6px 10px;
   border: 1px solid var(--line);
   border-radius: 8px;

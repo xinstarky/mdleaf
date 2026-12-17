@@ -662,11 +662,14 @@
                     <label for="translate-model">模型</label>
                     <span class="setting-field-note">点击「获取模型」加载，也可自定义输入</span>
                   </div>
-                  <div class="language-picker model-picker">
-                    <input id="translate-model" class="setting-input" type="text" data-translate-setting="translateModel" placeholder="输入模型 ID" autocomplete="off" spellcheck="false" />
-                    <button type="button" id="translate-model-toggle" class="language-picker-toggle" aria-label="选择模型" title="选择模型">
-                      <span data-icon="chevron-down" data-icon-size="14"></span>
-                    </button>
+                  <div class="translate-model-row">
+                    <div class="language-picker model-picker">
+                      <input id="translate-model" class="setting-input" type="text" data-translate-setting="translateModel" placeholder="输入模型 ID" autocomplete="off" spellcheck="false" />
+                      <button type="button" id="translate-model-toggle" class="language-picker-toggle" aria-label="选择模型" title="选择模型">
+                        <span data-icon="chevron-down" data-icon-size="14"></span>
+                      </button>
+                    </div>
+                    <button type="button" id="translate-fetch-models-button" class="translate-field-toggle">获取模型</button>
                   </div>
                 </div>
                 <div class="setting-field">
@@ -691,7 +694,6 @@
                 <p id="translate-config-status" class="translate-config-status setting-field-wide" role="status"></p>
                 <div class="translate-test-row setting-field-wide">
                   <button type="button" id="translate-test-button" class="btn ghost small">测试连接</button>
-                  <button type="button" id="translate-fetch-models-button" class="btn ghost small">获取模型</button>
                   <span id="translate-test-status" class="translate-test-status" role="status" hidden></span>
                 </div>
                 <p class="translate-settings-note">API 地址填到 /v1 等兼容路径即可（可省略 /chat/completions）；填写 API Key 后点击「获取模型」加载可用模型，也可直接输入任意模型 ID；本地服务（Ollama）API Key 可留空；选择「自定义接口」可连接任意 OpenAI 兼容端点。</p>
