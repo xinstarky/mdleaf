@@ -211,6 +211,142 @@
   --shadow-lg: 0 28px 70px rgba(0, 0, 0, 0.6), 0 2px 8px rgba(0, 0, 0, 0.45);
 }
 
+/* ---- 樱花：柔粉暖调，轻盈柔和 ---- */
+[data-palette="sakura"] {
+  --bg: #faf4f4;
+  --surface: #fffafa;
+  --surface-2: #f5e9ea;
+  --surface-3: #ecdcdd;
+  --fg: #3a2b2e;
+  --fg-muted: #746064;
+  --fg-subtle: #a39095;
+  --line: #eadbdc;
+  --line-strong: #dcc5c8;
+  --accent: #be4468;
+  --accent-hover: #9f3555;
+  --accent-fg: #ffffff;
+  --accent-soft: rgba(190, 68, 104, 0.11);
+  --danger: #b3261e;
+  --success: #2f6b46;
+  --warning: #96630a;
+  --editor-bg: #fcf7f7;
+  --preview-bg: #fffbfb;
+  --selection: rgba(190, 68, 104, 0.18);
+  --active-line: rgba(190, 68, 104, 0.05);
+  --find-match: rgba(234, 179, 8, 0.4);
+  --find-selected: rgba(234, 88, 12, 0.45);
+  --code-bg: #f6ecec;
+  --syntax-code: #9a3412;
+  --syntax-keyword: #9c3d7a;
+  --syntax-string: #2f6b46;
+  --syntax-number: #a5520a;
+  --shadow-sm: 0 1px 2px rgba(74, 49, 54, 0.07);
+  --shadow-md: 0 6px 18px rgba(74, 49, 54, 0.12), 0 1px 3px rgba(74, 49, 54, 0.07);
+  --shadow-lg: 0 24px 60px rgba(74, 49, 54, 0.22), 0 2px 8px rgba(74, 49, 54, 0.1);
+}
+
+/* ---- 海盐：清爽冷蓝，通透安静 ---- */
+[data-palette="mist"] {
+  --bg: #eef4f7;
+  --surface: #fbfdfe;
+  --surface-2: #e4eef3;
+  --surface-3: #d6e4ec;
+  --fg: #22313a;
+  --fg-muted: #566873;
+  --fg-subtle: #8395a0;
+  --line: #d9e5ec;
+  --line-strong: #c4d5df;
+  --accent: #0e7a9c;
+  --accent-hover: #0a607c;
+  --accent-fg: #ffffff;
+  --accent-soft: rgba(14, 122, 156, 0.12);
+  --danger: #b3362c;
+  --success: #2f6b46;
+  --warning: #8a5f0a;
+  --editor-bg: #f3f8fa;
+  --preview-bg: #fcfeff;
+  --selection: rgba(14, 122, 156, 0.18);
+  --active-line: rgba(14, 122, 156, 0.05);
+  --find-match: rgba(234, 179, 8, 0.4);
+  --find-selected: rgba(234, 88, 12, 0.42);
+  --code-bg: #eaf2f6;
+  --syntax-code: #9a3412;
+  --syntax-keyword: #6b5bb0;
+  --syntax-string: #2f6b46;
+  --syntax-number: #9a5b0b;
+  --shadow-sm: 0 1px 2px rgba(35, 54, 64, 0.07);
+  --shadow-md: 0 6px 18px rgba(35, 54, 64, 0.12), 0 1px 3px rgba(35, 54, 64, 0.07);
+  --shadow-lg: 0 24px 60px rgba(35, 54, 64, 0.22), 0 2px 8px rgba(35, 54, 64, 0.1);
+}
+
+/* ---- 暮紫：深紫夜幕，柔和神秘 ---- */
+[data-palette="dusk"] {
+  --bg: #12101c;
+  --surface: #1a1727;
+  --surface-2: #221e33;
+  --surface-3: #2e2944;
+  --fg: #ece7f7;
+  --fg-muted: #b0a7c6;
+  --fg-subtle: #7d7397;
+  --line: #2c2642;
+  --line-strong: #40375c;
+  --accent: #b18cff;
+  --accent-hover: #c7abff;
+  --accent-fg: #140f24;
+  --accent-soft: rgba(177, 140, 255, 0.16);
+  --danger: #fb7185;
+  --success: #5cd68a;
+  --warning: #f6c453;
+  --editor-bg: #141220;
+  --preview-bg: #16131f;
+  --selection: rgba(177, 140, 255, 0.27);
+  --active-line: rgba(177, 140, 255, 0.07);
+  --find-match: rgba(250, 204, 21, 0.3);
+  --find-selected: rgba(249, 115, 22, 0.55);
+  --code-bg: #0f0d19;
+  --syntax-code: #f0b8ff;
+  --syntax-keyword: #c4a7ff;
+  --syntax-string: #8fe3b0;
+  --syntax-number: #f5b880;
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.35);
+  --shadow-md: 0 8px 24px rgba(0, 0, 0, 0.45), 0 1px 3px rgba(0, 0, 0, 0.35);
+  --shadow-lg: 0 28px 70px rgba(0, 0, 0, 0.6), 0 2px 8px rgba(0, 0, 0, 0.45);
+}
+
+/* ---- 墨绿：静谧深林，沉静护眼 ---- */
+[data-palette="forest"] {
+  --bg: #0e1512;
+  --surface: #141d19;
+  --surface-2: #1b2721;
+  --surface-3: #25352d;
+  --fg: #e3efe8;
+  --fg-muted: #9eb3a7;
+  --fg-subtle: #6e877a;
+  --line: #22342b;
+  --line-strong: #324a3e;
+  --accent: #5ecb9a;
+  --accent-hover: #7ad9af;
+  --accent-fg: #062115;
+  --accent-soft: rgba(94, 203, 154, 0.15);
+  --danger: #fb7185;
+  --success: #5cd68a;
+  --warning: #f6c453;
+  --editor-bg: #101814;
+  --preview-bg: #121a16;
+  --selection: rgba(94, 203, 154, 0.25);
+  --active-line: rgba(94, 203, 154, 0.07);
+  --find-match: rgba(250, 204, 21, 0.3);
+  --find-selected: rgba(249, 115, 22, 0.55);
+  --code-bg: #0b120e;
+  --syntax-code: #f0c98a;
+  --syntax-keyword: #9fd4a8;
+  --syntax-string: #a7cc93;
+  --syntax-number: #e9b06a;
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.35);
+  --shadow-md: 0 8px 24px rgba(0, 0, 0, 0.45), 0 1px 3px rgba(0, 0, 0, 0.35);
+  --shadow-lg: 0 28px 70px rgba(0, 0, 0, 0.6), 0 2px 8px rgba(0, 0, 0, 0.45);
+}
+
 /* ============ 基础 ============ */
 *,
 *::before,
@@ -2724,6 +2860,38 @@ body.resizing .cm-editor {
   --tp-line: #332a21;
   --tp-fg: #efe7db;
   --tp-accent: #e2a65c;
+}
+
+.theme-card[data-theme-choice="sakura"] {
+  --tp-bg: #faf4f4;
+  --tp-surface: #f5e9ea;
+  --tp-line: #eadbdc;
+  --tp-fg: #3a2b2e;
+  --tp-accent: #be4468;
+}
+
+.theme-card[data-theme-choice="mist"] {
+  --tp-bg: #eef4f7;
+  --tp-surface: #e4eef3;
+  --tp-line: #d9e5ec;
+  --tp-fg: #22313a;
+  --tp-accent: #0e7a9c;
+}
+
+.theme-card[data-theme-choice="dusk"] {
+  --tp-bg: #12101c;
+  --tp-surface: #221e33;
+  --tp-line: #2c2642;
+  --tp-fg: #ece7f7;
+  --tp-accent: #b18cff;
+}
+
+.theme-card[data-theme-choice="forest"] {
+  --tp-bg: #0e1512;
+  --tp-surface: #1b2721;
+  --tp-line: #22342b;
+  --tp-fg: #e3efe8;
+  --tp-accent: #5ecb9a;
 }
 
 .range-wrap {

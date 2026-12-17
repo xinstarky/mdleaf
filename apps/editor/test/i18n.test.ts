@@ -34,6 +34,14 @@ describe('i18n', () => {
     expect(t('这段文案还没有英文')).toBe('这段文案还没有英文');
   });
 
+  it('新增主题名有英文映射', () => {
+    setUiLanguage('en');
+    expect(t('樱花')).toBe('Sakura');
+    expect(t('海盐')).toBe('Sea Salt');
+    expect(t('暮紫')).toBe('Dusk');
+    expect(t('墨绿')).toBe('Forest');
+  });
+
   it('AI 写作文案与设置分组有英文映射', () => {
     setUiLanguage('en');
     expect(t('AI 写作助手')).toBe('AI Writing Assistant');

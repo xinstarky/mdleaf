@@ -324,6 +324,7 @@ import { buildOutline, type OutlineResult, outlineFrontmatter } from './outline.
 import { createOutlineView } from './outline-view.js';
 import { createPresentation } from './presentation.js';
 import {
+  decoratePresentationSlide,
   decoratePreviewNodes,
   isExternalHref,
   type PreviewOptions,
@@ -563,6 +564,7 @@ const presentation = createPresentation({
   },
   getMarkdown: () => editor.getValue(),
   renderMarkdown: (markdown) => renderMarkdownFragment(markdown),
+  decorateSlide: (root) => decoratePresentationSlide(root, previewOptions()),
   notify: (message, kind) => toast(message, kind ?? 'info'),
 });
 

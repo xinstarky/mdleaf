@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { describe, expect, it } from 'vitest';
-import { decoratePreviewNodes } from '../src/preview.js';
+import { decoratePresentationSlide, decoratePreviewNodes } from '../src/preview.js';
 
 const OPTIONS = { theme: 'light' as const, math: true, mermaid: false };
 
@@ -85,5 +85,18 @@ describe('preview decorations', () => {
     document.body.append(heading);
     decoratePreviewNodes([heading], OPTIONS);
     expect(heading.querySelector('.heading-anchor')).not.toBeNull();
+  });
+
+  it('演示幻灯片增强渲染公式与表格，但不加标题锚点与图片缩放', () => {
+    const root = element(
+      '<h2 id="intro">简介</h2><span class="math inline" data-tex="x^2"></span><table><tr><td>1</td></tr></table><img src="pic.png" alt="图" />',
+    );
+    decoratePresentationSlide(root, OPTIONS);
+    const math = root.querySelector('[data-tex]');
+    expect(math?.classList.contains('math-rendered')).toBe(true);
+    expect(math?.querySelector('.katex')).not.toBeNull();
+    expect(root.querySelector('.table-wrap > table')).not.toBeNull();
+    expect(root.querySelector('.heading-anchor')).toBeNull();
+    expect(root.querySelector('img')?.classList.contains('zoomable')).toBe(false);
   });
 });

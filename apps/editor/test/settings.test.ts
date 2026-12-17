@@ -196,8 +196,19 @@ describe('settings', () => {
     expect(resolvedTheme('dark')).toBe('dark');
     expect(resolvedTheme('midnight')).toBe('dark');
     expect(resolvedTheme('mocha')).toBe('dark');
+    expect(resolvedTheme('dusk')).toBe('dark');
+    expect(resolvedTheme('forest')).toBe('dark');
     expect(resolvedTheme('paper')).toBe('light');
     expect(resolvedTheme('sage')).toBe('light');
+    expect(resolvedTheme('sakura')).toBe('light');
+    expect(resolvedTheme('mist')).toBe('light');
+  });
+
+  it('loadSettings 接受新增主题值', () => {
+    localStorage.setItem('mdleaf.settings.v2', JSON.stringify({ theme: 'sakura' }));
+    expect(loadSettings().theme).toBe('sakura');
+    localStorage.setItem('mdleaf.settings.v2', JSON.stringify({ theme: 'forest' }));
+    expect(loadSettings().theme).toBe('forest');
   });
   it('阅读字号、阅读行高与自定义 CSS 默认值', () => {
     const settings = loadSettings();

@@ -74,6 +74,7 @@ interface SetupResult {
   elements: PresentationElements;
   notify: ReturnType<typeof vi.fn>;
   renderMarkdown: ReturnType<typeof vi.fn>;
+  decorateSlide: ReturnType<typeof vi.fn>;
   setMarkdown(markdown: string): void;
 }
 
@@ -95,6 +96,7 @@ function setup(initial = '# 第一页\n\n---\n\n# 第二页'): SetupResult {
   let markdown = initial;
   const notify = vi.fn();
   const renderMarkdown = vi.fn((source: string) => `<p>${source}</p>`);
+  const decorateSlide = vi.fn();
   const controller = createPresentation({
     elements: {
       overlay,
@@ -107,6 +109,7 @@ function setup(initial = '# 第一页\n\n---\n\n# 第二页'): SetupResult {
     },
     getMarkdown: () => markdown,
     renderMarkdown,
+    decorateSlide,
     notify,
   });
   controllers.push(controller);
@@ -123,6 +126,7 @@ function setup(initial = '# 第一页\n\n---\n\n# 第二页'): SetupResult {
     },
     notify,
     renderMarkdown,
+    decorateSlide,
     setMarkdown: (next) => {
       markdown = next;
     },
@@ -291,7 +295,7 @@ describe('createPresentation', () => {
   });
 
   it('渲染抛错时回退为纯文本', () => {
-    const { controller, elements, renderMarkdown } = setup();
+    const { controller, elements, renderMarkdown, decorateSlide } = setup();
     renderMarkdown.mockImplementation(() => {
       throw new Error('boom');
     });
@@ -299,6 +303,27 @@ describe('createPresentation', () => {
     expect(elements.slideEl.textContent).toBe('# 第一页');
     controller.next();
     expect(elements.slideEl.textContent).toBe('# 第二页');
+    expect(decorateSlide).not.toHaveBeenCalled();
+  });
+
+  it('打开与翻页时在 renderMarkdown 之后调用 decorateSlide 增强幻灯片', () => {
+    const { controller, elements, renderMarkdown, decorateSlide } = setup();
+    decorateSlide.mockImplementation((root: HTMLElement) => {
+      expect(renderMarkdown).toHaveBeenCalled();
+      const mark = document.createElement('span');
+      mark.className = 'decorated';
+      root.append(mark);
+    });
+    controller.open();
+    expect(decorateSlide).toHaveBeenCalledTimes(1);
+    expect(decorateSlide).toHaveBeenCalledWith(elements.slideEl);
+    expect(elements.slideEl.querySelector('.decorated')).not.toBeNull();
+    expect(elements.slideEl.querySelector('p')?.textContent).toBe('# 第一页');
+
+    controller.next();
+    expect(decorateSlide).toHaveBeenCalledTimes(2);
+    expect(elements.slideEl.querySelector('p')?.textContent).toBe('# 第二页');
+    expect(elements.slideEl.querySelector('.decorated')).not.toBeNull();
   });
 
   it('按钮翻页与关闭', () => {

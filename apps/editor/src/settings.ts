@@ -1,7 +1,18 @@
 import { applyCustomThemeCss, CUSTOM_THEME_MAX_LENGTH } from './custom-theme.js';
 import { readLocal, writeLocal } from './storage.js';
 
-export type ThemeMode = 'light' | 'dark' | 'paper' | 'sage' | 'midnight' | 'mocha' | 'system';
+export type ThemeMode =
+  | 'light'
+  | 'dark'
+  | 'paper'
+  | 'sage'
+  | 'midnight'
+  | 'mocha'
+  | 'sakura'
+  | 'mist'
+  | 'dusk'
+  | 'forest'
+  | 'system';
 export type ThemeTone = 'light' | 'dark';
 export type ViewMode = 'edit' | 'split' | 'preview';
 export type LanguagePreference = 'system' | 'zh' | 'en';
@@ -15,10 +26,20 @@ const THEME_MODES: readonly ThemeMode[] = [
   'sage',
   'midnight',
   'mocha',
+  'sakura',
+  'mist',
+  'dusk',
+  'forest',
   'system',
 ];
 
-const DARK_THEMES: ReadonlySet<ThemeMode> = new Set<ThemeMode>(['dark', 'midnight', 'mocha']);
+const DARK_THEMES: ReadonlySet<ThemeMode> = new Set<ThemeMode>([
+  'dark',
+  'midnight',
+  'mocha',
+  'dusk',
+  'forest',
+]);
 
 export interface Settings {
   theme: ThemeMode;

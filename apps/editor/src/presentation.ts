@@ -14,6 +14,8 @@ export interface PresentationOptions {
   elements: PresentationElements;
   getMarkdown: () => string;
   renderMarkdown: (markdown: string) => string;
+  /** 把 HTML 写入幻灯片后做渐进增强（公式渲染、表格包裹等）。 */
+  decorateSlide?: (root: HTMLElement) => void;
   notify?: (message: string, kind?: 'info' | 'success' | 'warning' | 'error') => void;
 }
 
@@ -152,6 +154,7 @@ export function createPresentation(options: PresentationOptions): PresentationCo
     const slide = slides[index] ?? '';
     try {
       elements.slideEl.innerHTML = options.renderMarkdown(slide);
+      options.decorateSlide?.(elements.slideEl);
     } catch {
       elements.slideEl.textContent = slide;
     }

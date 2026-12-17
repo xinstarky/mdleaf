@@ -422,6 +422,15 @@ export function decoratePreviewNodes(nodes: readonly HTMLElement[], options: Pre
   }
 }
 
+/** 演示幻灯片增强：表格包裹、代码高亮、外链、数学公式与 Mermaid。 */
+export function decoratePresentationSlide(root: HTMLElement, options: PreviewOptions): void {
+  enhanceCodeBlocks(root);
+  enhanceTables(root);
+  enhanceLinks(root);
+  if (options.math) renderMath(root);
+  if (options.mermaid) observeMermaid(root, options);
+}
+
 /** 判断链接是否指向外部网站，预览点击与导出共用同一规则 */
 export function isExternalHref(href: string): boolean {
   return /^(?:https?:\/\/|mailto:)/iu.test(href);
