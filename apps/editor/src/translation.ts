@@ -30,9 +30,6 @@ export interface TranslationProvider {
     | 'openai'
     | 'gemini'
     | 'openrouter'
-    | 'xai'
-    | 'groq'
-    | 'mistral'
     | 'ollama'
     | 'lmstudio';
   /** 卡片名称（中文原文，可经 i18n 翻译）。 */
@@ -121,27 +118,6 @@ export const TRANSLATION_PROVIDERS: readonly TranslationProvider[] = [
     category: 'global',
     baseUrl: 'https://openrouter.ai/api/v1',
     keyPlaceholder: 'sk-or-…',
-  },
-  {
-    id: 'xai',
-    label: 'xAI Grok',
-    category: 'global',
-    baseUrl: 'https://api.x.ai/v1',
-    keyPlaceholder: 'xai-…',
-  },
-  {
-    id: 'groq',
-    label: 'Groq',
-    category: 'global',
-    baseUrl: 'https://api.groq.com/openai/v1',
-    keyPlaceholder: 'gsk_…',
-  },
-  {
-    id: 'mistral',
-    label: 'Mistral AI',
-    category: 'global',
-    baseUrl: 'https://api.mistral.ai/v1',
-    keyPlaceholder: 'API Key',
   },
   {
     id: 'ollama',

@@ -130,8 +130,8 @@ describe('translation config', () => {
     }
   });
 
-  it('服务商目录包含 16 家主流服务商且字段完整', () => {
-    expect(TRANSLATION_PROVIDERS).toHaveLength(16);
+  it('服务商目录包含 13 家主流服务商且字段完整', () => {
+    expect(TRANSLATION_PROVIDERS).toHaveLength(13);
     const ids = TRANSLATION_PROVIDERS.map((provider) => provider.id);
     expect(new Set(ids).size).toBe(ids.length);
     const baseUrls = TRANSLATION_PROVIDERS.map((provider) => provider.baseUrl);
@@ -148,9 +148,6 @@ describe('translation config', () => {
       'openai',
       'gemini',
       'openrouter',
-      'xai',
-      'groq',
-      'mistral',
       'ollama',
       'lmstudio',
     ]);
@@ -163,9 +160,6 @@ describe('translation config', () => {
       'cn',
       'cn',
       'cn',
-      'global',
-      'global',
-      'global',
       'global',
       'global',
       'global',
@@ -217,18 +211,6 @@ describe('translation config', () => {
       openrouter: {
         label: 'OpenRouter',
         baseUrl: 'https://openrouter.ai/api/v1',
-      },
-      xai: {
-        label: 'xAI Grok',
-        baseUrl: 'https://api.x.ai/v1',
-      },
-      groq: {
-        label: 'Groq',
-        baseUrl: 'https://api.groq.com/openai/v1',
-      },
-      mistral: {
-        label: 'Mistral AI',
-        baseUrl: 'https://api.mistral.ai/v1',
       },
       ollama: {
         label: 'Ollama',
