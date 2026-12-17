@@ -610,6 +610,18 @@
                       <button type="button" class="translate-preset provider-card" data-translate-preset="glm" aria-pressed="false">
                         <span class="provider-name">智谱 GLM</span>
                       </button>
+                      <button type="button" class="translate-preset provider-card" data-translate-preset="ark" aria-pressed="false">
+                        <span class="provider-name">火山方舟</span>
+                      </button>
+                      <button type="button" class="translate-preset provider-card" data-translate-preset="qianfan" aria-pressed="false">
+                        <span class="provider-name">百度千帆</span>
+                      </button>
+                      <button type="button" class="translate-preset provider-card" data-translate-preset="hunyuan" aria-pressed="false">
+                        <span class="provider-name">腾讯混元</span>
+                      </button>
+                      <button type="button" class="translate-preset provider-card" data-translate-preset="siliconflow" aria-pressed="false">
+                        <span class="provider-name">硅基流动</span>
+                      </button>
                     </div>
                   </div>
                   <div class="provider-group">
@@ -624,19 +636,26 @@
                       <button type="button" class="translate-preset provider-card" data-translate-preset="openrouter" aria-pressed="false">
                         <span class="provider-name">OpenRouter</span>
                       </button>
-                    </div>
-                  </div>
-                  <div class="provider-group">
-                    <span class="provider-group-label">本地服务</span>
-                    <div class="translate-presets" role="group" aria-label="本地服务">
-                      <button type="button" class="translate-preset provider-card" data-translate-preset="ollama" aria-pressed="false">
-                        <span class="provider-name">Ollama</span>
+                      <button type="button" class="translate-preset provider-card" data-translate-preset="xai" aria-pressed="false">
+                        <span class="provider-name">xAI Grok</span>
+                      </button>
+                      <button type="button" class="translate-preset provider-card" data-translate-preset="groq" aria-pressed="false">
+                        <span class="provider-name">Groq</span>
+                      </button>
+                      <button type="button" class="translate-preset provider-card" data-translate-preset="mistral" aria-pressed="false">
+                        <span class="provider-name">Mistral AI</span>
                       </button>
                     </div>
                   </div>
                   <div class="provider-group">
-                    <span class="provider-group-label">自定义</span>
-                    <div class="translate-presets" role="group" aria-label="自定义">
+                    <span class="provider-group-label">本地与自定义</span>
+                    <div class="translate-presets" role="group" aria-label="本地与自定义">
+                      <button type="button" class="translate-preset provider-card" data-translate-preset="ollama" aria-pressed="false">
+                        <span class="provider-name">Ollama</span>
+                      </button>
+                      <button type="button" class="translate-preset provider-card" data-translate-preset="lmstudio" aria-pressed="false">
+                        <span class="provider-name">LM Studio</span>
+                      </button>
                       <button type="button" class="translate-preset provider-card" data-translate-preset="custom" aria-pressed="false">
                         <span class="provider-name">自定义接口</span>
                       </button>
@@ -688,7 +707,7 @@
                   <span id="translate-test-status" class="translate-test-status" role="status" hidden></span>
                   <button type="button" id="translate-test-button" class="btn ghost small">测试连接</button>
                 </div>
-                <p class="translate-settings-note">API 地址填到 /v1 等兼容路径即可（可省略 /chat/completions），选择「自定义接口」可连接任意 OpenAI 兼容端点；本地服务（Ollama）API Key 可留空。</p>
+                <p class="translate-settings-note">API 地址填到 /v1 等兼容路径即可（可省略 /chat/completions），选择「自定义接口」可连接任意 OpenAI 兼容端点；本地服务（Ollama、LM Studio）API Key 可留空。</p>
                 <div class="setting-field setting-field-wide">
                   <div class="setting-field-head">
                     <label for="translate-glossary">术语表</label>

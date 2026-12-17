@@ -18,7 +18,23 @@ export type ProviderCategory = 'cn' | 'global' | 'local';
 export const CUSTOM_PROVIDER_ID = 'custom' as const;
 
 export interface TranslationProvider {
-  id: 'deepseek' | 'qwen' | 'kimi' | 'glm' | 'openai' | 'gemini' | 'openrouter' | 'ollama';
+  id:
+    | 'deepseek'
+    | 'qwen'
+    | 'kimi'
+    | 'glm'
+    | 'ark'
+    | 'qianfan'
+    | 'hunyuan'
+    | 'siliconflow'
+    | 'openai'
+    | 'gemini'
+    | 'openrouter'
+    | 'xai'
+    | 'groq'
+    | 'mistral'
+    | 'ollama'
+    | 'lmstudio';
   /** 卡片名称（中文原文，可经 i18n 翻译）。 */
   label: string;
   category: ProviderCategory;
@@ -58,6 +74,34 @@ export const TRANSLATION_PROVIDERS: readonly TranslationProvider[] = [
     keyPlaceholder: 'id.secret',
   },
   {
+    id: 'ark',
+    label: '火山方舟',
+    category: 'cn',
+    baseUrl: 'https://ark.cn-beijing.volces.com/api/v3',
+    keyPlaceholder: 'API Key',
+  },
+  {
+    id: 'qianfan',
+    label: '百度千帆',
+    category: 'cn',
+    baseUrl: 'https://qianfan.baidubce.com/v2',
+    keyPlaceholder: 'API Key',
+  },
+  {
+    id: 'hunyuan',
+    label: '腾讯混元',
+    category: 'cn',
+    baseUrl: 'https://api.hunyuan.cloud.tencent.com/v1',
+    keyPlaceholder: 'API Key',
+  },
+  {
+    id: 'siliconflow',
+    label: '硅基流动',
+    category: 'cn',
+    baseUrl: 'https://api.siliconflow.cn/v1',
+    keyPlaceholder: 'sk-…',
+  },
+  {
     id: 'openai',
     label: 'OpenAI',
     category: 'global',
@@ -79,10 +123,38 @@ export const TRANSLATION_PROVIDERS: readonly TranslationProvider[] = [
     keyPlaceholder: 'sk-or-…',
   },
   {
+    id: 'xai',
+    label: 'xAI Grok',
+    category: 'global',
+    baseUrl: 'https://api.x.ai/v1',
+    keyPlaceholder: 'xai-…',
+  },
+  {
+    id: 'groq',
+    label: 'Groq',
+    category: 'global',
+    baseUrl: 'https://api.groq.com/openai/v1',
+    keyPlaceholder: 'gsk_…',
+  },
+  {
+    id: 'mistral',
+    label: 'Mistral AI',
+    category: 'global',
+    baseUrl: 'https://api.mistral.ai/v1',
+    keyPlaceholder: 'API Key',
+  },
+  {
     id: 'ollama',
     label: 'Ollama',
     category: 'local',
     baseUrl: 'http://127.0.0.1:11434/v1',
+    keyPlaceholder: '本地可留空',
+  },
+  {
+    id: 'lmstudio',
+    label: 'LM Studio',
+    category: 'local',
+    baseUrl: 'http://127.0.0.1:1234/v1',
     keyPlaceholder: '本地可留空',
   },
 ] as const;

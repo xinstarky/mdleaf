@@ -176,14 +176,17 @@ describe('i18n', () => {
     const dialog = document.getElementById('settings-dialog');
     expect(dialog?.textContent).toContain('Domestic services');
     expect(dialog?.textContent).toContain('International services');
-    expect(dialog?.textContent).toContain('Local services');
-    expect(dialog?.textContent).toContain('Custom');
+    expect(dialog?.textContent).toContain('Local & custom');
     const custom = dialog?.querySelector('[data-translate-preset="custom"]');
     expect(custom?.querySelector('.provider-name')?.textContent).toBe('Custom endpoint');
     const qwen = dialog?.querySelector('[data-translate-preset="qwen"]');
     expect(qwen?.querySelector('.provider-name')?.textContent).toBe('Qwen');
     const glm = dialog?.querySelector('[data-translate-preset="glm"] .provider-name');
     expect(glm?.textContent).toBe('Zhipu GLM');
+    const ark = dialog?.querySelector('[data-translate-preset="ark"] .provider-name');
+    expect(ark?.textContent).toBe('Volcengine Ark');
+    const lmstudio = dialog?.querySelector('[data-translate-preset="lmstudio"] .provider-name');
+    expect(lmstudio?.textContent).toBe('LM Studio');
     expect(dialog?.querySelector('.provider-model')).toBeNull();
     expect(document.getElementById('translate-model-toggle')?.getAttribute('aria-label')).toBe(
       'Choose model',
@@ -210,10 +213,10 @@ describe('i18n', () => {
     setUiLanguage('en');
     expect(
       t(
-        'API 地址填到 /v1 等兼容路径即可（可省略 /chat/completions），选择「自定义接口」可连接任意 OpenAI 兼容端点；本地服务（Ollama）API Key 可留空。',
+        'API 地址填到 /v1 等兼容路径即可（可省略 /chat/completions），选择「自定义接口」可连接任意 OpenAI 兼容端点；本地服务（Ollama、LM Studio）API Key 可留空。',
       ),
     ).toBe(
-      'Set the API address to the compatible base path such as /v1 (/chat/completions may be omitted), or choose “Custom endpoint” to connect to any OpenAI-compatible endpoint; the API key may be left empty for local services (Ollama).',
+      'Set the API address to the compatible base path such as /v1 (/chat/completions may be omitted), or choose “Custom endpoint” to connect to any OpenAI-compatible endpoint; the API key may be left empty for local services (Ollama, LM Studio).',
     );
   });
 

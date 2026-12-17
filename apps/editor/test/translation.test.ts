@@ -130,8 +130,8 @@ describe('translation config', () => {
     }
   });
 
-  it('服务商目录包含 8 家主流服务商且字段完整', () => {
-    expect(TRANSLATION_PROVIDERS).toHaveLength(8);
+  it('服务商目录包含 16 家主流服务商且字段完整', () => {
+    expect(TRANSLATION_PROVIDERS).toHaveLength(16);
     const ids = TRANSLATION_PROVIDERS.map((provider) => provider.id);
     expect(new Set(ids).size).toBe(ids.length);
     const baseUrls = TRANSLATION_PROVIDERS.map((provider) => provider.baseUrl);
@@ -141,19 +141,35 @@ describe('translation config', () => {
       'qwen',
       'kimi',
       'glm',
+      'ark',
+      'qianfan',
+      'hunyuan',
+      'siliconflow',
       'openai',
       'gemini',
       'openrouter',
+      'xai',
+      'groq',
+      'mistral',
       'ollama',
+      'lmstudio',
     ]);
     const expectedCategories: ProviderCategory[] = [
       'cn',
       'cn',
       'cn',
       'cn',
+      'cn',
+      'cn',
+      'cn',
+      'cn',
       'global',
       'global',
       'global',
+      'global',
+      'global',
+      'global',
+      'local',
       'local',
     ];
     expect(TRANSLATION_PROVIDERS.map((provider) => provider.category)).toEqual(expectedCategories);
@@ -174,6 +190,22 @@ describe('translation config', () => {
         label: '智谱 GLM',
         baseUrl: 'https://open.bigmodel.cn/api/paas/v4',
       },
+      ark: {
+        label: '火山方舟',
+        baseUrl: 'https://ark.cn-beijing.volces.com/api/v3',
+      },
+      qianfan: {
+        label: '百度千帆',
+        baseUrl: 'https://qianfan.baidubce.com/v2',
+      },
+      hunyuan: {
+        label: '腾讯混元',
+        baseUrl: 'https://api.hunyuan.cloud.tencent.com/v1',
+      },
+      siliconflow: {
+        label: '硅基流动',
+        baseUrl: 'https://api.siliconflow.cn/v1',
+      },
       openai: {
         label: 'OpenAI',
         baseUrl: 'https://api.openai.com/v1',
@@ -186,15 +218,32 @@ describe('translation config', () => {
         label: 'OpenRouter',
         baseUrl: 'https://openrouter.ai/api/v1',
       },
+      xai: {
+        label: 'xAI Grok',
+        baseUrl: 'https://api.x.ai/v1',
+      },
+      groq: {
+        label: 'Groq',
+        baseUrl: 'https://api.groq.com/openai/v1',
+      },
+      mistral: {
+        label: 'Mistral AI',
+        baseUrl: 'https://api.mistral.ai/v1',
+      },
       ollama: {
         label: 'Ollama',
         baseUrl: 'http://127.0.0.1:11434/v1',
+      },
+      lmstudio: {
+        label: 'LM Studio',
+        baseUrl: 'http://127.0.0.1:1234/v1',
       },
     };
     for (const provider of TRANSLATION_PROVIDERS) {
       expect(provider.label).toBe(expected[provider.id]?.label);
       expect(provider.baseUrl).toBe(expected[provider.id]?.baseUrl);
       expect('defaultModel' in provider).toBe(false);
+      expect('models' in provider).toBe(false);
       expect(provider.keyPlaceholder).not.toBe('');
       expect(TRANSLATION_PROVIDERS.find((p) => p.baseUrl === provider.baseUrl)).toBe(provider);
     }
@@ -217,6 +266,8 @@ describe('translation config', () => {
         'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions',
       )?.id,
     ).toBe('gemini');
+    expect(findProviderByBaseUrl('https://ark.cn-beijing.volces.com/api/v3')?.id).toBe('ark');
+    expect(findProviderByBaseUrl('http://127.0.0.1:1234/v1')?.id).toBe('lmstudio');
     expect(findProviderByBaseUrl('https://api.example.com/v1')).toBeUndefined();
     expect(findProviderByBaseUrl('')).toBeUndefined();
   });
