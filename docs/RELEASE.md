@@ -11,10 +11,10 @@ Mdleaf 为闭源商业软件：源码托管在本地私有 Gitea 仓库，不对
 | 产物 | 来源 | 说明 |
 | --- | --- | --- |
 | `Mdleaf_X.Y.Z_x64-setup.exe` | `bundle/nsis/` | NSIS 安装包，注册文件关联 |
-| `Mdleaf_X.Y.Z_x64_en-US.msi` | `bundle/msi/` | MSI 安装包（如 WiX 构建成功） |
 | `mdleaf.exe` | `target/release/mdleaf-desktop.exe` | 便携版，不写注册表 |
-| `mdleaf-portable.html` | `apps/editor/dist/` | 浏览器单文件版 |
 | `SHA256SUMS.txt` | `release-gitea.mjs` 本地对最终产物生成 | 校验和 |
+
+发布产物只保留便携版 `mdleaf.exe` 与 NSIS 安装包，不再产出 MSI 与浏览器单文件版。
 
 以上产物会上传到本地私有 Gitea 的 `vX.Y.Z` Release（<http://localhost:3000/xinstarky/mdleaf/releases>，仅本机私有，不对外）；`SHA256SUMS.txt` 由 `release-gitea.mjs` 本地生成并上传。真正对外分发时通过购买平台交付构建后的安装包 / 便携版与校验和（不交付源码）。许可证与第三方组件文本随仓库保留（`LICENSE`、`docs/REFUND.md`、`THIRD-PARTY-NOTICES.md`），并应在购买/交付页面或安装包中向用户提供。
 
@@ -33,7 +33,7 @@ pnpm version:check         # 发布前检查
 
 仓库不再使用远程 CI 或自动发布工作流，发布统一在本地通过 `pnpm ship` 完成：
 
-`pnpm ship "说明"` 会执行 lint / typecheck / test / check:specs / no-dom / knip / 版本检查、重新生成 `THIRD-PARTY-NOTICES.md`、Rust fmt / clippy / test，然后构建 Tauri release、同步根目录 `mdleaf.exe`、提交、推送 `main` 与 `vX.Y.Z` 标签到本地 Gitea 的 `origin`（`ssh://git@127.0.0.1:2222/xinstarky/mdleaf.git`），并在推送后自动创建/更新 Gitea Release，上传 `mdleaf.exe`、`mdleaf-portable.html`、与当前版本对应的 NSIS/MSI 安装包、`LICENSE`、`THIRD-PARTY-NOTICES.md` 与 `SHA256SUMS.txt`（旧版本安装包会被忽略）。
+`pnpm ship "说明"` 会执行 lint / typecheck / test / check:specs / no-dom / knip / 版本检查、重新生成 `THIRD-PARTY-NOTICES.md`、Rust fmt / clippy / test，然后构建 Tauri release（含 NSIS 安装包）、同步根目录 `mdleaf.exe`、提交、推送 `main` 与 `vX.Y.Z` 标签到本地 Gitea 的 `origin`（`ssh://git@127.0.0.1:2222/xinstarky/mdleaf.git`），并在推送后自动创建/更新 Gitea Release，上传 `mdleaf.exe`、与当前版本对应的 NSIS 安装包、`LICENSE`、`THIRD-PARTY-NOTICES.md` 与 `SHA256SUMS.txt`（旧版本安装包会被忽略），并自动清理不在本次产物清单中的旧 Release 附件（如 `mdleaf-portable.html`、`.msi`）。
 
 `--skip-build` 跳过桌面端构建与附件上传，仍更新 Release 说明（从 `CHANGELOG.md` 提取对应版本段落），照常执行检查、同步 `mdleaf.exe`、提交与推送，适合只改文档或脚本时使用。
 
@@ -50,10 +50,10 @@ pnpm release:gitea --tag vX.Y.Z --skip-assets
 - Gitea 需开启附件上传：`[attachment]` 下 `ENABLED=true`、`MAX_SIZE >= 100`（MB）、`MAX_FILES >= 20`（本机已配置）。
 - 可用环境变量 `GITEA_URL` / `GITEA_REPO` 覆盖默认的 `http://127.0.0.1:3000` 与仓库 `xinstarky/mdleaf`（`GITEA_REPO` 缺省时从 `git remote origin` 解析）。
 
-当前 `ship` 使用 `tauri build --no-bundle`，只产出便携版；需要安装包时在本地执行：
+`ship` 使用 `tauri build --bundles nsis`，同时产出便携版 `mdleaf.exe` 与 NSIS 安装包；手动构建命令为：
 
 ```bash
-pnpm --filter @mdleaf/desktop exec tauri build --bundles nsis,msi
+pnpm --filter @mdleaf/desktop exec tauri build --bundles nsis
 ```
 
 对外交付前，在本地从上述构建产物中取出安装包 / 便携版并生成 `SHA256SUMS.txt`，再通过购买平台交付给用户，不提供源码或公开下载页。
@@ -63,7 +63,7 @@ pnpm --filter @mdleaf/desktop exec tauri build --bundles nsis,msi
 未签名的 Windows 可执行文件会触发 SmartScreen 警告。对外交付前应完成签名：
 
 - 准备代码签名证书（OV/EV）或 Azure Trusted Signing 等云签名服务；
-- 在本机发布流程中使用 `signtool` 对 `mdleaf.exe`、NSIS 安装包和 MSI 签名（或调用云签名服务）；
+- 在本机发布流程中使用 `signtool` 对 `mdleaf.exe` 与 NSIS 安装包签名（或调用云签名服务）；
 - 签名后再生成 `SHA256SUMS.txt`，保证校验和对应最终产物；
 - 不要把证书、密码或私钥提交到仓库。
 

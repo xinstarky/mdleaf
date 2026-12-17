@@ -26,12 +26,11 @@ code is private and is not published publicly; there are no public GitHub Releas
 are delivered as built installers or portable packages through the purchase platform (purchase channel:
 to be announced — contact the developer via the project page <https://github.com/xinstarky>).
 
-Only Windows artifacts are offered for now: NSIS / MSI installers and the portable build. macOS and
-Linux are not part of the initial release:
+Only Windows artifacts are offered for now: the NSIS installer and the portable `mdleaf.exe`. macOS
+and Linux are not part of the initial release:
 
 - NSIS installer (registers `.md` / `.markdown` / `.mdx` associations);
-- portable `mdleaf.exe` (no installer, keeps data next to the executable);
-- `mdleaf-portable.html` (single-file browser build).
+- portable `mdleaf.exe` (no installer, keeps data next to the executable).
 
 The current Windows binaries are **not code-signed**, so SmartScreen may warn on first launch.
 Signing is tracked in [docs/RELEASE.md](docs/RELEASE.md).
@@ -41,7 +40,7 @@ Signing is tracked in [docs/RELEASE.md](docs/RELEASE.md).
 - Node.js >= 20
 - pnpm 12.26.0
 - Desktop builds: Rust stable and [Tauri 2 prerequisites](https://tauri.app/start/prerequisites/);
-  Windows needs WebView2 (included in Windows 11) and, for installers, the WiX/NSIS toolchains
+  Windows needs WebView2 (included in Windows 11) and, for installers, the NSIS toolchain
 
 ## Quick start
 
@@ -119,8 +118,8 @@ should use `html: 'allow'` or the CLI's `--no-sanitize`.
   and `processor.run()`, and two cases (core and plugins) pin the visible consequence. Returning a
   new tree (`Transform` may return a `Root`) is idempotent by construction.
 - **Safety**: two-layer sanitization, URL protocol allowlist, escaped raw HTML by default; enabling
-  raw HTML requires a confirmation prompt; standalone HTML exports and the portable build carry a
-  CSP that blocks inline script or allows only their own hashed scripts.
+  raw HTML requires a confirmation prompt; standalone HTML exports carry a CSP that blocks inline
+  script.
 - **Desktop**: multi-tab editing, session restore, command palette, focus mode, split preview,
   table editing, CSV-to-table conversion, KaTeX, Mermaid, image paste/drop, standalone HTML export,
   print/PDF, seven themes, reading width/font size (14–22 px)/line height (1.4–2.4), and a
@@ -274,13 +273,11 @@ untouched.
 
 Standalone HTML exports include a CSP with `default-src 'none'`, blocking script execution,
 allowing inline styles via `style-src 'unsafe-inline'`, and keeping image/font sources (`http:`
-images are kept on purpose, see [PRIVACY.md](PRIVACY.md)). The single-file portable build allows
-its own two inline scripts via per-script sha256 hashes; `script-src` does not use `'unsafe-inline'`
-(inline styles remain allowed via `style-src 'unsafe-inline'`).
+images are kept on purpose, see [PRIVACY.md](PRIVACY.md)).
 
 ## Tests and known gaps
 
-- `pnpm test`: 85 test files, 967 cases — the 652-case CommonMark 0.31.2 comparison, the official
+- `pnpm test`: 85 test files, 975 cases — the 652-case CommonMark 0.31.2 comparison, the official
   GFM corpus gate (`gfm-official.test.ts`), fixed-seed fuzz and incremental-vs-full comparisons,
   editor unit tests (text operations, menu routing, edit range derivation, partial preview updates /
   decoration cache, session storage and migration, tables and dialogs, settings migration, outline,
@@ -295,14 +292,15 @@ its own two inline scripts via per-script sha256 hashes; `script-src` does not u
   `e2e/autosave-spellcheck.spec.ts` (spellcheck toggle persists across tab switches; debounced
   autosave flushes pending edits before switching tabs; disabling autosave cancels queued writes;
   edits made during a slow save are written after it finishes; reload restores the file handle
-  and autosave continues), 3 license flows in `e2e/license.spec.ts` (expired trial shows a
+  and autosave continues), 5 license flows in `e2e/license.spec.ts` (expired trial shows a
   read-only banner, blocks editing, creating tabs and saving, and shows the ended state in the
   license panel; during trial no banner is shown, editing works and the license panel shows days
-  left; the license form validates key format and shows the server error code message), and 4
-  security flows in `e2e/portable-csp.spec.ts` (enabling raw HTML needs confirmation and cancelling
-  leaves no trace; exported HTML's own CSP blocks the payload; the portable build's hash CSP blocks
-  inline event handlers on `file://`; a control showing the same payload does run once the CSP is
-  removed).
+  left; the license form validates key format and shows the server error code message; a fresh
+  install shows the trial dialog on first launch, Esc does not close it, agreeing starts the
+  14-day trial and reloading does not show it again; clicking Enter license code on first launch
+  opens the license settings and the trial dialog remains after closing settings), and 2
+  security flows in `e2e/csp.spec.ts` (enabling raw HTML needs confirmation and cancelling leaves
+  no trace; exported HTML's own CSP blocks the payload).
 - `pnpm bench`: kernel throughput + pathological inputs + incremental/full comparison, including a
   100k-character pathological link sample. `MDLEAF_BENCH_GATE=1` exits non-zero when over budget;
   `MDLEAF_BENCH_QUICK=1` reduces samples (same budgets).
@@ -315,9 +313,8 @@ its own two inline scripts via per-script sha256 hashes; `script-src` does not u
 
 - Automatic download and installation of updates (signed Tauri updater): installer code signing
   requires release-side signing keys/certificates and an update hosting URL.
-- Editor JS is not split into chunks yet: the portable build requires all code inlined into a single
-  HTML file, so KaTeX and highlight.js remain in the initial bundle; minification reduced `main.js`
-  from 1.98 MB to about 1.1 MB.
+- Editor JS is not split into chunks yet: KaTeX and highlight.js remain in the initial bundle;
+  minification reduced `main.js` from 1.98 MB to about 1.1 MB.
 - Browser E2E is covered by Playwright; GUI end-to-end tests (WebDriver) for a real Tauri WebView2
   window are not wired up yet — the desktop shell is guarded by unit tests, `cargo check` and
   `cargo clippy -D warnings`.
@@ -350,15 +347,15 @@ pnpm release:gitea --tag vX.Y.Z
 
 `pnpm ship "message"` runs checks, builds the desktop release, syncs `mdleaf.exe`, commits, and
 pushes `main` and the version tag to the local Gitea remote (`origin`), then creates or updates the
-local private Gitea Release and uploads `mdleaf.exe`, `mdleaf-portable.html`, the NSIS/MSI
-installers matching the current version, `LICENSE`, `THIRD-PARTY-NOTICES.md` and `SHA256SUMS.txt`. `--skip-build` skips the
+local private Gitea Release and uploads `mdleaf.exe`, the NSIS installer matching the current
+version, `LICENSE`, `THIRD-PARTY-NOTICES.md` and `SHA256SUMS.txt`. `--skip-build` skips the
 desktop build and asset upload but still updates the Release notes, runs checks, syncs `mdleaf.exe`,
 commits and pushes. Release uploads require a local Gitea token with `write:repository` saved to
 `%USERPROFILE%\.config\mdleaf\gitea-token` or set in `GITEA_TOKEN` (never commit it); the manual
 entry point is `pnpm release:gitea --tag vX.Y.Z` (add `--skip-assets` to update notes only). There is
 no remote CI: run version / lint / typecheck / test / specs (fixture fingerprints) / no-dom / unused
 locally before committing (plus `cargo fmt --check`, `cargo clippy -D warnings` and `cargo test` for
-desktop changes), and `pnpm check:audit` when dependencies change. Installers (NSIS/MSI), the
+desktop changes), and `pnpm check:audit` when dependencies change. Installer (NSIS), the
 portable build and checksums are built locally; see [docs/RELEASE.md](docs/RELEASE.md).
 
 ## Privacy and security
@@ -377,8 +374,8 @@ Agreement) and [docs/REFUND.md](docs/REFUND.md) (refund policy).
 
 - **License**: one-time purchase, perpetual license bound to one purchase email; up to **2 devices**
   may be activated at the same time, with deactivation/transfer between devices.
-- **Trial**: **14-day** full-feature trial from first launch; after expiry the app enters read-only
-  mode until a purchased license is activated.
+- **Trial**: **14-day** full-feature trial starting when you agree to start the trial; after expiry
+  the app enters read-only mode until a purchased license is activated.
 - **Updates**: updates to existing features are free permanently (no guarantee of continued feature
   development or indefinite maintenance; updates incur no extra charge).
 - **Refunds**: full refund without reason within **7 calendar days** of purchase (see

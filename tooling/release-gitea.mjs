@@ -10,8 +10,9 @@
  *   GITEA_TOKEN      访问令牌（write:repository）；未设置时读取
  *                    GITEA_TOKEN_FILE 或 ~/.config/mdleaf/gitea-token
  *
- * 只上传与当前标签版本对应的 NSIS/MSI 安装包（文件名以 Mdleaf_<version> 开头），
- * 旧版本安装包会被忽略。
+ * 只上传与当前标签版本对应的 NSIS 安装包（文件名以 Mdleaf_<version> 开头），
+ * 旧版本安装包会被忽略；更新 Release 时移除不在本次产物清单中的旧附件（如
+ * mdleaf-portable.html、.msi）。
  *
  * --skip-assets 只创建/更新 Release 说明，不上传附件。
  */
@@ -132,12 +133,9 @@ function extractReleaseNotes(tag) {
 }
 
 function collectAssets(version) {
-  const required = ['mdleaf.exe', 'apps/editor/dist/mdleaf-portable.html'];
+  const required = ['mdleaf.exe'];
   const optional = ['LICENSE', 'THIRD-PARTY-NOTICES.md'];
-  const globDirs = [
-    { dir: 'apps/desktop/src-tauri/target/release/bundle/nsis', ext: '.exe' },
-    { dir: 'apps/desktop/src-tauri/target/release/bundle/msi', ext: '.msi' },
-  ];
+  const globDirs = [{ dir: 'apps/desktop/src-tauri/target/release/bundle/nsis', ext: '.exe' }];
   const escapedVersion = version.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
   const currentVersionPattern = new RegExp(`^Mdleaf_${escapedVersion}(?:[_.-]|$)`, 'iu');
 
@@ -153,6 +151,7 @@ function collectAssets(version) {
     const fullPath = join(root, relative);
     if (existsSync(fullPath) && statSync(fullPath).isFile()) paths.push(fullPath);
   }
+  let installerCount = 0;
   for (const { dir, ext } of globDirs) {
     const fullDir = join(root, dir);
     if (!existsSync(fullDir) || !statSync(fullDir).isDirectory()) continue;
@@ -161,8 +160,19 @@ function collectAssets(version) {
       .sort();
     for (const name of names) {
       const fullPath = join(fullDir, name);
-      if (statSync(fullPath).isFile()) paths.push(fullPath);
+      if (statSync(fullPath).isFile()) {
+        paths.push(fullPath);
+        installerCount += 1;
+      }
     }
+  }
+  if (installerCount === 0) {
+    fail(
+      [
+        `缺少当前版本（${version}）的 NSIS 安装包：apps/desktop/src-tauri/target/release/bundle/nsis/Mdleaf_${version}...setup.exe`,
+        '请先运行 pnpm --filter @mdleaf/desktop exec tauri build --bundles nsis 构建',
+      ].join('\n'),
+    );
   }
 
   const seen = new Set();
@@ -257,9 +267,18 @@ async function main() {
   });
   if (!assetsResponse.ok) await readFailure(assetsResponse);
   const existing = await assetsResponse.json();
-  const existingByName = new Map(
-    (Array.isArray(existing) ? existing : []).map((asset) => [asset.name, asset.id]),
-  );
+  const existingAssets = Array.isArray(existing) ? existing : [];
+  const expectedNames = new Set(assets.map((asset) => asset.name));
+  for (const asset of existingAssets) {
+    if (expectedNames.has(asset.name)) continue;
+    const deleteResponse = await fetch(`${apiBase}/releases/${release.id}/assets/${asset.id}`, {
+      method: 'DELETE',
+      headers,
+    });
+    if (deleteResponse.status !== 204 && !deleteResponse.ok) await readFailure(deleteResponse);
+    console.log(`  已移除旧附件 ${asset.name}`);
+  }
+  const existingByName = new Map(existingAssets.map((asset) => [asset.name, asset.id]));
 
   let uploaded = 0;
   for (const asset of assets) {

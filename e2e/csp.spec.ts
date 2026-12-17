@@ -1,18 +1,15 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { expect, test } from '@playwright/test';
 import { ensureTrialStarted } from './helpers.js';
 
 /**
- * 这四条用例守住的是「恶意 .md 能否在用户机器上执行脚本」这条链路。
+ * 这两条用例守住的是「恶意 .md 能否在用户机器上执行脚本」这条链路。
  * 关键点：`<script>` 标签本身不会执行（预览走 <template>.innerHTML 片段解析），
  * 可用的是内联事件处理器属性，所以防线是 CSP 的 script-src，而不是过滤 <script>。
  */
-const here = dirname(fileURLToPath(import.meta.url));
-const PORTABLE_FILE = join(here, '../apps/editor/dist/mdleaf-portable.html');
-const PORTABLE = pathToFileURL(PORTABLE_FILE).href;
 /**
  * 属性值必须加引号：CommonMark 的原始 HTML 语法不接受 `onerror=a=b` 这种
  * 第二个等号的裸值，写成那样内核会整段转义，测试就测不到 CSP 而是测到语法。
@@ -136,51 +133,4 @@ test('导出物自带 CSP：载荷写进导出文件但双击打开不执行', a
   await expectPwned(control);
   await control.close();
   await reader.close();
-});
-
-test('便携版 file:// 能启动，hash CSP 拦住内联事件处理器', async ({ page }) => {
-  const violations: string[] = [];
-  page.on('console', (message) => {
-    if (/Content Security Policy/iu.test(message.text())) violations.push(message.text());
-  });
-
-  await page.goto(PORTABLE);
-  await expect(editor(page)).toBeVisible({ timeout: 20_000 });
-  await ensureTrialStarted(page);
-
-  // 基本渲染与上一阶段的内核修复都必须在这份分发物里生效
-  await typeMarkdown(page, ['# 便携版', '| a | b |', '| --- | --- |', '| 1 | 2 |', '']);
-  // 标题里还挂着一个文本为 # 的锚点链接，所以用包含匹配
-  await expect(page.locator('#preview h1')).toHaveText(/便携版/u);
-  await expect(page.locator('#preview table')).toHaveCount(1);
-  await typeMarkdown(page, ['| 姓名 | 年龄 |', '| 张三 | 20 |', '']);
-  await expect(page.locator('#preview p').last()).toContainText('张三');
-
-  // 内联脚本白名单不能把应用自己的依赖挡掉
-  await typeMarkdown(page, ['```mermaid', 'flowchart LR', '  A[开始] --> B[结束]', '```', '']);
-  await expect(page.locator('#preview pre.mermaid svg').first()).toBeVisible({ timeout: 25_000 });
-
-  await toggleAllowHtml(page, true);
-  await typeMarkdown(page, [PAYLOAD, '']);
-  await expect(page.locator('#preview img[onerror]')).toHaveCount(1);
-  await expectNotPwned(page);
-  await expect.poll(() => violations.length, { timeout: 5000 }).toBeGreaterThan(0);
-});
-
-test('把便携版的 CSP 去掉，同一个载荷就会执行（证明上一条不是假阳性）', async ({ page }) => {
-  const html = readFileSync(PORTABLE_FILE, 'utf8').replace(
-    /<meta http-equiv="Content-Security-Policy"[^>]*>/gu,
-    '',
-  );
-  expect(html).not.toMatch(/<meta http-equiv="Content-Security-Policy"/u);
-  const stripped = join(tmpdir(), 'mdleaf-s2-portable-nocsp.html');
-  writeFileSync(stripped, html);
-
-  await page.goto(pathToFileURL(stripped).href);
-  await expect(editor(page)).toBeVisible({ timeout: 20_000 });
-  await ensureTrialStarted(page);
-  await toggleAllowHtml(page, true);
-  await typeMarkdown(page, [PAYLOAD, '']);
-  await expect(page.locator('#preview img[onerror]')).toHaveCount(1);
-  await expectPwned(page);
 });

@@ -7,7 +7,7 @@
   "type": "module",
   "private": true,
   "scripts": {
-    "build": "node ../../tooling/copy-assets.mjs && tsdown && node ../../tooling/pack-editor.mjs && node ../../tooling/pack-portable.mjs",
+    "build": "node ../../tooling/copy-assets.mjs && tsdown && node ../../tooling/pack-editor.mjs",
     "typecheck": "tsc --noEmit",
     "dev": "node ../../tooling/serve.mjs"
   },

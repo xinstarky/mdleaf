@@ -22,7 +22,7 @@
 1. 在面包多（或爱发电）创建数字商品：
    - 商品标题：`Mdleaf — Windows Markdown 编辑器（一次性买断）`
    - 价格：一次性买断价；说明包含 14 天全功能试用、最多 2 台设备、7 天无理由退款（见 `docs/REFUND.md`）
-   - 交付内容：`Mdleaf_1.0.0_x64-setup.exe`、`mdleaf.exe`（便携版）、`mdleaf-portable.html`、`SHA256SUMS.txt`、`LICENSE`、`THIRD-PARTY-NOTICES.md`
+   - 交付内容：`Mdleaf_1.0.0_x64-setup.exe`、`mdleaf.exe`（便携版）、`SHA256SUMS.txt`、`LICENSE`、`THIRD-PARTY-NOTICES.md`
 2. 在商品页显著位置写明：
    - 激活需填写**购买时使用的邮箱**；
    - 同一授权最多 2 台设备，可在设置中解绑或联系客服释放名额；
@@ -134,7 +134,7 @@ export const PURCHASE_URL = '<面包多/爱发电商品页链接>';
 
 ```bash
 pnpm ship "release: configure license api and purchase url"
-# 本地打安装包（需要 NSIS；MSI 可选）
+# 说明：pnpm ship 已包含 NSIS 安装包构建；如需单独手动打安装包（需要 NSIS）：
 pnpm --filter @mdleaf/desktop exec tauri build --bundles nsis
 ```
 
@@ -146,7 +146,6 @@ pnpm --filter @mdleaf/desktop exec tauri build --bundles nsis
 | --- | --- |
 | `Mdleaf_1.0.0_x64-setup.exe` | NSIS 安装包（注册 `.md` 文件关联） |
 | `mdleaf.exe` | 便携版，不写注册表 |
-| `mdleaf-portable.html` | 浏览器单文件版 |
 | `SHA256SUMS.txt` | 对最终交付产物本地生成 |
 | `LICENSE` | Mdleaf 商业软件许可协议（一次性买断） |
 | `docs/REFUND.md` | 退款政策 |
@@ -156,7 +155,7 @@ pnpm --filter @mdleaf/desktop exec tauri build --bundles nsis
 生成校验和：
 
 ```bash
-sha256sum Mdleaf_1.0.0_x64-setup.exe mdleaf.exe mdleaf-portable.html > SHA256SUMS.txt
+sha256sum Mdleaf_1.0.0_x64-setup.exe mdleaf.exe > SHA256SUMS.txt
 ```
 
 ## 5. 上线前必改的文档项
@@ -219,14 +218,10 @@ node tooling/license-server/src/cli.ts revoke --email user@example.com
    pnpm lint && pnpm typecheck && pnpm test && pnpm test:e2e
    pnpm ship "release: vX.Y.Z"
    ```
-4. 本地打安装包（需要 NSIS；MSI 可选）：
-   ```bash
-   pnpm --filter @mdleaf/desktop exec tauri build --bundles nsis
-   ```
+4. `pnpm ship` 已自动构建 NSIS 安装包与便携版 `mdleaf.exe`，无需再手工单独打安装包。
 5. 从构建产物取出并重新生成校验和：
    - `Mdleaf_X.Y.Z_x64-setup.exe`
    - `mdleaf.exe`（便携版）
-   - `mdleaf-portable.html`
    - `SHA256SUMS.txt`（用第 4 节命令对最终产物生成）
 
 ### 8.2 上架与通知用户
@@ -249,7 +244,7 @@ node tooling/license-server/src/cli.ts revoke --email user@example.com
 
 ### 8.5 自动更新的前置条件（后续）
 
-接入 Tauri updater 前需要：固定 HTTPS 域名、更新签名密钥对（`tauri signer generate`，私钥不入库）、静态托管 `latest.json` 与安装包（OSS/COS 或服务器静态目录）、并改为每次发版升版本号（版本号比较是自动更新的依据）。NSIS 支持自动更新，MSI 仍仅手动分发。
+接入 Tauri updater 前需要：固定 HTTPS 域名、更新签名密钥对（`tauri signer generate`，私钥不入库）、静态托管 `latest.json` 与安装包（OSS/COS 或服务器静态目录）、并改为每次发版升版本号（版本号比较是自动更新的依据）。
 
 ## 9. 上线检查清单
 

@@ -21,7 +21,7 @@ tooling/                            CommonMark / GFM 语料跑测、无 DOM 护�
 
 - **Node.js** >= 20
 - **pnpm** 12.26.0（`corepack enable` 或 `npm install -g pnpm@12.26.0`）
-- **桌面端**：Rust stable 与 [Tauri 2 依赖](https://tauri.app/start/prerequisites/)；Windows 需要 WebView2（Windows 11 自带），打安装包还需要 WiX/NSIS 工具链
+- **桌面端**：Rust stable 与 [Tauri 2 依赖](https://tauri.app/start/prerequisites/)；Windows 需要 WebView2（Windows 11 自带），打安装包还需要 NSIS 工具链
 
 ## 快速开始
 
@@ -47,7 +47,7 @@ pnpm version:check  # 校验各包、桌面配置与 README 的版本号
 
 源码托管在本机私有 Gitea 仓库（仅内部开发使用，不对外公开源码；Web 地址 <http://localhost:3000/xinstarky/mdleaf>，数据目录 `D:\gitea`）。本机不依赖远程 CI 或自动发布：提交前在本地运行上述检查，发布时使用本地 `pnpm ship "说明"` 完成检查、构建、同步根目录 `mdleaf.exe`、提交并推送到本地 Gitea `origin` 与版本标签，推送后创建/更新本地 Gitea Release 并上传构建产物（`--skip-build` 跳过桌面构建与附件上传，仍更新 Release 说明）；令牌配置见 [docs/RELEASE.md](docs/RELEASE.md)，也可手动执行 `pnpm release:gitea --tag vX.Y.Z`。
 
-> 商业版通过购买平台交付构建后的 Windows 安装包（NSIS / MSI）与便携版 `mdleaf.exe`，不对外发布源码，
+> 商业版通过购买平台交付构建后的 Windows 安装包（NSIS）与便携版 `mdleaf.exe`，不对外发布源码，
 > 也不提供公开的 Release 下载。购买渠道：即将公布（通过项目主页 <https://github.com/xinstarky> 联系）。
 >
 > **当前仅提供 Windows 产物**；macOS 与 Linux 不在首发范围内，
@@ -222,14 +222,14 @@ pnpm --filter @mdleaf/desktop bundle       # 打安装包
 pnpm desktop:build                         # Tauri release 构建并同步根目录 mdleaf.exe
 pnpm ship "feat: 说明"                     # 检查 + 构建 + 同步 exe + 提交 + 推送本地 Gitea origin 与标签 + 创建/更新 Release 并上传产物
 pnpm release:gitea --tag vX.Y.Z            # 手动创建/更新本地 Gitea Release 并上传产物（可加 --skip-assets）
-pnpm --filter @mdleaf/desktop exec tauri build --bundles nsis,msi  # 本地打安装包
+pnpm --filter @mdleaf/desktop exec tauri build --bundles nsis  # 本地打安装包
 ```
 
 > 根目录的 `mdleaf.exe` 在 `.gitignore` 里，只作为本机启动器。`desktop:build` / `ship` 会先关闭检查：
 > 如果应用正在运行，覆盖会失败，请先退出应用。`pnpm ship` 只允许在 `main` 分支执行；只改文档/脚本时可加 `--skip-build`。
 >
 > `pnpm ship "说明"` 推送到本地 Gitea 的 `origin`（`main` 与版本标签）后，会自动创建/更新本地私有 Gitea Release 并上传
-> `mdleaf.exe`、`mdleaf-portable.html`、与当前版本对应的 NSIS/MSI 安装包、`LICENSE`、`THIRD-PARTY-NOTICES.md` 与 `SHA256SUMS.txt`；
+> `mdleaf.exe`、与当前版本对应的 NSIS 安装包、`LICENSE`、`THIRD-PARTY-NOTICES.md` 与 `SHA256SUMS.txt`；
 > `--skip-build` 跳过桌面端构建与附件上传，仍更新 Release 说明，照常检查、同步 `mdleaf.exe`、提交与推送。Release 上传需要本机
 > Gitea 访问令牌：在 Gitea 设置→应用创建 `write:repository` 令牌，保存到 `%USERPROFILE%\.config\mdleaf\gitea-token` 或设置环境变量
 > `GITEA_TOKEN`（不要提交到仓库）；也可手动执行 `pnpm release:gitea --tag vX.Y.Z`（`--skip-assets` 只更新说明），详见
@@ -266,7 +266,7 @@ pnpm --filter @mdleaf/desktop exec tauri build --bundles nsis,msi  # 本地打�
 
 ### 增量预览与滚动同步
 
-预览的增量更新按顶层块的稳定 id 比较原始 HTML：没变的块原样保留，代码高亮、KaTeX 输出按源码缓存，Mermaid 仍在滚动到视口附近时才加载运行时。编辑器产物开启压缩（`main.js` 约 1.1 MB）；便携版约 8 MB，其中 Mermaid 12 运行时约占 5.8 MB。
+预览的增量更新按顶层块的稳定 id 比较原始 HTML：没变的块原样保留，代码高亮、KaTeX 输出按源码缓存，Mermaid 仍在滚动到视口附近时才加载运行时。编辑器产物开启压缩（`main.js` 约 1.1 MB）。
 滚动同步靠的是内核给出的源码位置：顶层块打上 `id`，光标偏移二分定位到块，再按块内在比例映射到 DOM。
 
 ### 文件读写与安全边界
@@ -275,7 +275,7 @@ pnpm --filter @mdleaf/desktop exec tauri build --bundles nsis,msi  # 本地打�
 
 读写必须落在用户亲手授权过的范围内：用户在系统对话框里选中的文件本身恒被授权；若其父目录已存在（保存对话框的常态）直接授权该父目录为读写目录，只有父目录尚不存在、需要向上回溯时，回溯最多 4 层且落点必须在既有授权范围内，否则降级为仅授权该文件；盘根与用户主目录永远不会作为目录授权。拖放、命令行与文件关联入口只授权该文件本身，父目录仅只读（供文档引用相对图片）。授权清单保存在应用数据目录的 `authorized-folders.txt`，每类最多 64 条、按插入顺序淘汰最旧条目；载入时丢弃已不存在的路径与符号链接 / junction 条目。所有路径先 `canonicalize` 再按路径组件比较，写入在创建目录之前判授权、创建之后再按 canonical 结果复核；文件命令只接受白名单扩展名（Markdown / 文本 / HTML / 常见图片），保存对话框会自动补齐缺失的扩展名，文本上限 32 MB、二进制上限 20 MB。编辑器拼路径时剥掉 `.` / `..` 段，图片引用在解码前后都拒绝 `..`，本地图片 Blob 缓存按总字节 128 MB 上限淘汰最旧条目。
 
-桌面端不再启用 Tauri 的 `asset` 协议，预览图片按需读取字节并转成 Blob URL，CSP 里只保留 `data:` / `blob:` / `https:` 图片源（`script-src 'self'`；开发态 `tooling/serve.mjs` 默认发送 `script-src 'self'; base-uri 'none'; form-action 'none'`，可用 `--no-csp` 或 `MDLEAF_SERVE_CSP=0` 关闭）。开启「允许原始 HTML」需要在确认框里二次确认（菜单与设置面板共用同一入口），取消时不改动设置与存储。导出的独立 HTML 自带 CSP `default-src 'none'`，禁止脚本执行，`style-src 'unsafe-inline'` 放行内联样式，并保留图片 / 字体源（`http:` 图片有意保留，见 [PRIVACY.md](PRIVACY.md)）；便携版 HTML 按逐脚本 sha256 哈希放行自身两段内联脚本，`script-src` 不使用 `'unsafe-inline'`（`style-src` 仍保留 `'unsafe-inline'` 以支持内联样式）。
+桌面端不再启用 Tauri 的 `asset` 协议，预览图片按需读取字节并转成 Blob URL，CSP 里只保留 `data:` / `blob:` / `https:` 图片源（`script-src 'self'`；开发态 `tooling/serve.mjs` 默认发送 `script-src 'self'; base-uri 'none'; form-action 'none'`，可用 `--no-csp` 或 `MDLEAF_SERVE_CSP=0` 关闭）。开启「允许原始 HTML」需要在确认框里二次确认（菜单与设置面板共用同一入口），取消时不改动设置与存储。导出的独立 HTML 自带 CSP `default-src 'none'`，禁止脚本执行，`style-src 'unsafe-inline'` 放行内联样式，并保留图片 / 字体源（`http:` 图片有意保留，见 [PRIVACY.md](PRIVACY.md)）。
 
 ### 便携模式与会话
 
@@ -302,18 +302,18 @@ pnpm --filter @mdleaf/desktop exec tauri build --bundles nsis,msi  # 本地打�
 
 ### 安装包与图标
 
-> 安装包与便携版改为本地构建：使用下方 `tauri build --bundles nsis,msi` 生成 NSIS / MSI 安装包，
+> 安装包与便携版改为本地构建：使用下方 `tauri build --bundles nsis` 生成 NSIS 安装包，
 > 根目录 `mdleaf.exe` 为便携版；`SHA256SUMS.txt` 在本地对最终产物生成。产物仅作内部留存与购买平台交付，
 > 不公开源码；签名与检查清单见 [docs/RELEASE.md](docs/RELEASE.md)。
 >
-> 本地打安装包时 Tauri 要从 GitHub 下载 WiX/NSIS 工具链。本机若访问不了 github.com 的 release 资产，`tauri build` 会在下载阶段 `timeout: global` 失败；
+> 本地打安装包时 Tauri 要从 GitHub 下载 NSIS 工具链。本机若访问不了 github.com 的 release 资产，`tauri build` 会在下载阶段 `timeout: global` 失败；
 > 此时 release 可执行文件 `apps/desktop/src-tauri/target/release/mdleaf-desktop.exe` 仍然正常产出，可直接运行，换一台网络可达的机器重跑 `bundle` 即可拿到安装包。
 > 图标已生成在 `apps/desktop/src-tauri/icons/`，源图是 `apps/desktop/assets/icon.png`（`pnpm --filter @mdleaf/desktop icons` 重新生成）。
 
 ## 测试与已知偏差
 
-- `pnpm test`：完整单元测试（当前 85 个测试文件、967 个用例），含 652 条 CommonMark 0.31.2 规范逐条比对、GFM 官方语料门禁（`gfm-official.test.ts`）、随机测试与增量解析对比测试（都是固定种子、可复现），以及编辑器文本操作、菜单路由、编辑区间推导、预览局部更新 / 装饰缓存、会话存储与迁移、表格与对话框、设置迁移、大纲、统计、标签栏、命令面板、状态栏、剪贴板、图片工具、打印预览、菜单/快捷键/窗口/分栏、桌面桥接、DOM 契约与 HTML 导出的单元测试；另有病态链接输入的时间护栏。
-- `pnpm test:e2e`：Playwright + Chromium，共 19 条真实浏览器链路：`e2e/editor.spec.ts` 的 7 条编辑器链路（编辑 → 预览 / 状态栏 / 脏标记同步更新、命令面板新建标签页与切换视图、编辑区与预览区滚动同步、Mermaid 渲染为 SVG、界面语言切到英文并在刷新后保持、设置弹窗按分类切换面板并支持键盘导航、刷新后从会话恢复编辑内容），`e2e/autosave-spellcheck.spec.ts` 的 5 条自动保存与拼写检查链路（拼写检查开关持久化并在标签切换后保持、自动保存防抖写入并在切换标签前补写待保存内容、关闭自动保存取消已排队的写入、慢速保存期间的修改在保存结束后补写、刷新后恢复文件句柄并继续自动保存），`e2e/license.spec.ts` 的 3 条许可链路（试用到期显示只读横幅并拦截编辑、新建与保存，且许可面板显示已结束；试用期内不显示横幅并可正常编辑，许可面板显示剩余天数；许可表单校验授权码格式并显示服务端返回的错误码文案），以及 `e2e/portable-csp.spec.ts` 的 4 条安全链路（开启原始 HTML 需二次确认且取消不留痕、导出物自带 CSP 不执行载荷、便携版 `file://` 的 hash CSP 拦住内联事件处理器，以及去掉 CSP 后同一载荷会执行的对照证明）。
+- `pnpm test`：完整单元测试（当前 85 个测试文件、975 个用例），含 652 条 CommonMark 0.31.2 规范逐条比对、GFM 官方语料门禁（`gfm-official.test.ts`）、随机测试与增量解析对比测试（都是固定种子、可复现），以及编辑器文本操作、菜单路由、编辑区间推导、预览局部更新 / 装饰缓存、会话存储与迁移、表格与对话框、设置迁移、大纲、统计、标签栏、命令面板、状态栏、剪贴板、图片工具、打印预览、菜单/快捷键/窗口/分栏、桌面桥接、DOM 契约与 HTML 导出的单元测试；另有病态链接输入的时间护栏。
+- `pnpm test:e2e`：Playwright + Chromium，共 19 条真实浏览器链路：`e2e/editor.spec.ts` 的 7 条编辑器链路（编辑 → 预览 / 状态栏 / 脏标记同步更新、命令面板新建标签页与切换视图、编辑区与预览区滚动同步、Mermaid 渲染为 SVG、界面语言切到英文并在刷新后保持、设置弹窗按分类切换面板并支持键盘导航、刷新后从会话恢复编辑内容），`e2e/autosave-spellcheck.spec.ts` 的 5 条自动保存与拼写检查链路（拼写检查开关持久化并在标签切换后保持、自动保存防抖写入并在切换标签前补写待保存内容、关闭自动保存取消已排队的写入、慢速保存期间的修改在保存结束后补写、刷新后恢复文件句柄并继续自动保存），`e2e/license.spec.ts` 的 5 条许可链路（试用到期显示只读横幅并拦截编辑、新建与保存，且许可面板显示已结束；试用期内不显示横幅并可正常编辑，许可面板显示剩余天数；许可表单校验授权码格式并显示服务端返回的错误码文案；全新环境首次打开显示试用对话框、Esc 不关闭、同意后开始 14 天试用且刷新不再弹窗；首次打开点「输入授权码激活」打开许可设置，关闭设置后试用对话框保留），以及 `e2e/csp.spec.ts` 的 2 条安全链路（开启原始 HTML 需二次确认且取消不留痕、导出物自带 CSP 不执行载荷）。
 - `pnpm bench`：内核吞吐 + 病态输入 + 增量/全量对比；含 10 万字符病态链接回归样本。`MDLEAF_BENCH_GATE=1` 时不达标即退出码 1，
   `MDLEAF_BENCH_QUICK=1` 减少样本数（预算与判定不变）。
 - CommonMark 精确一致率 **652/652（100%）**；开启 GFM 后是 641/652，差异都有明确归属：5 例来自 Autolinks（GFM 语义与 CommonMark 不同），6 例来自 tagfilter——GFM 的 Disallowed Raw HTML 会把 `title` / `textarea` / `style` / `xmp` / `iframe` / `noembed` / `noframes` / `script` / `plaintext` 这九个原始标签的 `<` 转义，与 CommonMark 的原样输出必然不同，属扩展定义而非缺陷。`tooling/test-utils/test/gfm-spec.test.ts` 逐例锁定这个归属，并断言关掉 tagfilter 后仍是 647/652（差异只剩 Autolinks），用来证明这 6 例的减少完全由 tagfilter 解释。
@@ -325,7 +325,7 @@ pnpm --filter @mdleaf/desktop exec tauri build --bundles nsis,msi  # 本地打�
 ## 尚未做
 
 - 自动下载并安装更新（Tauri updater 签名更新）：安装包代码签名需要发布端的签名密钥/证书与更新托管地址。
-- 编辑器 JS 暂不拆分 chunk：便携版要求所有代码内联进单个 HTML，因此 KaTeX 与 highlight.js 仍在首包里；压缩已把 `main.js` 从 1.98 MB 降到约 1.1 MB。
+- 编辑器 JS 暂不拆分 chunk：KaTeX 与 highlight.js 仍在首包里；压缩已把 `main.js` 从 1.98 MB 降到约 1.1 MB。
 - 浏览器端 E2E 已由 Playwright 覆盖；Tauri WebView2 真实窗口的 GUI 端到端测试（WebDriver）尚未接入，桌面壳仍用单元测试、`cargo check` 与 `cargo clippy -D warnings` 守护。
 - 嵌套 YAML/TOML 解析、LaTeX 排版、mermaid 服务端渲染：都按设计留给页面或宿主，内核只产出结构化节点。
 - 对外发布 npm 包与 changeset 版本策略（闭源商业分发阶段暂不适用）。
@@ -340,7 +340,7 @@ Mdleaf 本地优先，不含账号、遥测或使用统计；许可激活时的�
 Mdleaf 为**闭源专有商业软件**，采用**一次性买断**授权，详见 [LICENSE](LICENSE)（Mdleaf 商业软件许可协议）与 [docs/REFUND.md](docs/REFUND.md)（退款政策）。
 
 - **授权**：一次性买断、永久授权，绑定一个购买邮箱；同一授权最多允许 **2 台设备**同时激活，可在设备间解绑 / 转移。
-- **试用**：首次启动起 **14 天**全功能试用；到期后进入只读模式，购买激活后恢复完整功能。
+- **试用**：首次同意试用起 **14 天**全功能试用；到期后进入只读模式，购买激活后恢复完整功能。
 - **更新**：现有功能更新**永久免费**（不保证继续开发新功能或无限期维护，更新不额外收费）。
 - **退款**：购买后 **7 个自然日**内可无理由申请全额退款（详见 [docs/REFUND.md](docs/REFUND.md)），退款后授权撤销。
 - **限制**：不得转售、出租、再分发、公开分享授权码或安装包；不得反编译 / 逆向工程（法律强制允许的除外）；不得移除版权与许可声明。

@@ -28,7 +28,7 @@
     "version:check": "node tooling/version.mjs --check",
     "version:sync": "node tooling/version.mjs",
     "bench": "node tooling/bench.mjs",
-    "desktop:build": "pnpm build && pnpm --filter @mdleaf/desktop exec tauri build --no-bundle && node tooling/sync-desktop.mjs",
+    "desktop:build": "pnpm build && pnpm --filter @mdleaf/desktop exec tauri build --bundles nsis && node tooling/sync-desktop.mjs",
     "release:gitea": "node tooling/release-gitea.mjs",
     "ship": "node tooling/ship.mjs"
   },

@@ -1,5 +1,5 @@
 /**
- * 一条命令完成：检查 → 构建桌面端 → 同步根目录 mdleaf.exe → 提交 →
+ * 一条命令完成：检查 → 构建桌面端（便携版 + NSIS 安装包） → 同步根目录 mdleaf.exe → 提交 →
  * 推送到本地 Gitea（origin）与标签 → 创建/更新本地 Gitea Release 并上传产物。
  *
  *   pnpm ship "feat: 一句话说明"
@@ -114,8 +114,8 @@ if (skipBuild) {
   // 所以必须先跑根构建，避免把旧内核打进 exe。
   console.log('→ 构建所有包（core → plugins → cli/editor）');
   runPnpm(['build']);
-  console.log('→ 构建桌面端（Tauri release）');
-  runPnpm(['--filter', '@mdleaf/desktop', 'exec', 'tauri', 'build', '--no-bundle']);
+  console.log('→ 构建桌面端（便携版 + NSIS 安装包）');
+  runPnpm(['--filter', '@mdleaf/desktop', 'exec', 'tauri', 'build', '--bundles', 'nsis']);
 }
 
 console.log('→ 同步根目录 mdleaf.exe');
