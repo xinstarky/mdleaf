@@ -1,4 +1,5 @@
 import { expect, type Page, test } from '@playwright/test';
+import { ensureTrialStarted } from './helpers.js';
 
 interface FakeFsWindow {
   __fakeWrites?: string[];
@@ -52,6 +53,7 @@ async function fakeWrites(page: Page): Promise<string[]> {
 
 test('拼写检查开关可持久化并在标签切换后保持', async ({ page }) => {
   await page.goto('/');
+  await ensureTrialStarted(page);
   const editor = page.locator('.cm-content');
   const userModify = () =>
     editor.evaluate((el) => getComputedStyle(el).getPropertyValue('-webkit-user-modify').trim());
@@ -86,6 +88,7 @@ test('拼写检查开关可持久化并在标签切换后保持', async ({ page 
 test('自动保存防抖写入，并在切换标签前补写待保存内容', async ({ page }) => {
   await installFakePicker(page);
   await page.goto('/');
+  await ensureTrialStarted(page);
   await openNoteFile(page);
   await toggleSetting(page, 'autosave', true);
 
@@ -127,6 +130,7 @@ test('自动保存防抖写入，并在切换标签前补写待保存内容', as
 test('关闭自动保存会取消已排队的写入', async ({ page }) => {
   await installFakePicker(page);
   await page.goto('/');
+  await ensureTrialStarted(page);
   await openNoteFile(page);
   await toggleSetting(page, 'autosave', true);
 
@@ -149,6 +153,7 @@ test('关闭自动保存会取消已排队的写入', async ({ page }) => {
 test('慢速保存期间的修改会在保存结束后补写', async ({ page }) => {
   await installFakePicker(page, 2000);
   await page.goto('/');
+  await ensureTrialStarted(page);
   await openNoteFile(page);
   await toggleSetting(page, 'autosave', true);
 
@@ -168,6 +173,7 @@ test('慢速保存期间的修改会在保存结束后补写', async ({ page }) 
 
 test('浏览器刷新后恢复文件句柄并继续自动保存', async ({ page }) => {
   await page.goto('/');
+  await ensureTrialStarted(page);
   await page.evaluate(async () => {
     const directory = await navigator.storage.getDirectory();
     const handle = await directory.getFileHandle('persist.md', { create: true });

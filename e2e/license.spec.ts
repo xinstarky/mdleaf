@@ -108,3 +108,56 @@ test('许可表单校验授权码格式，并显示服务端返回的错误码�
   await expect(dialog.locator('#license-activate')).toBeEnabled();
   await expect(dialog.locator('#license-status-text')).toHaveText('试用中 · 剩余 13 天');
 });
+
+test('全新环境首次打开显示试用对话框，拒绝 Esc 关闭，同意后开始 14 天试用', async ({ page }) => {
+  await page.goto('/');
+  const dialog = page.locator('#trial-dialog');
+  const editor = page.locator('.cm-content');
+  await expect(editor).toBeVisible();
+  await expect(dialog).toBeVisible();
+  await expect(editor).toHaveAttribute('contenteditable', 'false');
+  await expect(dialog.locator('#trial-dialog-title')).toHaveText('欢迎使用 Mdleaf');
+
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeVisible();
+
+  await page.locator('#trial-accept').click();
+  await expect(dialog).toBeHidden();
+  await expect(editor).not.toHaveAttribute('contenteditable', 'false');
+  await expect(page.locator('#license-banner')).toBeHidden();
+
+  await page.keyboard.press('Control+,');
+  const settings = page.locator('#settings-dialog');
+  await expect(settings).toBeVisible();
+  await settings.locator('[data-settings-tab="license"]').click();
+  await expect(settings.locator('#license-status-text')).toHaveText('试用中 · 剩余 14 天');
+  await page.keyboard.press('Escape');
+  await expect(settings).toBeHidden();
+
+  const firstRunAt = await page.evaluate(() => {
+    const saved = JSON.parse(localStorage.getItem('mdleaf.license.v1') ?? '{}') as {
+      firstRunAt?: number;
+    };
+    return saved.firstRunAt ?? 0;
+  });
+  expect(firstRunAt).toBeGreaterThan(0);
+
+  await page.reload();
+  await expect(editor).toBeVisible();
+  await expect(dialog).toBeHidden();
+});
+
+test('首次打开点击输入授权码激活会打开许可设置，关闭设置后试用对话框仍保留', async ({ page }) => {
+  await page.goto('/');
+  const dialog = page.locator('#trial-dialog');
+  await expect(dialog).toBeVisible();
+
+  await page.locator('#trial-activate').click();
+  const settings = page.locator('#settings-dialog');
+  await expect(settings).toBeVisible();
+  await expect(settings.locator('[data-settings-panel="license"]')).toBeVisible();
+
+  await settings.locator('.sheet-foot button[value="close"]').click();
+  await expect(settings).toBeHidden();
+  await expect(dialog).toBeVisible();
+});

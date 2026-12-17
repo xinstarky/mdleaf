@@ -257,6 +257,11 @@ import {
   translateStatus,
   translateTestButton,
   translateTestStatus,
+  trialAccept,
+  trialActivate,
+  trialDialog,
+  trialDialogText,
+  trialQuit,
   ttsBar,
   ttsPause,
   ttsStatus,
@@ -308,7 +313,7 @@ import {
   type LicenseState,
   normalizeLicenseKey,
 } from './license.js';
-import { MAX_DEVICES, PURCHASE_URL } from './license-config.js';
+import { MAX_DEVICES, PURCHASE_URL, TRIAL_DAYS } from './license-config.js';
 import { createLinkDialog } from './link-dialog.js';
 import { createLintDialog } from './lint-dialog.js';
 import { lintMarkdown } from './markdown-lint.js';
@@ -397,10 +402,14 @@ let deactivateTimer = 0;
 let settingsNav: SettingsNavController | null = null;
 
 function isLicenseLocked(): boolean {
-  return licenseState.status === 'expired';
+  return licenseState.status === 'expired' || licenseState.status === 'pending';
 }
 
 function showLicenseRequired(): void {
+  if (licenseState.status === 'pending') {
+    toast(t('请先同意试用或激活授权码'), 'warning', 2600);
+    return;
+  }
   toast(t('试用已结束，请激活后继续使用'), 'warning', 2600);
 }
 
@@ -1088,6 +1097,12 @@ function syncLicenseUI(): void {
   } else if (status === 'trial') {
     licenseStatusText.textContent = t('试用中 · 剩余 {days} 天', { days: licenseState.daysLeft });
     licenseStatusNote.textContent = t('试用期结束后进入只读模式，激活后可继续编辑与使用全部功能。');
+  } else if (status === 'pending') {
+    licenseStatusText.textContent = t('试用未开始');
+    licenseStatusNote.textContent = t(
+      '同意试用后可开始 {days} 天免费试用，也可以直接输入授权码激活。',
+      { days: TRIAL_DAYS },
+    );
   } else {
     licenseStatusText.textContent = t('试用已结束');
     licenseStatusNote.textContent = t(
@@ -1139,13 +1154,21 @@ function syncLicenseUI(): void {
   } else if (licenseMessage.dataset.fromState === 'true') {
     clearLicenseMessage();
   }
+  syncTrialDialog();
+}
+
+function syncTrialDialog(): void {
+  trialDialogText.textContent = t(
+    '本软件提供 {days} 天免费试用。试用期间可使用全部功能；试用结束后将进入只读模式，需要激活授权码才能继续使用。',
+    { days: TRIAL_DAYS },
+  );
 }
 
 function applyLicenseState(state: LicenseState): void {
   licenseState = state;
-  const locked = state.status === 'expired';
+  const locked = state.status === 'expired' || state.status === 'pending';
   editor.setReadOnly(locked);
-  licenseBanner.hidden = !locked;
+  licenseBanner.hidden = state.status !== 'expired';
   document.body.classList.toggle('license-readonly', locked);
   imageInput.disabled = locked;
   if (locked) {
@@ -1153,6 +1176,14 @@ function applyLicenseState(state: LicenseState): void {
     if (previewTranslation.isTranslated()) previewTranslation.setMode(false);
   } else if (settings.autosave && dirty) {
     scheduleAutosave();
+  }
+  if (state.status === 'pending') {
+    if (!trialDialog.open) {
+      trialDialog.showModal();
+      trialAccept.focus();
+    }
+  } else if (trialDialog.open) {
+    trialDialog.close();
   }
   syncLicenseUI();
 }
@@ -1230,6 +1261,23 @@ licenseDeactivate.addEventListener('click', () => {
 });
 
 licenseActivate.addEventListener('click', () => void handleLicenseActivate());
+trialDialog.addEventListener('cancel', (event) => event.preventDefault());
+trialAccept.addEventListener('click', () => {
+  void (async () => {
+    trialAccept.disabled = true;
+    try {
+      const next = await licenseController.startTrial();
+      applyLicenseState(next);
+      if (next.status === 'trial') {
+        toast(t('已开始 {days} 天免费试用', { days: next.daysLeft }), 'success');
+      }
+    } finally {
+      trialAccept.disabled = false;
+    }
+  })();
+});
+trialActivate.addEventListener('click', () => openSettings('license'));
+trialQuit.addEventListener('click', () => handleWindowClose());
 licenseBannerActivate.addEventListener('click', () => openSettings('license'));
 licenseBannerBuy.addEventListener('click', openPurchasePage);
 licenseBuyLink.addEventListener('click', openPurchasePage);

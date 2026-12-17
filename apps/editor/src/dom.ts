@@ -104,6 +104,12 @@ export const linkUrl: HTMLInputElement = byId<HTMLInputElement>('link-url');
 export const linkTitle: HTMLInputElement = byId<HTMLInputElement>('link-title');
 export const linkCancel: HTMLButtonElement = byId<HTMLButtonElement>('link-cancel');
 export const confirmDialog: HTMLDialogElement = byId<HTMLDialogElement>('confirm-dialog');
+export const trialDialog: HTMLDialogElement = byId<HTMLDialogElement>('trial-dialog');
+export const trialDialogText: HTMLParagraphElement =
+  byId<HTMLParagraphElement>('trial-dialog-text');
+export const trialAccept: HTMLButtonElement = byId<HTMLButtonElement>('trial-accept');
+export const trialActivate: HTMLButtonElement = byId<HTMLButtonElement>('trial-activate');
+export const trialQuit: HTMLButtonElement = byId<HTMLButtonElement>('trial-quit');
 export const csvDialog: HTMLDialogElement = byId<HTMLDialogElement>('csv-dialog');
 export const csvClose: HTMLButtonElement = byId<HTMLButtonElement>('csv-close');
 export const csvInput: HTMLTextAreaElement = byId<HTMLTextAreaElement>('csv-input');

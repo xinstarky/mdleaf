@@ -1,7 +1,9 @@
 import { expect, test } from '@playwright/test';
+import { ensureTrialStarted } from './helpers.js';
 
 test.beforeEach(async ({ page }) => {
   await page.goto('/');
+  await ensureTrialStarted(page);
   await expect(page.locator('.cm-content')).toBeVisible();
 });
 

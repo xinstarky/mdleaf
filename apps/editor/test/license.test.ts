@@ -18,6 +18,7 @@ import {
   normalizeEmail,
   normalizeLicenseKey,
   type StoredLicenseState,
+  startTrial,
   validateLicense,
 } from '../src/license.js';
 
@@ -160,22 +161,38 @@ function jsonResponse(body: unknown, status = 200): Response {
 }
 
 describe('initLicense', () => {
-  it('首次启动生成 firstRunAt 与 deviceId，返回 14 天试用', async () => {
+  it('首次启动生成 deviceId 并保持 pending，firstRunAt 为 0，未开始试用倒计时', async () => {
     const storage = memoryStorage();
     const nowValue = 1_700_000_000_000;
     const state = await initLicense(deps(storage, nowValue));
 
     const status: LicenseStatus = state.status;
-    expect(status).toBe('trial');
+    expect(status).toBe('pending');
     expect(state.daysLeft).toBe(14);
-    expect(state.firstRunAt).toBe(nowValue);
+    expect(state.firstRunAt).toBe(0);
     expect(state.deviceId).not.toBe('');
     expect(state.error).toBeUndefined();
 
     const saved = JSON.parse(storage.data.get(STORAGE_KEY) ?? '{}') as StoredLicenseState;
-    expect(saved.firstRunAt).toBe(nowValue);
+    expect(saved.firstRunAt).toBe(0);
     expect(saved.lastSeenAt).toBe(nowValue);
     expect(saved.deviceId).toBe(state.deviceId);
+  });
+
+  it('startTrial 在首次运行开始 14 天试用并持久化 firstRunAt', async () => {
+    const storage = memoryStorage();
+    const nowValue = 1_700_000_000_000;
+    const initial = await initLicense(deps(storage, nowValue));
+    const state = await startTrial(deps(storage, nowValue));
+
+    expect(state.status).toBe('trial');
+    expect(state.daysLeft).toBe(14);
+    expect(state.firstRunAt).toBe(nowValue);
+    expect(state.deviceId).toBe(initial.deviceId);
+
+    const saved = JSON.parse(storage.data.get(STORAGE_KEY) ?? '{}') as StoredLicenseState;
+    expect(saved.firstRunAt).toBe(nowValue);
+    expect(saved.deviceId).toBe(initial.deviceId);
   });
 
   it('第 14 天边界：13 天 23 小时仍为 trial 且剩余 1 天，满 14 天为 expired', async () => {
@@ -242,24 +259,25 @@ describe('initLicense', () => {
     expect(rollback.status).toBe('expired');
   });
 
-  it('存储 JSON 损坏时不崩溃并回退为新试用', async () => {
+  it('存储 JSON 损坏时不崩溃并回退为 pending', async () => {
     const storage = memoryStorage({ [STORAGE_KEY]: '{not valid json' });
     const nowValue = 1_700_000_000_000;
     const state = await initLicense(deps(storage, nowValue));
-    expect(state.status).toBe('trial');
+    expect(state.status).toBe('pending');
     expect(state.daysLeft).toBe(14);
-    expect(state.firstRunAt).toBe(nowValue);
+    expect(state.firstRunAt).toBe(0);
     expect(state.deviceId).not.toBe('');
 
     const parsed = JSON.parse(storage.data.get(STORAGE_KEY) ?? '{}') as Record<string, unknown>;
-    expect(parsed.firstRunAt).toBe(nowValue);
+    expect(parsed.firstRunAt).toBe(0);
   });
 
-  it('存储为非对象 JSON 时同样安全回退', async () => {
+  it('存储为非对象 JSON 时同样安全回退为 pending', async () => {
     const storage = memoryStorage({ [STORAGE_KEY]: 'null' });
     const state = await initLicense(deps(storage, 1_700_000_000_000));
-    expect(state.status).toBe('trial');
+    expect(state.status).toBe('pending');
     expect(state.daysLeft).toBe(14);
+    expect(state.firstRunAt).toBe(0);
   });
 
   it('合法 token 验签通过后为 licensed，即使试用已过期', async () => {
@@ -325,6 +343,73 @@ describe('initLicense', () => {
     expect(state.status).toBe('trial');
     expect(state.daysLeft).toBe(12);
     expect(state.error).toBe('invalid_token');
+  });
+});
+
+describe('startTrial', () => {
+  it('开始 3 天后再次调用保持幂等，不重置 firstRunAt 且剩余 11 天', async () => {
+    const nowValue = 1_700_000_000_000;
+    const storage = memoryStorage(
+      storedJson({
+        firstRunAt: nowValue - 3 * DAY,
+        lastSeenAt: nowValue,
+        deviceId: 'dev-1',
+      }),
+    );
+    const state = await startTrial(deps(storage, nowValue));
+    expect(state.status).toBe('trial');
+    expect(state.daysLeft).toBe(11);
+    expect(state.firstRunAt).toBe(nowValue - 3 * DAY);
+    const saved = JSON.parse(storage.data.get(STORAGE_KEY) ?? '{}') as StoredLicenseState;
+    expect(saved.firstRunAt).toBe(nowValue - 3 * DAY);
+  });
+
+  it('已过期记录调用后仍为 expired，不重置 firstRunAt', async () => {
+    const nowValue = 1_700_000_000_000;
+    const storage = memoryStorage(
+      storedJson({
+        firstRunAt: nowValue - 20 * DAY,
+        lastSeenAt: nowValue,
+        deviceId: 'dev-1',
+      }),
+    );
+    const state = await startTrial(deps(storage, nowValue));
+    expect(state.status).toBe('expired');
+    expect(state.daysLeft).toBe(0);
+    expect(state.firstRunAt).toBe(nowValue - 20 * DAY);
+  });
+
+  it('已激活许可证调用后仍为 licensed 且不改动数据', async () => {
+    const nowValue = 1_700_000_000_000;
+    const deviceId = 'dev-1';
+    const token = await makeToken({ deviceId });
+    const storage = licensedStorage({ firstRunAt: 0, lastSeenAt: nowValue, deviceId, token });
+    const state = await startTrial(deps(storage, nowValue));
+    expect(state.status).toBe('licensed');
+    expect(state.email).toBe(EMAIL);
+    const saved = JSON.parse(storage.data.get(STORAGE_KEY) ?? '{}') as StoredLicenseState;
+    expect(saved.firstRunAt).toBe(0);
+    expect(saved.license).toBeDefined();
+  });
+
+  it('存储写入失败时仍在内存中返回 trial 状态', async () => {
+    const nowValue = 1_700_000_000_000;
+    const holder = globalThis as { localStorage?: unknown };
+    const original = holder.localStorage;
+    holder.localStorage = {
+      getItem: () => null,
+      setItem: () => {
+        throw new Error('quota exceeded');
+      },
+    };
+    try {
+      const state = await startTrial({ now: () => nowValue });
+      expect(state.status).toBe('trial');
+      expect(state.daysLeft).toBe(14);
+      expect(state.firstRunAt).toBe(nowValue);
+    } finally {
+      holder.localStorage = original;
+    }
   });
 });
 
@@ -557,7 +642,7 @@ describe('activateLicense', () => {
     if (result.ok) throw new Error('expected failure');
     const failure: ActivateFailure = result;
     expect(failure.code).toBe('invalid_token');
-    expect(failure.state.status).toBe('trial');
+    expect(failure.state.status).toBe('pending');
     const saved = JSON.parse(storage.data.get(STORAGE_KEY) ?? '{}') as { license?: unknown };
     expect(saved.license).toBeUndefined();
   });
@@ -579,6 +664,20 @@ describe('deactivateLicense 与 validateLicense', () => {
       const saved = JSON.parse(storage.data.get(STORAGE_KEY) ?? '{}') as { license?: unknown };
       expect(saved.license).toBeUndefined();
     }
+  });
+
+  it('未同意试用直接激活后解绑应回到 pending', async () => {
+    const nowValue = 1_700_000_000_000;
+    const deviceId = 'dev-1';
+    const token = await makeToken({ deviceId });
+    const storage = licensedStorage({ firstRunAt: 0, lastSeenAt: nowValue, deviceId, token });
+    const fetchImpl = async (): Promise<Response> => jsonResponse({ released: true });
+    const result = await deactivateLicense(deps(storage, nowValue, { fetchImpl }));
+    expect(result.ok).toBe(true);
+    if (!result.ok) throw new Error('expected ok');
+    expect(result.state.status).toBe('pending');
+    expect(result.state.firstRunAt).toBe(0);
+    expect(result.state.daysLeft).toBe(14);
   });
 
   it('解绑遇到网络错误或 500 时保留本地 license', async () => {
@@ -677,17 +776,26 @@ describe('deactivateLicense 与 validateLicense', () => {
 });
 
 describe('createLicenseController', () => {
-  it('初始化、订阅并在激活/解绑后同步状态', async () => {
+  it('初始为 pending，startTrial 后为 trial 并通知订阅者，激活/解绑后同步状态', async () => {
     const storage = memoryStorage();
     const nowValue = 1_700_000_000_000;
     const seen: string[] = [];
     const controller = createLicenseController(deps(storage, nowValue));
+    expect(controller.getState().status).toBe('pending');
+    expect(controller.getState().daysLeft).toBe(14);
+    expect(controller.getState().firstRunAt).toBe(0);
     controller.subscribe((state) => seen.push(state.status));
 
     const initial = await controller.init();
-    expect(initial.status).toBe('trial');
+    expect(initial.status).toBe('pending');
+    expect(controller.getState().status).toBe('pending');
+    expect(seen).toEqual(['pending']);
+
+    const trial = await controller.startTrial();
+    expect(trial.status).toBe('trial');
+    expect(trial.daysLeft).toBe(14);
     expect(controller.getState().status).toBe('trial');
-    expect(seen).toEqual(['trial']);
+    expect(seen).toEqual(['pending', 'trial']);
 
     const token = await makeToken({ deviceId: initial.deviceId, licenseId: 'lic_ctrl' });
     let mode: 'activate' | 'deactivate' = 'activate';
@@ -697,6 +805,7 @@ describe('createLicenseController', () => {
         : jsonResponse({ released: true });
     const controller2 = createLicenseController(deps(storage, nowValue, { fetchImpl }));
     await controller2.init();
+    expect(controller2.getState().status).toBe('trial');
     const activated = await controller2.activate({
       email: EMAIL,
       key: VALID_KEY,
@@ -711,5 +820,16 @@ describe('createLicenseController', () => {
     expect(deactivated.ok).toBe(true);
     expect(controller2.getState().status).toBe('trial');
     expect(controller2.getStoredLicense()).toBeNull();
+  });
+
+  it('未初始化时 startTrial 会先 init 并通知订阅者', async () => {
+    const storage = memoryStorage();
+    const nowValue = 1_700_000_000_000;
+    const seen: string[] = [];
+    const controller = createLicenseController(deps(storage, nowValue));
+    controller.subscribe((state) => seen.push(state.status));
+    const state = await controller.startTrial();
+    expect(state.status).toBe('trial');
+    expect(seen).toEqual(['pending', 'trial']);
   });
 });

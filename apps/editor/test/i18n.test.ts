@@ -391,4 +391,40 @@ describe('i18n', () => {
     expect(t('授权码格式不正确')).toBe('Invalid license key format');
     expect(t('请输入正确的邮箱')).toBe('Enter a valid email address');
   });
+
+  it('首次启动试用对话框静态文案与动态文案有英文映射', () => {
+    const body = /<body[^>]*>([\s\S]*)<\/body>/iu.exec(indexHtml)?.[1] ?? '';
+    document.body.innerHTML = body.replace(/<(link|script)\b[^>]*>/giu, '');
+
+    setUiLanguage('en');
+    translateStaticDom();
+
+    expect(document.getElementById('trial-dialog')?.getAttribute('aria-label')).toBe(
+      'Welcome to Mdleaf',
+    );
+    expect(document.getElementById('trial-dialog-title')?.textContent).toBe('Welcome to Mdleaf');
+    expect(document.getElementById('trial-quit')?.textContent).toBe('Quit');
+    expect(document.getElementById('trial-activate')?.textContent).toBe(
+      'Activate with a license key',
+    );
+    expect(document.getElementById('trial-accept')?.textContent).toBe('Agree and start trial');
+    expect(
+      t(
+        '本软件提供 {days} 天免费试用。试用期间可使用全部功能；试用结束后将进入只读模式，需要激活授权码才能继续使用。',
+        {
+          days: 14,
+        },
+      ),
+    ).toBe(
+      'This app offers a 14-day free trial with full access to all features. After the trial ends, the app becomes read-only until you activate a license key.',
+    );
+    expect(t('试用未开始')).toBe('Trial not started');
+    expect(t('同意试用后可开始 {days} 天免费试用，也可以直接输入授权码激活。', { days: 14 })).toBe(
+      'Agree to the trial to start your 14-day free trial, or activate with a license key now.',
+    );
+    expect(t('请先同意试用或激活授权码')).toBe(
+      'Agree to the trial or activate a license key first',
+    );
+    expect(t('已开始 {days} 天免费试用', { days: 14 })).toBe('Started your 14-day free trial');
+  });
 });

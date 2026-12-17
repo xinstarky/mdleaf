@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { expect, test } from '@playwright/test';
+import { ensureTrialStarted } from './helpers.js';
 
 /**
  * 这四条用例守住的是「恶意 .md 能否在用户机器上执行脚本」这条链路。
@@ -69,6 +70,7 @@ async function expectNotPwned(page: import('@playwright/test').Page): Promise<vo
 
 test('开启原始 HTML 需二次确认，取消后开关与存储都不变', async ({ page }) => {
   await page.goto('/');
+  await ensureTrialStarted(page);
   await expect(editor(page)).toBeVisible();
 
   const cancelled = await toggleAllowHtml(page, false);
@@ -93,6 +95,7 @@ test('开启原始 HTML 需二次确认，取消后开关与存储都不变', as
 
 test('导出物自带 CSP：载荷写进导出文件但双击打开不执行', async ({ page }) => {
   await page.goto('/');
+  await ensureTrialStarted(page);
   await expect(editor(page)).toBeVisible();
   await toggleAllowHtml(page, true);
   await typeMarkdown(page, ['# 导出验证', PAYLOAD, '']);
@@ -143,6 +146,7 @@ test('便携版 file:// 能启动，hash CSP 拦住内联事件处理器', async
 
   await page.goto(PORTABLE);
   await expect(editor(page)).toBeVisible({ timeout: 20_000 });
+  await ensureTrialStarted(page);
 
   // 基本渲染与上一阶段的内核修复都必须在这份分发物里生效
   await typeMarkdown(page, ['# 便携版', '| a | b |', '| --- | --- |', '| 1 | 2 |', '']);
@@ -174,6 +178,7 @@ test('把便携版的 CSP 去掉，同一个载荷就会执行（证明上一条
 
   await page.goto(pathToFileURL(stripped).href);
   await expect(editor(page)).toBeVisible({ timeout: 20_000 });
+  await ensureTrialStarted(page);
   await toggleAllowHtml(page, true);
   await typeMarkdown(page, [PAYLOAD, '']);
   await expect(page.locator('#preview img[onerror]')).toHaveCount(1);

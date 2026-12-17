@@ -2957,6 +2957,21 @@ body.resizing .cm-editor {
   margin-top: 18px;
 }
 
+.trial-dialog {
+  width: min(460px, calc(100vw - 32px));
+}
+
+.trial-dialog-text {
+  margin: 0;
+  color: var(--fg-muted);
+  font-size: 13px;
+  line-height: 1.65;
+}
+
+.trial-dialog-actions {
+  flex-wrap: wrap;
+}
+
 .translate-dialog {
   width: min(560px, calc(100vw - 32px));
 }
@@ -5383,6 +5398,10 @@ body.presenting {
 
 .license-status-text[data-state="expired"] {
   color: var(--danger);
+}
+
+.license-status-text[data-state="pending"] {
+  color: var(--warning);
 }
 
 .license-status-note {

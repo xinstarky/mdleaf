@@ -46,7 +46,7 @@ export interface StoredLicenseState {
   license?: StoredLicense;
 }
 
-export type LicenseStatus = 'trial' | 'expired' | 'licensed';
+export type LicenseStatus = 'pending' | 'trial' | 'expired' | 'licensed';
 
 export interface LicenseState {
   status: LicenseStatus;
@@ -96,6 +96,7 @@ export type DeactivateResult = DeactivateSuccess | DeactivateFailure;
 
 export interface LicenseController {
   init(): Promise<LicenseState>;
+  startTrial(): Promise<LicenseState>;
   getState(): LicenseState;
   subscribe(listener: (state: LicenseState) => void): () => void;
   activate(input: ActivateInput): Promise<ActivateResult>;
@@ -173,8 +174,7 @@ function storedFromRecord(
   licenseShapeValid: boolean;
 } {
   const base = raw ?? {};
-  const firstRunAt =
-    isFiniteNumber(base.firstRunAt) && base.firstRunAt >= 0 ? base.firstRunAt : nowValue;
+  const firstRunAt = isFiniteNumber(base.firstRunAt) && base.firstRunAt > 0 ? base.firstRunAt : 0;
   const lastSeenRaw =
     isFiniteNumber(base.lastSeenAt) && base.lastSeenAt >= 0 ? base.lastSeenAt : nowValue;
   const deviceId = isNonEmptyString(base.deviceId) ? base.deviceId : randomId();
@@ -383,6 +383,17 @@ function buildState(
     return licensed;
   }
 
+  if (stored.firstRunAt <= 0) {
+    const pending: LicenseState = {
+      status: 'pending',
+      daysLeft: TRIAL_DAYS,
+      firstRunAt: 0,
+      deviceId: stored.deviceId,
+    };
+    if (invalidToken) pending.error = 'invalid_token';
+    return pending;
+  }
+
   const effectiveNow = Math.max(nowValue, stored.lastSeenAt);
   const trialMs = TRIAL_DAYS * DAY_MS;
   const elapsed = effectiveNow - stored.firstRunAt;
@@ -445,6 +456,16 @@ async function prepareLicense(deps: LicenseDeps): Promise<Prepared> {
 
 export async function initLicense(deps: LicenseDeps = {}): Promise<LicenseState> {
   return (await prepareLicense(deps)).state;
+}
+
+export async function startTrial(deps: LicenseDeps = {}): Promise<LicenseState> {
+  const { state: current, stored } = await prepareLicense(deps);
+  if (stored.license !== undefined) return current;
+  if (stored.firstRunAt > 0) return current;
+  const nowValue = (deps.now ?? Date.now)();
+  stored.firstRunAt = Math.max(nowValue, stored.lastSeenAt);
+  persist(deps.storage ?? defaultStorage, stored);
+  return buildState(stored, nowValue, false);
 }
 
 interface JsonResponse {
@@ -658,7 +679,7 @@ export function getDeviceName(): string {
 
 export function createLicenseController(deps: LicenseDeps = {}): LicenseController {
   let state: LicenseState = {
-    status: 'trial',
+    status: 'pending',
     daysLeft: TRIAL_DAYS,
     firstRunAt: 0,
     deviceId: '',
@@ -680,6 +701,12 @@ export function createLicenseController(deps: LicenseDeps = {}): LicenseControll
 
   return {
     init,
+    async startTrial(): Promise<LicenseState> {
+      if (!initialized) await init();
+      const next = await startTrial(deps);
+      setState(next);
+      return next;
+    },
     getState: () => state,
     subscribe(listener: (state: LicenseState) => void): () => void {
       listeners.add(listener);

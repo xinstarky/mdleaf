@@ -748,6 +748,16 @@ const EN: Record<string, string> = {
   '本设备授权已失效，请重新激活':
     'This device’s license is no longer active; please activate again',
   '操作失败，请稍后重试': 'Operation failed. Please try again later.',
+  '欢迎使用 Mdleaf': 'Welcome to Mdleaf',
+  同意并开始试用: 'Agree and start trial',
+  输入授权码激活: 'Activate with a license key',
+  '本软件提供 {days} 天免费试用。试用期间可使用全部功能；试用结束后将进入只读模式，需要激活授权码才能继续使用。':
+    'This app offers a {days}-day free trial with full access to all features. After the trial ends, the app becomes read-only until you activate a license key.',
+  试用未开始: 'Trial not started',
+  '同意试用后可开始 {days} 天免费试用，也可以直接输入授权码激活。':
+    'Agree to the trial to start your {days}-day free trial, or activate with a license key now.',
+  请先同意试用或激活授权码: 'Agree to the trial or activate a license key first',
+  '已开始 {days} 天免费试用': 'Started your {days}-day free trial',
 };
 
 let current: UiLanguage = 'zh';
@@ -828,6 +838,7 @@ const CHROME_SELECTORS = [
   '#export-theme-dialog',
   '#preview-toolbar',
   '#confirm-dialog',
+  '#trial-dialog',
   '#presentation',
   '#focus-exit',
   '#lightbox',
