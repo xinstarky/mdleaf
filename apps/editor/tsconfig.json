@@ -1,0 +1,12 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "paths": {
+      "@mdleaf/core": ["../../packages/core/src/index.ts"],
+      "@mdleaf/plugins": ["../../packages/plugins/src/index.ts"]
+    }
+  },
+  "include": ["src", "test"]
+}

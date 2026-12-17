@@ -1,0 +1,410 @@
+// @vitest-environment happy-dom
+import { afterEach, describe, expect, it } from 'vitest';
+import indexHtml from '../index.html?raw';
+import {
+  resolveUiLanguage,
+  searchPhrases,
+  setUiLanguage,
+  t,
+  translateStaticDom,
+} from '../src/i18n.js';
+
+afterEach(() => {
+  setUiLanguage('zh');
+  document.body.replaceChildren();
+});
+
+describe('i18n', () => {
+  it('中文界面直接使用原文', () => {
+    expect(t('保存')).toBe('保存');
+    expect(t('行 {line}，列 {column}', { line: 3, column: 7 })).toBe('行 3，列 7');
+  });
+
+  it('英文界面翻译文案并填充占位符', () => {
+    setUiLanguage('en');
+    expect(t('保存')).toBe('Save');
+    expect(t('行 {line}，列 {column}', { line: 3, column: 7 })).toBe('Line 3, Column 7');
+    expect(t('“{name}”有未保存的修改，关闭后这些修改会丢失。继续吗？', { name: 'a.md' })).toBe(
+      '“a.md” has unsaved changes that will be lost. Continue?',
+    );
+  });
+
+  it('缺少翻译时回退到中文', () => {
+    setUiLanguage('en');
+    expect(t('这段文案还没有英文')).toBe('这段文案还没有英文');
+  });
+
+  it('AI 写作文案与设置分组有英文映射', () => {
+    setUiLanguage('en');
+    expect(t('AI 写作助手')).toBe('AI Writing Assistant');
+    expect(t('AI 润色')).toBe('AI Polish');
+    expect(t('翻译与 AI 服务')).toBe('Translation & AI');
+    expect(
+      t('{action} · {scope} · {count} 字符', { action: 'Polish', scope: 'Selection', count: 3 }),
+    ).toBe('Polish · Selection · 3 characters');
+    expect(t('原文 · {scope}', { scope: 'Selection' })).toBe('Source · Selection');
+  });
+
+  it('朗读与桌面窗口文案有英文映射', () => {
+    setUiLanguage('en');
+    expect(t('朗读')).toBe('Read aloud');
+    expect(t('朗读控制')).toBe('Read aloud controls');
+    expect(t('正在朗读')).toBe('Reading aloud');
+    expect(t('朗读已暂停')).toBe('Read aloud paused');
+    expect(t('暂停')).toBe('Pause');
+    expect(t('停止')).toBe('Stop');
+    expect(t('朗读 / 停止朗读')).toBe('Read aloud / Stop reading');
+    expect(t('暂停 / 继续朗读')).toBe('Pause / Resume reading');
+    expect(t('当前环境不支持语音朗读')).toBe('Speech reading is not supported in this environment');
+    expect(t('没有可朗读的内容')).toBe('Nothing to read aloud');
+    expect(t('朗读失败')).toBe('Failed to read aloud');
+    expect(t('桌面窗口')).toBe('Desktop window');
+    expect(t('窗口置顶')).toBe('Always on top');
+    expect(t('让 Mdleaf 窗口始终显示在其他窗口之上（仅桌面端生效）')).toBe(
+      'Keep the Mdleaf window above all other windows (desktop app only)',
+    );
+    expect(t('关闭时最小化到托盘')).toBe('Minimize to tray on close');
+    expect(t('点击窗口关闭按钮时隐藏到系统托盘；可从托盘图标重新打开或退出')).toBe(
+      'Hide to the system tray when the window close button is clicked; reopen from the tray icon or quit from the tray menu',
+    );
+    expect(t('最小化到托盘失败：{error}', { error: 'boom' })).toBe(
+      'Failed to minimize to tray: boom',
+    );
+  });
+
+  it('解析语言偏好', () => {
+    expect(resolveUiLanguage('zh')).toBe('zh');
+    expect(resolveUiLanguage('en')).toBe('en');
+    expect(['zh', 'en']).toContain(resolveUiLanguage('system'));
+  });
+
+  it('查找面板 phrases 随界面语言切换', () => {
+    setUiLanguage('zh');
+    expect(searchPhrases()).toMatchObject({
+      Find: '查找',
+      Replace: '替换',
+      'replace all': '全部替换',
+      close: '关闭',
+      'replaced match on line $': '已替换第 $ 行的匹配',
+    });
+
+    setUiLanguage('en');
+    expect(searchPhrases()).toMatchObject({
+      Find: 'Find',
+      Replace: 'Replace',
+      next: 'Next',
+      'match case': 'Match case',
+      'replace all': 'Replace all',
+      close: 'Close',
+      'replaced match on line $': 'Replaced match on line $',
+      'replaced $ matches': 'Replaced $ matches',
+    });
+  });
+
+  it('静态界面随语言切换，可重复切换', () => {
+    document.body.innerHTML =
+      '<div id="titlebar"><button id="save" title="保存">保存</button></div>';
+    const button = document.querySelector<HTMLButtonElement>('#save');
+
+    translateStaticDom();
+    expect(button?.textContent).toBe('保存');
+    expect(button?.title).toBe('保存');
+
+    setUiLanguage('en');
+    translateStaticDom();
+    expect(button?.textContent).toBe('Save');
+    expect(button?.title).toBe('Save');
+    expect(document.documentElement.lang).toBe('en');
+
+    setUiLanguage('zh');
+    translateStaticDom();
+    expect(button?.textContent).toBe('保存');
+    expect(button?.title).toBe('保存');
+    expect(document.documentElement.lang).toBe('zh-CN');
+  });
+
+  it('不翻译编辑器与预览里的用户内容', () => {
+    document.body.innerHTML = '<div id="preview">保存</div>';
+    setUiLanguage('en');
+    translateStaticDom();
+    expect(document.querySelector('#preview')?.textContent).toBe('保存');
+  });
+
+  // 这些容器的静态 aria-label 曾经不在扫描集合里，英文界面下读屏仍会念出中文；
+  // 同时它们的子树全是用户内容（标签页文件名、大纲标题、预览正文），不能整块扫描。
+  it('真实界面的静态属性会被翻译，容器内的用户内容不会', () => {
+    const body = /<body[^>]*>([\s\S]*)<\/body>/iu.exec(indexHtml)?.[1] ?? '';
+    // 去掉外链与入口脚本：happy-dom 解析到 <script src> 会报无关的加载错误
+    document.body.innerHTML = body.replace(/<(link|script)\b[^>]*>/giu, '');
+    // 往三个容器里塞进与界面词条同名的用户内容
+    document.getElementById('tabbar')?.insertAdjacentHTML('beforeend', '<button>保存</button>');
+    document.getElementById('outline')?.insertAdjacentHTML('beforeend', '<a>预览</a>');
+    document.querySelector('#preview')?.insertAdjacentHTML('beforeend', '<p>设置</p>');
+
+    setUiLanguage('en');
+    translateStaticDom();
+
+    expect(document.getElementById('tabbar')?.getAttribute('aria-label')).toBe('Open documents');
+    expect(document.getElementById('outline-panel')?.getAttribute('aria-label')).toBe(
+      'Document outline',
+    );
+    expect(document.querySelector('#frontmatter-card h3')?.textContent).toBe('Document info');
+    expect(document.querySelector('.editor-pane')?.getAttribute('aria-label')).toBe(
+      'Markdown editor',
+    );
+    expect(document.querySelector('.preview-pane')?.getAttribute('aria-label')).toBe('Preview');
+    expect(document.getElementById('divider')?.getAttribute('aria-label')).toBe(
+      'Resize the editor and preview',
+    );
+    expect(document.getElementById('divider')?.getAttribute('title')).toBe(
+      'Drag to resize; double-click to reset',
+    );
+
+    // 用户内容保持原样
+    expect(document.querySelector('#tabbar button')?.textContent).toBe('保存');
+    expect(document.querySelector('#outline a')?.textContent).toBe('预览');
+    expect(document.querySelector('#preview p')?.textContent).toBe('设置');
+  });
+
+  it('翻译设置的服务商卡片与模型组合框文案会翻译，模型 ID 不会被误翻', () => {
+    const body = /<body[^>]*>([\s\S]*)<\/body>/iu.exec(indexHtml)?.[1] ?? '';
+    document.body.innerHTML = body.replace(/<(link|script)\b[^>]*>/giu, '');
+
+    setUiLanguage('en');
+    translateStaticDom();
+
+    const dialog = document.getElementById('settings-dialog');
+    expect(dialog?.textContent).toContain('Domestic services');
+    expect(dialog?.textContent).toContain('International services');
+    expect(dialog?.textContent).toContain('Local services');
+    expect(dialog?.textContent).toContain('Custom');
+    const custom = dialog?.querySelector('[data-translate-preset="custom"]');
+    expect(custom?.querySelector('.provider-name')?.textContent).toBe('Custom endpoint');
+    expect(custom?.querySelector('.provider-model')?.textContent).toBe('OpenAI-compatible');
+    const qwen = dialog?.querySelector('[data-translate-preset="qwen"]');
+    expect(qwen?.querySelector('.provider-name')?.textContent).toBe('Qwen');
+    expect(qwen?.querySelector('.provider-model')?.textContent).toBe('qwen3.5-plus');
+    const glm = dialog?.querySelector('[data-translate-preset="glm"] .provider-name');
+    expect(glm?.textContent).toBe('Zhipu GLM');
+    expect(document.getElementById('translate-model-toggle')?.getAttribute('aria-label')).toBe(
+      'Choose model',
+    );
+  });
+
+  it('工作区面板静态文案会被翻译，动态文件名不会被翻译', () => {
+    const body = /<body[^>]*>([\s\S]*)<\/body>/iu.exec(indexHtml)?.[1] ?? '';
+    document.body.innerHTML = body.replace(/<(link|script)\b[^>]*>/giu, '');
+    const tree = document.getElementById('workspace-tree');
+    tree?.insertAdjacentHTML('beforeend', '<button class="workspace-file">保存</button>');
+
+    setUiLanguage('en');
+    translateStaticDom();
+
+    expect(document.getElementById('workspace-title')?.textContent).toBe('Workspace');
+    expect(document.getElementById('workspace-refresh')?.textContent).toBe('Refresh');
+    expect(document.getElementById('workspace-close')?.textContent).toBe('Close');
+    expect(document.getElementById('workspace-refresh')?.getAttribute('title')).toBe('Refresh');
+    expect(document.getElementById('workspace-close')?.getAttribute('title')).toBe(
+      'Close workspace',
+    );
+    expect(tree?.getAttribute('aria-label')).toBe('Workspace files');
+    // 工作区里的文件名是用户内容，不能被当成界面文案翻译
+    expect(tree?.querySelector('button')?.textContent).toBe('保存');
+  });
+
+  it('历史版本对话框静态文案会翻译，动态列表与预览不会被误翻', () => {
+    const body = /<body[^>]*>([\s\S]*)<\/body>/iu.exec(indexHtml)?.[1] ?? '';
+    document.body.innerHTML = body.replace(/<(link|script)\b[^>]*>/giu, '');
+    const meta = document.getElementById('history-meta');
+    if (meta !== null) meta.textContent = '保存';
+    document
+      .getElementById('history-list')
+      ?.insertAdjacentHTML('beforeend', '<button>保存</button>');
+    document
+      .getElementById('history-preview')
+      ?.insertAdjacentHTML('beforeend', '<p title="保存">保存</p>');
+
+    setUiLanguage('en');
+    translateStaticDom();
+
+    expect(document.getElementById('history-dialog')?.getAttribute('aria-label')).toBe('History');
+    expect(document.querySelector('#history-dialog h2')?.textContent).toBe('History');
+    expect(document.getElementById('history-empty')?.textContent).toBe('No history versions yet');
+    expect(document.getElementById('history-close')?.getAttribute('aria-label')).toBe(
+      'Close history',
+    );
+    expect(document.getElementById('history-restore')?.textContent).toBe('Restore this version');
+    // 动态内容保持原样
+    expect(meta?.textContent).toBe('保存');
+    expect(document.querySelector('#history-list button')?.textContent).toBe('保存');
+    expect(document.querySelector('#history-preview p')?.textContent).toBe('保存');
+    expect(document.querySelector('#history-preview p')?.getAttribute('title')).toBe('保存');
+  });
+
+  it('检查对话框静态文案会翻译，动态问题列表不会被误翻', () => {
+    const body = /<body[^>]*>([\s\S]*)<\/body>/iu.exec(indexHtml)?.[1] ?? '';
+    document.body.innerHTML = body.replace(/<(link|script)\b[^>]*>/giu, '');
+    document
+      .getElementById('lint-list')
+      ?.insertAdjacentHTML('beforeend', '<button>标题缺少文字</button>');
+    document.querySelector('#lint-empty')?.removeAttribute('hidden');
+
+    setUiLanguage('en');
+    translateStaticDom();
+
+    expect(document.getElementById('lint-dialog')?.getAttribute('aria-label')).toBe(
+      'Markdown check',
+    );
+    expect(document.querySelector('#lint-dialog h2')?.textContent).toBe('Markdown check');
+    expect(document.getElementById('lint-close')?.getAttribute('aria-label')).toBe(
+      'Close Markdown check',
+    );
+    expect(document.getElementById('lint-empty')?.textContent).toBe('No issues found');
+    expect(document.getElementById('lint-cancel')?.textContent).toBe('Close');
+    expect(document.querySelector('#lint-list button')?.textContent).toBe('标题缺少文字');
+  });
+
+  it('分享与导出主题对话框文案会翻译，Gist 结果链接不会被误翻', () => {
+    const body = /<body[^>]*>([\s\S]*)<\/body>/iu.exec(indexHtml)?.[1] ?? '';
+    document.body.innerHTML = body.replace(/<(link|script)\b[^>]*>/giu, '');
+    const url = document.getElementById('share-result-url');
+    if (url !== null) url.textContent = '保存';
+
+    setUiLanguage('en');
+    translateStaticDom();
+
+    expect(document.querySelector('#settings-dialog h3:nth-of-type(1)')).not.toBeNull();
+    expect(document.getElementById('settings-dialog')?.textContent).toContain(
+      'Sharing & publishing',
+    );
+    expect(document.getElementById('github-token-toggle')?.getAttribute('aria-label')).toBe(
+      'Show GitHub token',
+    );
+    expect(document.getElementById('share-dialog')?.getAttribute('aria-label')).toBe(
+      'Share as Gist',
+    );
+    expect(document.getElementById('share-close')?.getAttribute('aria-label')).toBe(
+      'Close share dialog',
+    );
+    expect(document.getElementById('share-submit')?.textContent).toBe('Create Gist');
+    expect(document.getElementById('export-theme-dialog')?.getAttribute('aria-label')).toBe(
+      'Export themed HTML',
+    );
+    expect(document.getElementById('export-theme-run')?.textContent).toBe('Export');
+    // 结果链接是动态用户内容，不能被当成界面文案翻译
+    expect(url?.textContent).toBe('保存');
+  });
+
+  it('来回切换语言后静态属性回到中文', () => {
+    const body = /<body[^>]*>([\s\S]*)<\/body>/iu.exec(indexHtml)?.[1] ?? '';
+    // 去掉外链与入口脚本：happy-dom 解析到 <script src> 会报无关的加载错误
+    document.body.innerHTML = body.replace(/<(link|script)\b[^>]*>/giu, '');
+    const tabbar = document.getElementById('tabbar');
+
+    setUiLanguage('en');
+    translateStaticDom();
+    expect(tabbar?.getAttribute('aria-label')).toBe('Open documents');
+
+    setUiLanguage('zh');
+    translateStaticDom();
+    expect(tabbar?.getAttribute('aria-label')).toBe('打开的文档');
+  });
+
+  it('设置分类导航、排版小标题与自动保存提示有英文映射', () => {
+    const body = /<body[^>]*>([\s\S]*)<\/body>/iu.exec(indexHtml)?.[1] ?? '';
+    document.body.innerHTML = body.replace(/<(link|script)\b[^>]*>/giu, '');
+
+    setUiLanguage('en');
+    translateStaticDom();
+
+    const dialog = document.getElementById('settings-dialog');
+    const labels = [
+      ...(dialog?.querySelectorAll('[data-settings-tab] .settings-tab-label') ?? []),
+    ].map((node) => node.textContent);
+    expect(labels).toEqual([
+      'General',
+      'Appearance',
+      'Edit',
+      'Markdown & preview',
+      'Translation & AI',
+      'Sharing & publishing',
+      'License',
+    ]);
+    expect(dialog?.querySelector('.settings-nav')?.getAttribute('aria-label')).toBe(
+      'Settings categories',
+    );
+    const subheads = [...(dialog?.querySelectorAll('h4.setting-subhead') ?? [])].map(
+      (node) => node.textContent,
+    );
+    expect(subheads).toEqual(['Editor typography', 'Reading typography']);
+    expect(dialog?.querySelector('.sheet-foot-hint')?.textContent).toBe(
+      'Changes are saved automatically',
+    );
+    expect(t('通用')).toBe('General');
+    expect(t('设置分类')).toBe('Settings categories');
+    expect(t('翻译与 AI')).toBe('Translation & AI');
+    expect(t('编辑器排版')).toBe('Editor typography');
+    expect(t('阅读排版')).toBe('Reading typography');
+    expect(t('更改会自动保存')).toBe('Changes are saved automatically');
+  });
+
+  it('演示模式文案会翻译，幻灯片与页码里的动态内容不会被误翻', () => {
+    const body = /<body[^>]*>([\s\S]*)<\/body>/iu.exec(indexHtml)?.[1] ?? '';
+    document.body.innerHTML = body.replace(/<(link|script)\b[^>]*>/giu, '');
+    const slide = document.getElementById('presentation-slide');
+    slide?.insertAdjacentHTML('beforeend', '<p>保存</p>');
+    const counter = document.getElementById('presentation-counter');
+    if (counter !== null) counter.textContent = '第 1 / 2 页';
+
+    setUiLanguage('en');
+    translateStaticDom();
+
+    expect(document.getElementById('presentation')?.getAttribute('aria-label')).toBe(
+      'Presentation mode',
+    );
+    expect(document.getElementById('presentation-prev')?.textContent).toBe('Previous');
+    expect(document.getElementById('presentation-next')?.textContent).toBe('Next');
+    expect(document.getElementById('presentation-close')?.textContent).toBe('Exit presentation');
+    expect(document.querySelector('#shortcuts-dialog')?.textContent).toContain(
+      'Start presentation',
+    );
+    // 动态渲染的幻灯片与页码保持原样
+    expect(slide?.querySelector('p')?.textContent).toBe('保存');
+    expect(counter?.textContent).toBe('第 1 / 2 页');
+  });
+
+  it('许可与激活文案有英文映射，静态许可面板与横幅会翻译', () => {
+    const body = /<body[^>]*>([\s\S]*)<\/body>/iu.exec(indexHtml)?.[1] ?? '';
+    document.body.innerHTML = body.replace(/<(link|script)\b[^>]*>/giu, '');
+
+    setUiLanguage('en');
+    translateStaticDom();
+
+    expect(document.getElementById('license-banner-text')?.textContent).toBe(
+      'Trial ended — read-only mode',
+    );
+    expect(document.getElementById('license-banner-activate')?.textContent).toBe('Activate');
+    const panel = document.getElementById('settings-panel-license');
+    expect(panel?.querySelector('h3')?.textContent).toBe('License & activation');
+    expect(panel?.querySelector('label[for="license-email"]')?.textContent).toBe('License email');
+    expect(panel?.querySelector('label[for="license-key"]')?.textContent).toBe('License key');
+    expect(document.getElementById('license-activate')?.textContent).toBe('Activate');
+    expect(document.getElementById('license-deactivate')?.textContent).toBe('Unbind this device');
+    expect(panel?.querySelector('#license-buy-hint')?.textContent).toBe(
+      'Purchase channels are coming soon. Contact the developer to obtain a license key.',
+    );
+    expect(t('许可')).toBe('License');
+    expect(t('试用中 · 剩余 {days} 天', { days: 3 })).toBe('Trial · 3 days left');
+    expect(t('已激活 · {email}', { email: 'a@b.co' })).toBe('Activated · a@b.co');
+    expect(t('试用已结束，请激活后继续使用')).toBe('Trial ended — activate to continue');
+    expect(t('授权码或邮箱不正确')).toBe('Incorrect license key or email');
+    expect(t('该授权已绑定 {max} 台设备，请先解绑其中一台', { max: 2 })).toBe(
+      'This license is already active on 2 devices. Unbind one of them first.',
+    );
+    expect(t('网络连接失败，请稍后重试')).toBe(
+      'Network connection failed. Please try again later.',
+    );
+    expect(t('授权码格式不正确')).toBe('Invalid license key format');
+    expect(t('请输入正确的邮箱')).toBe('Enter a valid email address');
+  });
+});

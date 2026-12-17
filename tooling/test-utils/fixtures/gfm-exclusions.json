@@ -1,0 +1,63 @@
+{
+  "$comment": "排除清单 = 已知的、有意的、带理由的差异。gfm-official.test.ts 断言「实际失败集合 === 本清单集合」：清单外多出用例即回归，清单里有用例不再失败说明清单过期，两者都会让测试变红。禁止无条目静默跳过。",
+  "reasonCodes": {
+    "commonmark-version": "cmark-gfm 的 spec.txt:3 写明基于 CommonMark 0.29；这些用例与 CommonMark 0.31.2 官方固件的期望不一致，而 Mdleaf 与 0.31.2 逐字节一致。属上游版本差异，不是 Mdleaf 缺陷，禁止\"修\"",
+    "pending": "本阶段正在修，修完必须从清单删除",
+    "known-gap": "已确认与 cmark-gfm 不一致、但排到后续阶段的能力缺口；detail 必须写清归属阶段与剩余子项，禁止写「交下一阶段」这类会过期的措辞",
+    "scope-other-stage": "对应用例依赖其它包的实现（脚注在 packages/plugins），属 S5 范围",
+    "product-decision": "有意与 cmark-gfm 不同的产品决策，改动需先过决策。删除线即属此类：默认档位只认 `~~x~~`，避免用户文档里的 `~1~`、`a~b~c` 静默变删除线；官方语料的 `strikethrough` 标签映射到 `gfmStrikeGfm`（单波浪号档位）跑测，所以 #17/#18 已不再需要排除条目——语料口径与产品默认口径各自被测试钉住。",
+    "serializer-style": "结构正确，仅 HTML 属性书写形式不同（空值属性 disabled 与 disabled=\"\"）"
+  },
+  "gfm-spec.txt": {
+    "groups": [
+      {
+        "id": "commonmark-version",
+        "reasonCode": "commonmark-version",
+        "detail": "Emphasis 段的 9 例。审查员逐例用官方 0.31.2 固件反查（对应固件例号 389/417/425/426/427/464/465/466/468），同输入下 Mdleaf 输出与 0.31.2 期望完全相同，说明差异来自 cmark-gfm 仍跟 0.29",
+        "examples": [
+          398,
+          426,
+          434,
+          435,
+          436,
+          473,
+          474,
+          475,
+          477
+        ]
+      }
+    ]
+  },
+  "gfm-extensions.txt": {
+    "groups": [
+      {
+        "id": "autolink-scheme-and-host-rules",
+        "reasonCode": "known-gap",
+        "detail": "extensions #19 是一条多例合样本。S4b 修完边界族：显式 scheme 不要求主机名含点（`http://inlines`）、未配对右括号只剥末尾（#625/#628 同源）、`&字母;` 在末尾时截断（#626）、邮箱尾随 `-`/`_` 不成链（#631）。S4d 又修完三项：`mailto:` 不再吸收 `/path`（L11-13）、裸邮箱本地部分首字符必须是字母数字（L8 的 `a@b.com/c@d.com` 拆成两条，不再产出 `mailto:/c@d.com` 这种坏目标）、实体引用尾巴只在候选串末尾触发（中段 `&y;z=2` 保留整串）；mailto 形态的尾随 `-`/`_` 否决已与裸邮箱统一。以上均有 packages/core/test/gfm.test.ts 的逐条断言。**仍未修的 2 类子项**：(1) `xmpp:` 等其它 scheme 识别（L14-17，期望整条成链）；(2) `www.` 域名最后两段不得含下划线（L21-22，spec.txt:9209-9211）。建议归属 S5（与 packages/plugins 脚注同批），最终排期待项目经理确认。另记一处有意差异：本实现在 URL 末尾多剥一个左括号，上游 autolink_delim 不剥；两份语料都无该形态判例，说明见 presets/gfm.ts 的 trimUrl 注释。",
+        "examples": [
+          19
+        ]
+      },
+      {
+        "id": "footnotes-in-plugins",
+        "reasonCode": "scope-other-stage",
+        "detail": "期望输出是 cmark 的 footnotes 扩展 HTML；本项目脚注在 packages/plugins（S5 范围：重复 id、percent-encode、![^1]、合成节点 position）。其中 `![^1]` 已在 S5 修好（referenceRule 触发字符集改为 `[!`，在 `!` 处只认领一个字符再让 `[` 正常派发，见 packages/plugins/test/plugins.test.ts）。顺带记录一个**语料未覆盖**的形态：`![^1](x)`（label 已定义）在修后输出 `!<sup>1</sup>(x)` 而不再是图片——`!` 被脚注规则认领后，`(x)` 就失去了图片的目标部分。这是有意选择并由该测试文件钉住的，不是待修回归。剩余未做：重复 id 的多回链（#24）、label 的 percent-encode（#25）、合成 footnotes 段的 position（现为整篇范围，会让 validateTree 报同级乱序）。",
+        "examples": [
+          23,
+          24,
+          25
+        ]
+      },
+      {
+        "id": "checkbox-empty-attribute",
+        "reasonCode": "serializer-style",
+        "detail": "结构一致，仅 <input ... disabled> 与 cmark 的 disabled=\"\" 写法不同；改内核序列化器会影响 CommonMark 固件，不在本阶段",
+        "examples": [
+          28,
+          29,
+          30
+        ]
+      }
+    ]
+  }
+}

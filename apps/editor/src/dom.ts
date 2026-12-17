@@ -1,0 +1,313 @@
+import { t } from './i18n.js';
+
+/**
+ * 编辑器用到的 DOM 元素引用集中在这里。
+ * `main.ts` 只负责编排，元素缺失会在启动时立即报错。
+ */
+function byId<T extends HTMLElement>(id: string): T {
+  const node = document.getElementById(id);
+  if (node === null) throw new Error(t('缺少 DOM 节点 #{id}', { id }));
+  return node as T;
+}
+
+export const fileNameEl: HTMLSpanElement = byId<HTMLSpanElement>('file-name');
+export const dirtyDot: HTMLSpanElement = byId<HTMLSpanElement>('dirty-dot');
+export const docButton: HTMLButtonElement = byId<HTMLButtonElement>('doc-button');
+export const recentMenu: HTMLDivElement = byId<HTMLDivElement>('recent-menu');
+export const recentList: HTMLDivElement = byId<HTMLDivElement>('recent-list');
+export const menubar: HTMLElement = byId<HTMLElement>('menubar');
+export const menuGroups: HTMLElement[] = [...menubar.querySelectorAll<HTMLElement>('.menu-group')];
+export const menuTriggers: HTMLButtonElement[] = [
+  ...menubar.querySelectorAll<HTMLButtonElement>('.menu-trigger'),
+];
+export const menuRows: HTMLButtonElement[] = [
+  ...menubar.querySelectorAll<HTMLButtonElement>('.menu-row'),
+];
+export const windowMinimize: HTMLButtonElement = byId<HTMLButtonElement>('window-minimize');
+export const windowMaximize: HTMLButtonElement = byId<HTMLButtonElement>('window-maximize');
+export const windowClose: HTMLButtonElement = byId<HTMLButtonElement>('window-close');
+export const viewButtons: HTMLButtonElement[] = [
+  ...document.querySelectorAll<HTMLButtonElement>('.segmented [data-view]'),
+];
+export const outlineToggle: HTMLButtonElement = byId<HTMLButtonElement>('outline-toggle');
+export const outlineEl: HTMLDivElement = byId<HTMLDivElement>('outline');
+export const outlineFilter: HTMLInputElement = byId<HTMLInputElement>('outline-filter');
+export const outlineCount: HTMLSpanElement = byId<HTMLSpanElement>('outline-count');
+export const frontmatterCard: HTMLDivElement = byId<HTMLDivElement>('frontmatter-card');
+export const frontmatterEl: HTMLDListElement = byId<HTMLDListElement>('frontmatter');
+export const editorHost: HTMLDivElement = byId<HTMLDivElement>('editor');
+export const editorPane: HTMLElement | null = document.querySelector<HTMLElement>('.editor-pane');
+export const previewEl: HTMLDivElement = byId<HTMLDivElement>('preview');
+export const previewPane: HTMLElement = byId<HTMLElement>('preview-pane');
+export const previewOriginalButton: HTMLButtonElement =
+  byId<HTMLButtonElement>('preview-original-button');
+export const previewTranslatedButton: HTMLButtonElement = byId<HTMLButtonElement>(
+  'preview-translated-button',
+);
+export const previewTranslateLang: HTMLInputElement =
+  byId<HTMLInputElement>('preview-translate-lang');
+export const previewTranslationStatus: HTMLSpanElement = byId<HTMLSpanElement>(
+  'preview-translation-status',
+);
+export const previewRetranslate: HTMLButtonElement = byId<HTMLButtonElement>('preview-retranslate');
+export const previewExportBilingual: HTMLButtonElement = byId<HTMLButtonElement>(
+  'preview-export-bilingual',
+);
+export const panesEl: HTMLDivElement = byId<HTMLDivElement>('panes');
+export const divider: HTMLDivElement = byId<HTMLDivElement>('divider');
+export const emptyEditor: HTMLDivElement = byId<HTMLDivElement>('empty-editor');
+export const emptyPreview: HTMLDivElement = byId<HTMLDivElement>('empty-preview');
+export const emptySample: HTMLButtonElement = byId<HTMLButtonElement>('empty-sample');
+export const emptyOpen: HTMLButtonElement = byId<HTMLButtonElement>('empty-open');
+export const cursorPos: HTMLSpanElement = byId<HTMLSpanElement>('cursor-pos');
+export const statsEl: HTMLDivElement = byId<HTMLDivElement>('stats');
+export const saveStateEl: HTMLButtonElement = byId<HTMLButtonElement>('save-state');
+export const gfmBadge: HTMLButtonElement = byId<HTMLButtonElement>('gfm-badge');
+export const syncBadge: HTMLButtonElement = byId<HTMLButtonElement>('sync-badge');
+export const eolEl: HTMLSpanElement = byId<HTMLSpanElement>('eol');
+export const notice: HTMLDivElement = byId<HTMLDivElement>('notice');
+export const noticeText: HTMLSpanElement = byId<HTMLSpanElement>('notice-text');
+export const noticeAction: HTMLButtonElement = byId<HTMLButtonElement>('notice-action');
+export const noticeClose: HTMLButtonElement = byId<HTMLButtonElement>('notice-close');
+export const settingsButton: HTMLButtonElement = byId<HTMLButtonElement>('settings-button');
+export const shortcutsButton: HTMLButtonElement = byId<HTMLButtonElement>('shortcuts-button');
+export const themeButton: HTMLButtonElement = byId<HTMLButtonElement>('theme-button');
+export const searchButton: HTMLButtonElement = byId<HTMLButtonElement>('search-button');
+export const commandDialog: HTMLDialogElement = byId<HTMLDialogElement>('command-dialog');
+export const commandInput: HTMLInputElement = byId<HTMLInputElement>('command-input');
+export const commandList: HTMLDivElement = byId<HTMLDivElement>('command-list');
+export const settingsDialog: HTMLDialogElement = byId<HTMLDialogElement>('settings-dialog');
+export const shortcutsDialog: HTMLDialogElement = byId<HTMLDialogElement>('shortcuts-dialog');
+export const printDialog: HTMLDialogElement = byId<HTMLDialogElement>('print-dialog');
+export const printSheet: HTMLElement = byId<HTMLElement>('print-sheet');
+export const printDocumentEl: HTMLElement = byId<HTMLElement>('print-document');
+export const printTitle: HTMLElement = byId<HTMLElement>('print-title');
+export const printMeta: HTMLElement = byId<HTMLElement>('print-meta');
+export const printCancel: HTMLButtonElement = byId<HTMLButtonElement>('print-cancel');
+export const printConfirm: HTMLButtonElement = byId<HTMLButtonElement>('print-confirm');
+export const printOrientationButtons: HTMLButtonElement[] = [
+  ...document.querySelectorAll<HTMLButtonElement>('[data-print-orientation]'),
+];
+export const tableDialog: HTMLDialogElement = byId<HTMLDialogElement>('table-dialog');
+export const tableForm: HTMLFormElement = byId<HTMLFormElement>('table-form');
+export const tableGrid: HTMLDivElement = byId<HTMLDivElement>('table-grid');
+export const tableAddRow: HTMLButtonElement = byId<HTMLButtonElement>('table-add-row');
+export const tableAddCol: HTMLButtonElement = byId<HTMLButtonElement>('table-add-col');
+export const tableDelRow: HTMLButtonElement = byId<HTMLButtonElement>('table-del-row');
+export const tableDelCol: HTMLButtonElement = byId<HTMLButtonElement>('table-del-col');
+export const tableCancel: HTMLButtonElement = byId<HTMLButtonElement>('table-cancel');
+export const tableClose: HTMLButtonElement = byId<HTMLButtonElement>('table-close');
+export const linkDialog: HTMLDialogElement = byId<HTMLDialogElement>('link-dialog');
+export const linkForm: HTMLFormElement = byId<HTMLFormElement>('link-form');
+export const linkText: HTMLInputElement = byId<HTMLInputElement>('link-text');
+export const linkUrl: HTMLInputElement = byId<HTMLInputElement>('link-url');
+export const linkTitle: HTMLInputElement = byId<HTMLInputElement>('link-title');
+export const linkCancel: HTMLButtonElement = byId<HTMLButtonElement>('link-cancel');
+export const confirmDialog: HTMLDialogElement = byId<HTMLDialogElement>('confirm-dialog');
+export const csvDialog: HTMLDialogElement = byId<HTMLDialogElement>('csv-dialog');
+export const csvClose: HTMLButtonElement = byId<HTMLButtonElement>('csv-close');
+export const csvInput: HTMLTextAreaElement = byId<HTMLTextAreaElement>('csv-input');
+export const csvHeader: HTMLInputElement = byId<HTMLInputElement>('csv-header');
+export const csvError: HTMLParagraphElement = byId<HTMLParagraphElement>('csv-error');
+export const csvPreview: HTMLDivElement = byId<HTMLDivElement>('csv-preview');
+export const csvCancel: HTMLButtonElement = byId<HTMLButtonElement>('csv-cancel');
+export const csvInsert: HTMLButtonElement = byId<HTMLButtonElement>('csv-insert');
+export const translateDialog: HTMLDialogElement = byId<HTMLDialogElement>('translate-dialog');
+export const translateForm: HTMLFormElement = byId<HTMLFormElement>('translate-form');
+export const translateClose: HTMLButtonElement = byId<HTMLButtonElement>('translate-close');
+export const translateLanguage: HTMLInputElement = byId<HTMLInputElement>('translate-language');
+export const translateScopeSelection: HTMLInputElement = byId<HTMLInputElement>(
+  'translate-scope-selection',
+);
+export const translateScopeDocument: HTMLInputElement = byId<HTMLInputElement>(
+  'translate-scope-document',
+);
+export const translateScopeMeta: HTMLParagraphElement =
+  byId<HTMLParagraphElement>('translate-scope-meta');
+export const translateSource: HTMLDivElement = byId<HTMLDivElement>('translate-source');
+export const translateSourceLabel: HTMLSpanElement =
+  byId<HTMLSpanElement>('translate-source-label');
+export const translateSourceText: HTMLDivElement = byId<HTMLDivElement>('translate-source-text');
+export const translateStatus: HTMLParagraphElement = byId<HTMLParagraphElement>('translate-status');
+export const translateError: HTMLParagraphElement = byId<HTMLParagraphElement>('translate-error');
+export const translateLoading: HTMLDivElement = byId<HTMLDivElement>('translate-loading');
+export const translateResult: HTMLDivElement = byId<HTMLDivElement>('translate-result');
+export const translateResultTitle: HTMLParagraphElement =
+  byId<HTMLParagraphElement>('translate-result-title');
+export const translateResultPreview: HTMLDivElement = byId<HTMLDivElement>(
+  'translate-result-preview',
+);
+export const translateRunActions: HTMLDivElement = byId<HTMLDivElement>('translate-run-actions');
+export const translateResultActions: HTMLDivElement = byId<HTMLDivElement>(
+  'translate-result-actions',
+);
+export const translateCancel: HTMLButtonElement = byId<HTMLButtonElement>('translate-cancel');
+export const translateRun: HTMLButtonElement = byId<HTMLButtonElement>('translate-run');
+export const translateRetry: HTMLButtonElement = byId<HTMLButtonElement>('translate-retry');
+export const translateCopy: HTMLButtonElement = byId<HTMLButtonElement>('translate-copy');
+export const translateNewTab: HTMLButtonElement = byId<HTMLButtonElement>('translate-new-tab');
+export const translateApply: HTMLButtonElement = byId<HTMLButtonElement>('translate-apply');
+export const batchDialog: HTMLDialogElement = byId<HTMLDialogElement>('batch-dialog');
+export const batchClose: HTMLButtonElement = byId<HTMLButtonElement>('batch-close');
+export const batchLanguage: HTMLInputElement = byId<HTMLInputElement>('batch-language');
+export const batchSelectAll: HTMLInputElement = byId<HTMLInputElement>('batch-select-all');
+export const batchList: HTMLDivElement = byId<HTMLDivElement>('batch-list');
+export const batchError: HTMLParagraphElement = byId<HTMLParagraphElement>('batch-error');
+export const batchCancel: HTMLButtonElement = byId<HTMLButtonElement>('batch-cancel');
+export const batchRun: HTMLButtonElement = byId<HTMLButtonElement>('batch-run');
+export const translateBaseUrlInput: HTMLInputElement = byId<HTMLInputElement>('translate-base-url');
+export const translateModelInput: HTMLInputElement = byId<HTMLInputElement>('translate-model');
+export const translateModelToggle: HTMLButtonElement =
+  byId<HTMLButtonElement>('translate-model-toggle');
+export const translateApiKeyInput: HTMLInputElement = byId<HTMLInputElement>('translate-api-key');
+export const translateApiKeyToggle: HTMLButtonElement = byId<HTMLButtonElement>(
+  'translate-api-key-toggle',
+);
+export const githubTokenInput: HTMLInputElement = byId<HTMLInputElement>('github-token');
+export const githubTokenToggle: HTMLButtonElement = byId<HTMLButtonElement>('github-token-toggle');
+export const shareDialog: HTMLDialogElement = byId<HTMLDialogElement>('share-dialog');
+export const shareClose: HTMLButtonElement = byId<HTMLButtonElement>('share-close');
+export const shareFilenameInput: HTMLInputElement = byId<HTMLInputElement>('share-filename');
+export const shareDescriptionInput: HTMLInputElement = byId<HTMLInputElement>('share-description');
+export const sharePublicInput: HTMLInputElement = byId<HTMLInputElement>('share-public');
+export const shareError: HTMLParagraphElement = byId<HTMLParagraphElement>('share-error');
+export const shareStatus: HTMLParagraphElement = byId<HTMLParagraphElement>('share-status');
+export const shareResult: HTMLDivElement = byId<HTMLDivElement>('share-result');
+export const shareResultTitle: HTMLParagraphElement =
+  byId<HTMLParagraphElement>('share-result-title');
+export const shareResultUrl: HTMLParagraphElement = byId<HTMLParagraphElement>('share-result-url');
+export const shareOpenLink: HTMLButtonElement = byId<HTMLButtonElement>('share-open-link');
+export const shareCopyLink: HTMLButtonElement = byId<HTMLButtonElement>('share-copy-link');
+export const shareActions: HTMLDivElement = byId<HTMLDivElement>('share-actions');
+export const shareCancel: HTMLButtonElement = byId<HTMLButtonElement>('share-cancel');
+export const shareSubmit: HTMLButtonElement = byId<HTMLButtonElement>('share-submit');
+export const exportThemeDialog: HTMLDialogElement = byId<HTMLDialogElement>('export-theme-dialog');
+export const exportThemeClose: HTMLButtonElement = byId<HTMLButtonElement>('export-theme-close');
+export const exportThemeSelect: HTMLSelectElement = byId<HTMLSelectElement>('export-theme-select');
+export const exportThemeCancel: HTMLButtonElement = byId<HTMLButtonElement>('export-theme-cancel');
+export const exportThemeRun: HTMLButtonElement = byId<HTMLButtonElement>('export-theme-run');
+export const translateConfigStatus: HTMLParagraphElement =
+  byId<HTMLParagraphElement>('translate-config-status');
+export const translateTestButton: HTMLButtonElement =
+  byId<HTMLButtonElement>('translate-test-button');
+export const translateTestStatus: HTMLSpanElement = byId<HTMLSpanElement>('translate-test-status');
+export const translatePresetButtons: HTMLButtonElement[] = [
+  ...document.querySelectorAll<HTMLButtonElement>('[data-translate-preset]'),
+];
+export const aiDialog: HTMLDialogElement = byId<HTMLDialogElement>('ai-dialog');
+export const aiClose: HTMLButtonElement = byId<HTMLButtonElement>('ai-close');
+export const aiMeta: HTMLParagraphElement = byId<HTMLParagraphElement>('ai-meta');
+export const aiSource: HTMLDivElement = byId<HTMLDivElement>('ai-source');
+export const aiSourceLabel: HTMLSpanElement = byId<HTMLSpanElement>('ai-source-label');
+export const aiSourceText: HTMLDivElement = byId<HTMLDivElement>('ai-source-text');
+export const aiLoading: HTMLDivElement = byId<HTMLDivElement>('ai-loading');
+export const aiError: HTMLParagraphElement = byId<HTMLParagraphElement>('ai-error');
+export const aiResult: HTMLDivElement = byId<HTMLDivElement>('ai-result');
+export const aiResultTitle: HTMLParagraphElement = byId<HTMLParagraphElement>('ai-result-title');
+export const aiResultPreview: HTMLDivElement = byId<HTMLDivElement>('ai-result-preview');
+export const aiRunActions: HTMLDivElement = byId<HTMLDivElement>('ai-run-actions');
+export const aiResultActions: HTMLDivElement = byId<HTMLDivElement>('ai-result-actions');
+export const aiCancel: HTMLButtonElement = byId<HTMLButtonElement>('ai-cancel');
+export const aiRun: HTMLButtonElement = byId<HTMLButtonElement>('ai-run');
+export const aiRetry: HTMLButtonElement = byId<HTMLButtonElement>('ai-retry');
+export const aiCopy: HTMLButtonElement = byId<HTMLButtonElement>('ai-copy');
+export const aiNewTab: HTMLButtonElement = byId<HTMLButtonElement>('ai-new-tab');
+export const aiApply: HTMLButtonElement = byId<HTMLButtonElement>('ai-apply');
+export const confirmTitle: HTMLHeadingElement = byId<HTMLHeadingElement>('confirm-title');
+export const confirmMessage: HTMLParagraphElement = byId<HTMLParagraphElement>('confirm-message');
+export const confirmOk: HTMLButtonElement = byId<HTMLButtonElement>('confirm-ok');
+export const confirmCancel: HTMLButtonElement = byId<HTMLButtonElement>('confirm-cancel');
+export const resetSettings: HTMLButtonElement = byId<HTMLButtonElement>('reset-settings');
+export const headingTool: HTMLButtonElement = byId<HTMLButtonElement>('heading-tool');
+export const headingMenu: HTMLDivElement = byId<HTMLDivElement>('heading-menu');
+export const historyDialog: HTMLDialogElement = byId<HTMLDialogElement>('history-dialog');
+export const historyClose: HTMLButtonElement = byId<HTMLButtonElement>('history-close');
+export const historyMeta: HTMLParagraphElement = byId<HTMLParagraphElement>('history-meta');
+export const historyEmpty: HTMLParagraphElement = byId<HTMLParagraphElement>('history-empty');
+export const historyBody: HTMLDivElement = byId<HTMLDivElement>('history-body');
+export const historyList: HTMLDivElement = byId<HTMLDivElement>('history-list');
+export const historyPreview: HTMLDivElement = byId<HTMLDivElement>('history-preview');
+export const historyClear: HTMLButtonElement = byId<HTMLButtonElement>('history-clear');
+export const historyCancel: HTMLButtonElement = byId<HTMLButtonElement>('history-cancel');
+export const historyCopy: HTMLButtonElement = byId<HTMLButtonElement>('history-copy');
+export const historyRestore: HTMLButtonElement = byId<HTMLButtonElement>('history-restore');
+export const lintDialog: HTMLDialogElement = byId<HTMLDialogElement>('lint-dialog');
+export const lintClose: HTMLButtonElement = byId<HTMLButtonElement>('lint-close');
+export const lintMeta: HTMLParagraphElement = byId<HTMLParagraphElement>('lint-meta');
+export const lintEmpty: HTMLParagraphElement = byId<HTMLParagraphElement>('lint-empty');
+export const lintList: HTMLDivElement = byId<HTMLDivElement>('lint-list');
+export const lintCancel: HTMLButtonElement = byId<HTMLButtonElement>('lint-cancel');
+export const imageInput: HTMLInputElement = byId<HTMLInputElement>('image-input');
+export const tabbar: HTMLDivElement = byId<HTMLDivElement>('tabbar');
+export const presentationOverlay: HTMLDivElement = byId<HTMLDivElement>('presentation');
+export const presentationSlide: HTMLDivElement = byId<HTMLDivElement>('presentation-slide');
+export const presentationCounter: HTMLSpanElement = byId<HTMLSpanElement>('presentation-counter');
+export const presentationProgressBar: HTMLSpanElement = byId<HTMLSpanElement>(
+  'presentation-progress-bar',
+);
+export const presentationPrev: HTMLButtonElement = byId<HTMLButtonElement>('presentation-prev');
+export const presentationNext: HTMLButtonElement = byId<HTMLButtonElement>('presentation-next');
+export const presentationClose: HTMLButtonElement = byId<HTMLButtonElement>('presentation-close');
+export const focusExit: HTMLButtonElement = byId<HTMLButtonElement>('focus-exit');
+export const lightbox: HTMLDivElement = byId<HTMLDivElement>('lightbox');
+export const lightboxImage: HTMLImageElement | null =
+  lightbox.querySelector<HTMLImageElement>('img');
+export const lightboxClose: HTMLButtonElement = byId<HTMLButtonElement>('lightbox-close');
+export const outlineBackdrop: HTMLDivElement = byId<HTMLDivElement>('outline-backdrop');
+export const workspacePanel: HTMLElement = byId<HTMLElement>('workspace-panel');
+export const workspaceTitle: HTMLElement = byId<HTMLElement>('workspace-title');
+export const workspaceStatus: HTMLElement = byId<HTMLElement>('workspace-status');
+export const workspaceTree: HTMLElement = byId<HTMLElement>('workspace-tree');
+export const workspaceRefresh: HTMLButtonElement = byId<HTMLButtonElement>('workspace-refresh');
+export const workspaceClose: HTMLButtonElement = byId<HTMLButtonElement>('workspace-close');
+export const workspaceSearchInput: HTMLInputElement =
+  byId<HTMLInputElement>('workspace-search-input');
+export const workspaceCaseToggle: HTMLInputElement =
+  byId<HTMLInputElement>('workspace-case-toggle');
+export const workspaceSearchStatus: HTMLElement = byId<HTMLElement>('workspace-search-status');
+export const workspaceSearchResults: HTMLElement = byId<HTMLElement>('workspace-search-results');
+export const settingInputs: (HTMLInputElement | HTMLTextAreaElement)[] = [
+  ...document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>(
+    'input[data-setting], textarea[data-setting]',
+  ),
+];
+export const customCssInput: HTMLTextAreaElement = byId<HTMLTextAreaElement>('custom-css-input');
+export const customCssImport: HTMLButtonElement = byId<HTMLButtonElement>('custom-css-import');
+export const customCssClear: HTMLButtonElement = byId<HTMLButtonElement>('custom-css-clear');
+export const customCssFile: HTMLInputElement = byId<HTMLInputElement>('custom-css-file');
+export const customCssStatus: HTMLParagraphElement =
+  byId<HTMLParagraphElement>('custom-css-status');
+export const ttsBar: HTMLDivElement = byId<HTMLDivElement>('tts-bar');
+export const ttsStatus: HTMLSpanElement = byId<HTMLSpanElement>('tts-status');
+export const ttsPause: HTMLButtonElement = byId<HTMLButtonElement>('tts-pause');
+export const ttsStop: HTMLButtonElement = byId<HTMLButtonElement>('tts-stop');
+export const translateSettingInputs: (HTMLInputElement | HTMLTextAreaElement)[] = [
+  ...document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>(
+    'input[data-translate-setting], textarea[data-translate-setting]',
+  ),
+];
+export const themeChoices: HTMLButtonElement[] = [
+  ...document.querySelectorAll<HTMLButtonElement>('[data-theme-choice]'),
+];
+export const licenseBanner: HTMLDivElement = byId<HTMLDivElement>('license-banner');
+export const licenseBannerText: HTMLSpanElement = byId<HTMLSpanElement>('license-banner-text');
+export const licenseBannerActivate: HTMLButtonElement =
+  byId<HTMLButtonElement>('license-banner-activate');
+export const licenseBannerBuy: HTMLButtonElement = byId<HTMLButtonElement>('license-banner-buy');
+export const licenseStatusText: HTMLParagraphElement =
+  byId<HTMLParagraphElement>('license-status-text');
+export const licenseStatusNote: HTMLParagraphElement =
+  byId<HTMLParagraphElement>('license-status-note');
+export const licenseActivatedMeta: HTMLParagraphElement =
+  byId<HTMLParagraphElement>('license-activated-meta');
+export const licenseBuyLink: HTMLButtonElement = byId<HTMLButtonElement>('license-buy-link');
+export const licenseBuyHint: HTMLParagraphElement = byId<HTMLParagraphElement>('license-buy-hint');
+export const licenseEmail: HTMLInputElement = byId<HTMLInputElement>('license-email');
+export const licenseKey: HTMLInputElement = byId<HTMLInputElement>('license-key');
+export const licenseActivate: HTMLButtonElement = byId<HTMLButtonElement>('license-activate');
+export const licenseDeactivate: HTMLButtonElement = byId<HTMLButtonElement>('license-deactivate');
+export const licenseMessage: HTMLParagraphElement = byId<HTMLParagraphElement>('license-message');
+export const licenseDeviceName: HTMLParagraphElement =
+  byId<HTMLParagraphElement>('license-device-name');
+export const licenseDevicesNote: HTMLParagraphElement =
+  byId<HTMLParagraphElement>('license-devices-note');

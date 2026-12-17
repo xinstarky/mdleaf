@@ -1,0 +1,2599 @@
+use serde::Deserialize;
+use std::ffi::OsString;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use tauri::menu::{Menu, MenuItem};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use tauri::{AppHandle, DragDropEvent, Emitter, Manager};
+use tauri_plugin_dialog::DialogExt;
+use tauri_plugin_window_state::StateFlags;
+
+/// 单文件读写上限；前端插入图片另有 5MB 限制，这里只做兜底。
+const MAX_TEXT_BYTES: u64 = 32 * 1024 * 1024;
+const MAX_BINARY_BYTES: u64 = 20 * 1024 * 1024;
+
+const TEXT_EXTENSIONS: [&str; 5] = ["md", "markdown", "mdx", "txt", "html"];
+const BINARY_EXTENSIONS: [&str; 8] = ["png", "jpg", "jpeg", "gif", "webp", "svg", "bmp", "avif"];
+const MARKDOWN_EXTENSIONS: [&str; 4] = ["md", "markdown", "mdx", "txt"];
+const HTML_EXTENSIONS: [&str; 2] = ["html", "htm"];
+
+/// 授权条目的持久化与内存上限，避免这份清单无限增长。
+const GRANT_LIMIT: usize = 64;
+
+/// 工作区文件树的遍历限制：目录递归层数与收集到的文件数上限。
+const WORKSPACE_MAX_DEPTH: usize = 8;
+const WORKSPACE_MAX_FILES: usize = 2000;
+
+/// 工作区全文搜索的上限：总匹配条数、单文件跳过阈值与预览片段最大字符数。
+const WORKSPACE_SEARCH_MAX_MATCHES: usize = 500;
+const WORKSPACE_SEARCH_MAX_BYTES: u64 = 2 * 1024 * 1024;
+const WORKSPACE_PREVIEW_MAX_CHARS: usize = 240;
+
+/// 路径不存在时，向上寻找真实祖先目录的最大层数。
+///
+/// 不设上界的后果（S3 审查 B1，审查员用独立 rustc 探针复现）：
+/// `C:\definitely\not\here\a\b\c.md` 会把 `C:\` 整棵授权，
+/// `C:\Windows\Nope\deep\x.md` 会授权 `C:\Windows`。今天的调用方交来的都是
+/// 操作系统给的真实路径所以触不到，但这是潜伏的越权放大器，必须设界。
+const GRANT_ANCESTOR_LIMIT: usize = 4;
+
+/// 授权记录：目录级（读写）或文件级（精确一个文件）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Grant {
+    /// 该目录及其子树可读写
+    Dir(PathBuf),
+    /// 只有这个文件可读写
+    File(PathBuf),
+}
+
+/// 用户亲手交给应用的东西（系统对话框选择、拖放、命令行、文件关联）。
+///
+/// 为什么要在 Rust 侧自己把关：Tauri v2 的 capability 只约束**插件命令**，
+/// 应用自带的 `read_text` / `write_text` 对同 origin 的任意脚本都可调用。
+/// 一旦文档拿到脚本执行（历史上有过这条路），全盘任意 .md 可读、
+/// 任意无扩展名文件可写（启动目录、`~/.bashrc`）就是本地文件读写 + 持久化。
+/// 所以路径在 canonicalize 解析符号链接之后，还必须落在授权范围内。
+///
+/// 三个清单的语义差别（S3 审查 B3）：
+/// - `dirs`：读写目录，**只从对话框来**（用户在系统对话框里真的选过这个目录里的文件）。
+/// - `read_dirs`：只读目录，来自拖放 / 命令行 / 文件关联入口的父目录，
+///   为的是「拖进来的 .md 引用同目录相对图片」还能显示；写不进去，
+///   要写必须由用户走一次保存对话框。
+/// - `files`：精确到文件的授权，任何入口都会带上（用户亲手给过这个文件），
+///   也是目录越界时的降级形态。
+#[derive(Default)]
+struct Grants {
+    dirs: Mutex<Vec<PathBuf>>,
+    read_dirs: Mutex<Vec<PathBuf>>,
+    files: Mutex<Vec<PathBuf>>,
+    /// 跨重启保留清单的位置；拿不到数据目录时只在内存里生效
+    store: Mutex<Option<PathBuf>>,
+}
+
+/// Windows 下 `Path::starts_with` 区分大小写：`C:\Docs` 与 `C:\docs` 判不相等。
+/// 这只会**误拒**不会误放，但对用户就是「明明开过这个目录却写不进去」，
+/// 而且将来若有调用方交出未经 canonicalize 的路径，问题会更隐蔽。
+/// 比较一律走这个键：统一分隔符、去掉 Windows 的 `\\?\` 逐字前缀，Windows 再统一大小写。
+fn comparable(path: &Path) -> String {
+    let mut text = path.to_string_lossy().replace('\\', "/");
+    // canonicalize 在 Windows 上会加 \\?\ 前缀，不剥掉就没法与手工拼出来的路径比较
+    if let Some(rest) = text.strip_prefix("//?/") {
+        text = rest.to_string();
+    }
+    if cfg!(windows) {
+        text.to_ascii_lowercase()
+    } else {
+        text
+    }
+}
+
+/// 清单条目是否被换成了链接（符号链接或目录 junction）。
+///
+/// `symlink_metadata` 能直接认出符号链接；Windows 的 junction 在部分版本上
+/// 不被 `is_symlink()` 认出来，所以再加一条：canonical 结果若与「父目录 canonical + 原名」
+/// 不一致，说明末段被文件系统重写成了别处。
+fn persisted_entry_is_link(path: &Path, canonical: &Path) -> bool {
+    if let Ok(meta) = fs::symlink_metadata(path) {
+        if meta.file_type().is_symlink() {
+            return true;
+        }
+    }
+    let Some(parent) = path.parent().and_then(|parent| parent.canonicalize().ok()) else {
+        return false;
+    };
+    let Some(name) = path.file_name() else {
+        return false;
+    };
+    comparable(&parent.join(name)) != comparable(canonical)
+}
+
+/// 用户主目录。标准库没有跨平台的 home，只能读环境变量（与 `dirs` crate 的做法一致）。
+fn home_dir() -> Option<PathBuf> {
+    std::env::var_os("HOME")
+        .or_else(|| std::env::var_os("USERPROFILE"))
+        .map(PathBuf::from)
+}
+
+/// 不能整棵交给应用的目录：盘根（含 UNC 根）与用户主目录。
+/// 编辑器需要的授权范围永远是"某个项目目录"，家目录与盘根都不是。
+fn too_broad(canonical_dir: &Path) -> bool {
+    if canonical_dir.parent().is_none() {
+        return true;
+    }
+    home_dir()
+        .and_then(|home| home.canonicalize().ok())
+        .is_some_and(|home| comparable(&home) == comparable(canonical_dir))
+}
+
+/// canonical 后的文件是否落在给定目录集合的子树内。
+/// `parent == dir` 也算命中（文件就躺在授权目录里）；按路径**组件**比较，
+/// 所以 `/docs` 不会命中 `/docsearch`。
+fn within_any(granted: &[PathBuf], canonical_file: &Path) -> bool {
+    let Some(parent) = canonical_file.parent() else {
+        return false;
+    };
+    let parent = comparable(parent);
+    granted.iter().any(|dir| {
+        let dir = comparable(dir);
+        parent == dir || parent.strip_prefix(&format!("{dir}/")).is_some()
+    })
+}
+
+fn includes_exact(list: &[PathBuf], canonical_file: &Path) -> bool {
+    let key = comparable(canonical_file);
+    list.iter().any(|item| comparable(item) == key)
+}
+
+/// 该目录是否已经落在某个授权目录的子树内（含自身）。
+/// 用于约束「回溯授权」的落点：回溯只允许进入既有范围，不能凭空开出一片新地盘。
+fn covered(list: &[PathBuf], dir: &Path) -> bool {
+    let key = comparable(dir);
+    list.iter().any(|item| {
+        let grant = comparable(item);
+        key == grant || key.strip_prefix(&format!("{grant}/")).is_some()
+    })
+}
+
+fn lock_list(slot: &Mutex<Vec<PathBuf>>) -> std::sync::MutexGuard<'_, Vec<PathBuf>> {
+    // 中毒的锁里数据仍然完整，用它继续判断比 panic 更合适
+    slot.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// 追加一条授权并保持**插入顺序**，超出上限时淘汰最旧的。
+///
+/// 早先用 `HashSet::iter().take(64)` 截断（S3 审查 B2）：HashSet 迭代序不确定，
+/// 可能把**刚授权**的目录淘汰掉，用户侧表现成随机的「明明选过这个目录却保存失败」。
+/// 重复授权算「最近使用过」，移到末尾，不会被下一步的淘汰波及。
+fn push_grant(slot: &Mutex<Vec<PathBuf>>, value: PathBuf) {
+    let mut list = lock_list(slot);
+    let key = comparable(&value);
+    if let Some(at) = list.iter().position(|item| comparable(item) == key) {
+        list.remove(at);
+    }
+    list.push(value);
+    while list.len() > GRANT_LIMIT {
+        list.remove(0);
+    }
+}
+
+impl Grants {
+    /// 载入上次会话留下的授权清单。
+    ///
+    /// 清单是磁盘上的普通文本，同用户的其它进程可以改写它。因此载入时：
+    /// - 条目必须是**当前仍真实存在**的目录 / 文件；
+    /// - 条目本身不得是符号链接或 junction（S3 审查 B10）——否则把清单里某项
+    ///   换成一个指向家目录的链接，就能借"恢复上次会话"拿到越界授权；
+    /// - 每类条目各自受 `GRANT_LIMIT` 限制。
+    fn with_store(store: Option<PathBuf>) -> Self {
+        let mut dirs: Vec<PathBuf> = Vec::new();
+        let mut read_dirs: Vec<PathBuf> = Vec::new();
+        let mut files: Vec<PathBuf> = Vec::new();
+        if let Some(text) = store
+            .as_ref()
+            .and_then(|file| fs::read_to_string(file).ok())
+        {
+            for line in text.lines().filter(|line| !line.is_empty()) {
+                // 旧格式（无前缀）整行是目录，按读写目录载入
+                let (kind, raw) = match line.as_bytes().first() {
+                    Some(b'd') if line.starts_with("d ") => ('d', &line[2..]),
+                    Some(b'r') if line.starts_with("r ") => ('r', &line[2..]),
+                    Some(b'f') if line.starts_with("f ") => ('f', &line[2..]),
+                    _ => ('d', line),
+                };
+                let path = Path::new(raw);
+                let Ok(canonical) = path.canonicalize() else {
+                    continue;
+                };
+                // 链接条目直接丢弃：清单可被同用户进程改写，跟随链接等于把授权交给改写者
+                if persisted_entry_is_link(path, &canonical) {
+                    continue;
+                }
+                let bucket = match kind {
+                    'f' => {
+                        if !canonical.is_file() {
+                            continue;
+                        }
+                        &mut files
+                    }
+                    'r' => {
+                        if !canonical.is_dir() || too_broad(&canonical) {
+                            continue;
+                        }
+                        &mut read_dirs
+                    }
+                    _ => {
+                        if !canonical.is_dir() || too_broad(&canonical) {
+                            continue;
+                        }
+                        &mut dirs
+                    }
+                };
+                let key = comparable(&canonical);
+                if !bucket.iter().any(|item| comparable(item) == key) {
+                    bucket.push(canonical);
+                    bucket.truncate(GRANT_LIMIT);
+                }
+            }
+        }
+        Self {
+            dirs: Mutex::new(dirs),
+            read_dirs: Mutex::new(read_dirs),
+            files: Mutex::new(files),
+            store: Mutex::new(store),
+        }
+    }
+
+    /// 授权一个**读写目录**（只由对话框入口调用）。返回是否为新增。
+    fn grant_dir(&self, dir: PathBuf) -> bool {
+        let existed = lock_list(&self.dirs)
+            .iter()
+            .any(|item| comparable(item) == comparable(&dir));
+        push_grant(&self.dirs, dir);
+        self.persist();
+        !existed
+    }
+
+    /// 授权一个精确文件（任何入口都会带上）
+    fn grant_file(&self, file: &Path) {
+        push_grant(&self.files, file.to_path_buf());
+        self.persist();
+    }
+
+    /// 只读目录（拖放 / 命令行入口的父目录）
+    fn grant_read_dir(&self, dir: &Path) {
+        let Ok(canonical) = dir.canonicalize() else {
+            return;
+        };
+        if too_broad(&canonical) {
+            return;
+        }
+        push_grant(&self.read_dirs, canonical);
+        self.persist();
+    }
+
+    /// 对话框入口：用户亲手选了这个文件 → 文件本身恒授权；
+    /// 其所在目录只有在「上溯层数不越界、不是盘根/家目录，且回溯落点在既有授权范围内」
+    /// 时才升级为读写目录。
+    ///
+    /// 三条界各自的用意（S3 审查 B1）：
+    /// - 层数上界：不给任意深的路径一路爬到顶层；
+    /// - 盘根 / 家目录：即便爬到顶层，那也太宽；
+    /// - **回溯落点必须在既有授权内**：只靠层数界挡不住 `C:\Windows\Nope\deep\x.md`
+    ///   这种「只差两层就落到系统目录」的写法，它和用户在项目里新建子目录在层数上无法区分。
+    ///   区别在于：正常场景里那个项目目录早已因用户选过文件而获得授权，系统目录则从不。
+    ///   落点不在既有范围时降级为「只授这一个文件」——既不开新地盘，也不破坏用户刚发起的保存。
+    fn grant_path(&self, path: &Path) -> Option<Grant> {
+        // 用户亲手选的文件恒有文件级授权（任何一种降级都靠它兜底）
+        let existing_file = path.canonicalize().ok().filter(|file| file.is_file());
+        if let Some(file) = existing_file.as_ref() {
+            self.grant_file(file);
+        }
+        let fallback = || existing_file.clone().map(Grant::File);
+        let Some(dir) = existing_ancestor_dir(path, GRANT_ANCESTOR_LIMIT) else {
+            return fallback();
+        };
+        let Ok(canonical) = dir.canonicalize() else {
+            return fallback();
+        };
+        // 父目录本身就存在时不算回溯：那是保存对话框的常态，可以直接授权
+        let backed_off = !path.parent().is_some_and(|parent| parent.is_dir());
+        let inside_existing = covered(&lock_list(&self.dirs), &canonical)
+            || covered(&lock_list(&self.read_dirs), &canonical);
+        if too_broad(&canonical) || (backed_off && !inside_existing) {
+            return fallback();
+        }
+        self.grant_dir(canonical.clone());
+        Some(Grant::Dir(canonical))
+    }
+
+    /// 拖放 / 命令行 / 文件关联入口：只授这个文件本身，另加**只读**父目录。
+    /// 想写回别的文件，必须由用户再走一次保存对话框。
+    fn grant_entry_file(&self, path: &Path) -> Option<Grant> {
+        let file = path.canonicalize().ok()?;
+        if !file.is_file() {
+            return None;
+        }
+        self.grant_file(&file);
+        if let Some(parent) = file.parent() {
+            self.grant_read_dir(parent);
+        }
+        Some(Grant::File(file))
+    }
+
+    /// 读取是否被允许：读写目录、只读目录、或精确文件授权
+    fn allows_read(&self, canonical_file: &Path) -> bool {
+        within_any(&lock_list(&self.dirs), canonical_file)
+            || within_any(&lock_list(&self.read_dirs), canonical_file)
+            || includes_exact(&lock_list(&self.files), canonical_file)
+    }
+
+    /// 写入是否被允许：只有读写目录与精确文件授权，只读目录不在此列
+    fn allows(&self, canonical_file: &Path) -> bool {
+        within_any(&lock_list(&self.dirs), canonical_file)
+            || includes_exact(&lock_list(&self.files), canonical_file)
+    }
+
+    fn ensure_readable(&self, canonical_file: &Path) -> Result<(), String> {
+        if self.allows_read(canonical_file) {
+            return Ok(());
+        }
+        Err(format!(
+            "未授权访问该目录，请先用打开对话框选择它：{}",
+            canonical_file.display()
+        ))
+    }
+
+    /// 目录级读取授权：目录落在读写 / 只读授权子树内（含自身），
+    /// 或命中精确文件授权时才允许遍历。列表命令必须先过这一关。
+    fn ensure_readable_dir(&self, canonical_dir: &Path) -> Result<(), String> {
+        if covered(&lock_list(&self.dirs), canonical_dir)
+            || covered(&lock_list(&self.read_dirs), canonical_dir)
+            || includes_exact(&lock_list(&self.files), canonical_dir)
+        {
+            return Ok(());
+        }
+        Err(format!(
+            "未授权访问该目录，请先用打开文件夹对话框选择它：{}",
+            canonical_dir.display()
+        ))
+    }
+
+    fn ensure_allowed(&self, canonical_file: &Path) -> Result<(), String> {
+        if self.allows(canonical_file) {
+            return Ok(());
+        }
+        Err(format!(
+            "未授权访问该目录，请先用打开或保存对话框选择它：{}",
+            canonical_file.display()
+        ))
+    }
+
+    fn snapshot(&self) -> Vec<String> {
+        let mut list: Vec<String> = lock_list(&self.dirs)
+            .iter()
+            .map(|dir| format!("d {}", dir.to_string_lossy()))
+            .chain(
+                lock_list(&self.read_dirs)
+                    .iter()
+                    .map(|dir| format!("r {}", dir.to_string_lossy())),
+            )
+            .chain(
+                lock_list(&self.files)
+                    .iter()
+                    .map(|file| format!("f {}", file.to_string_lossy())),
+            )
+            .collect();
+        list.sort();
+        list
+    }
+
+    fn persist(&self) {
+        let Ok(store) = self.store.lock() else {
+            return;
+        };
+        let Some(file) = store.as_ref() else {
+            return;
+        };
+        let body = self.snapshot().join("\n");
+        let _ = fs::write(file, format!("{body}\n"));
+    }
+}
+
+/// 从文件路径往上找第一个真实存在的目录，最多上溯 `limit` 层。
+/// 越界返回 None（调用方给出可读错误），不再无条件爬到盘根。
+fn existing_ancestor_dir(path: &Path, limit: usize) -> Option<PathBuf> {
+    let mut cursor = path.parent()?;
+    for _ in 0..limit {
+        if cursor.is_dir() {
+            return Some(cursor.to_path_buf());
+        }
+        cursor = cursor.parent()?;
+    }
+    None
+}
+
+/// 另存为时用户可能不写扩展名（Linux 的原生对话框不会自动补），按过滤器首项补齐，
+/// 这样 `write_text` 就能一律要求合法扩展名。
+fn complete_extension(path: PathBuf, fallback: &str) -> PathBuf {
+    if path.extension().is_some() {
+        return path;
+    }
+    let mut completed = path;
+    completed.set_extension(fallback);
+    completed
+}
+
+/// 保存对话框的过滤器由 Rust 固定，前端只能选 kind，不能自定义扩展名
+fn save_filter(kind: &str) -> Result<(&'static str, &'static [&'static str]), String> {
+    match kind {
+        "markdown" => Ok(("Markdown", &MARKDOWN_EXTENSIONS)),
+        "html" => Ok(("HTML", &HTML_EXTENSIONS)),
+        other => Err(format!("未知的保存类型: {other}")),
+    }
+}
+
+fn extension_of(path: &Path) -> String {
+    path.extension()
+        .and_then(|extension| extension.to_str())
+        .unwrap_or_default()
+        .to_ascii_lowercase()
+}
+
+fn ensure_extension(path: &Path, allowed: &[&str]) -> Result<(), String> {
+    let extension = extension_of(path);
+    if allowed.contains(&extension.as_str()) {
+        Ok(())
+    } else {
+        Err(format!(
+            "不允许的文件类型: {}",
+            if extension.is_empty() {
+                "(无扩展名)"
+            } else {
+                extension.as_str()
+            }
+        ))
+    }
+}
+
+/// 保存对话框允许用户不写扩展名；写入时放行，读取仍然要求白名单扩展名。
+///
+/// 注意：`write_text` 已经不再使用这条宽松规则（无扩展名写入是启动目录持久化的
+/// 入口），扩展名缺失改由 `pick_save_path` 按过滤器补齐。保留此函数与它的单元测试，
+/// 是为了把"曾经允许留空"这件事记在测试里，等确认没有回归风险后再连同测试删除。
+#[allow(dead_code)]
+fn ensure_extension_allow_empty(path: &Path, allowed: &[&str]) -> Result<(), String> {
+    if extension_of(path).is_empty() {
+        Ok(())
+    } else {
+        ensure_extension(path, allowed)
+    }
+}
+
+fn is_workspace_markdown(path: &Path) -> bool {
+    let extension = extension_of(path);
+    !extension.is_empty() && MARKDOWN_EXTENSIONS.contains(&extension.as_str())
+}
+
+/// 递归收集工作区里的 Markdown 文件（相对路径排序，大小写不敏感）。
+///
+/// 跳过符号链接（文件与目录都看 `symlink_metadata`，避免跟随链接越出工作区）、
+/// 隐藏条目（`.` 开头）以及 `node_modules` / `target` / `dist` 目录。
+/// 深度与文件数都有上限，超出即停止。
+fn collect_workspace_files(root: &Path) -> Vec<PathBuf> {
+    collect_workspace_files_with_limits(root, WORKSPACE_MAX_DEPTH, WORKSPACE_MAX_FILES)
+}
+
+fn workspace_sort_key(root: &Path, path: &Path) -> String {
+    path.strip_prefix(root)
+        .unwrap_or(path)
+        .to_string_lossy()
+        .replace('\\', "/")
+        .to_lowercase()
+}
+
+fn collect_workspace_files_with_limits(
+    root: &Path,
+    max_depth: usize,
+    max_files: usize,
+) -> Vec<PathBuf> {
+    let mut files: Vec<PathBuf> = Vec::new();
+    if max_files == 0 {
+        return files;
+    }
+    let mut stack: Vec<(PathBuf, usize)> = vec![(root.to_path_buf(), 0)];
+    while let Some((dir, depth)) = stack.pop() {
+        if depth >= max_depth || files.len() >= max_files {
+            continue;
+        }
+        let Ok(entries) = fs::read_dir(&dir) else {
+            continue;
+        };
+        let mut entries: Vec<_> = entries.filter_map(Result::ok).collect();
+        entries.sort_by_key(|entry| entry.file_name());
+        for entry in entries {
+            if files.len() >= max_files {
+                break;
+            }
+            let name = entry.file_name();
+            let name_text = name.to_string_lossy();
+            if name_text.starts_with('.') {
+                continue;
+            }
+            let path = entry.path();
+            let Ok(metadata) = fs::symlink_metadata(&path) else {
+                continue;
+            };
+            let file_type = metadata.file_type();
+            if file_type.is_symlink() {
+                continue;
+            }
+            if file_type.is_dir() {
+                if name_text.eq_ignore_ascii_case("node_modules")
+                    || name_text.eq_ignore_ascii_case("target")
+                    || name_text.eq_ignore_ascii_case("dist")
+                {
+                    continue;
+                }
+                stack.push((path, depth + 1));
+            } else if file_type.is_file() && is_workspace_markdown(&path) {
+                files.push(path);
+            }
+        }
+    }
+    files.sort_by(|left, right| {
+        workspace_sort_key(root, left)
+            .cmp(&workspace_sort_key(root, right))
+            .then_with(|| left.cmp(right))
+    });
+    files
+}
+
+/// 工作区搜索命中：`line` 为 1 起始行号，`preview` 为该行去首尾空白后的片段。
+#[derive(Debug, serde::Serialize)]
+struct WorkspaceMatch {
+    path: String,
+    line: usize,
+    preview: String,
+}
+
+/// 把字符序列按小写折叠，并记录每个折叠后字符来自原序列的哪个下标。
+/// 某些字符（如 `İ`）小写后长度会变化，保留映射才能在原串上安全地算切片边界。
+fn fold_chars(chars: &[char]) -> (Vec<char>, Vec<usize>) {
+    let mut folded = Vec::new();
+    let mut origins = Vec::new();
+    for (index, ch) in chars.iter().enumerate() {
+        for lower in ch.to_lowercase() {
+            folded.push(lower);
+            origins.push(index);
+        }
+    }
+    (folded, origins)
+}
+
+/// 返回一行里所有匹配的字符区间 `(start, end)`（原串字符下标，非字节）。
+fn find_match_ranges(
+    line_chars: &[char],
+    needle: &str,
+    case_sensitive: bool,
+) -> Vec<(usize, usize)> {
+    let needle_chars: Vec<char> = needle.chars().collect();
+    if needle_chars.is_empty() || line_chars.is_empty() {
+        return Vec::new();
+    }
+    if case_sensitive {
+        if needle_chars.len() > line_chars.len() {
+            return Vec::new();
+        }
+        let mut ranges = Vec::new();
+        let mut index = 0;
+        while index + needle_chars.len() <= line_chars.len() {
+            if line_chars[index..index + needle_chars.len()] == needle_chars[..] {
+                let end = index + needle_chars.len();
+                ranges.push((index, end));
+                index = end;
+            } else {
+                index += 1;
+            }
+        }
+        return ranges;
+    }
+    let (haystack, origins) = fold_chars(line_chars);
+    let (needle_folded, _) = fold_chars(&needle_chars);
+    if needle_folded.is_empty() || needle_folded.len() > haystack.len() {
+        return Vec::new();
+    }
+    let mut ranges = Vec::new();
+    let mut index = 0;
+    while index + needle_folded.len() <= haystack.len() {
+        if haystack[index..index + needle_folded.len()] == needle_folded[..] {
+            let folded_end = index + needle_folded.len();
+            let start = origins[index];
+            let end = if folded_end >= origins.len() {
+                line_chars.len()
+            } else {
+                let origin = origins[folded_end];
+                if origins[folded_end - 1] == origin {
+                    origin + 1
+                } else {
+                    origin
+                }
+            };
+            ranges.push((start, end));
+            index = folded_end;
+        } else {
+            index += 1;
+        }
+    }
+    ranges
+}
+
+/// 生成匹配行预览：整行未超上限原样返回；超出时以匹配为中心截断并加 `…`。
+fn build_match_preview(
+    line_chars: &[char],
+    match_start: usize,
+    match_end: usize,
+    max_chars: usize,
+) -> String {
+    let leading = line_chars
+        .iter()
+        .take_while(|ch| ch.is_whitespace())
+        .count();
+    let trailing = line_chars
+        .iter()
+        .rev()
+        .take_while(|ch| ch.is_whitespace())
+        .count();
+    let trimmed_end = line_chars.len().saturating_sub(trailing).max(leading);
+    let trimmed = &line_chars[leading..trimmed_end];
+    if trimmed.len() <= max_chars {
+        return trimmed.iter().collect();
+    }
+    let start = match_start.saturating_sub(leading).min(trimmed.len());
+    let end = match_end
+        .saturating_sub(leading)
+        .min(trimmed.len())
+        .max(start);
+    let match_len = end - start;
+    if max_chars <= 2 || match_len >= max_chars.saturating_sub(2) {
+        let mut out = String::new();
+        if start > 0 {
+            out.push('…');
+        }
+        out.extend(&trimmed[start..end]);
+        if end < trimmed.len() {
+            out.push('…');
+        }
+        return out;
+    }
+    let inner = max_chars - 2;
+    let pad = inner - match_len;
+    let mut window_start = start.saturating_sub(pad / 2);
+    let window_end = (window_start + inner).min(trimmed.len());
+    if window_end - window_start < inner {
+        window_start = window_end.saturating_sub(inner);
+    }
+    let mut out = String::new();
+    if window_start > 0 {
+        out.push('…');
+    }
+    out.extend(&trimmed[window_start..window_end]);
+    if window_end < trimmed.len() {
+        out.push('…');
+    }
+    out
+}
+
+/// 在工作区文件列表里逐行搜索 `query`。
+///
+/// 结果按 `files` 顺序、行号、行内匹配位置排列；超过 `max_matches` 立即停止。
+/// `root` 保留在签名里与调用方对齐，返回的 `path` 始终是传入文件的完整路径。
+fn search_workspace_files(
+    root: &Path,
+    files: &[PathBuf],
+    query: &str,
+    case_sensitive: bool,
+    max_matches: usize,
+    max_bytes: u64,
+) -> Vec<WorkspaceMatch> {
+    let _ = root;
+    let needle = query.trim();
+    let mut matches = Vec::new();
+    if needle.is_empty() || max_matches == 0 {
+        return matches;
+    }
+    for file in files {
+        if matches.len() >= max_matches {
+            break;
+        }
+        let Ok(metadata) = fs::metadata(file) else {
+            continue;
+        };
+        if !metadata.is_file() || metadata.len() > max_bytes {
+            continue;
+        }
+        let Ok(contents) = fs::read_to_string(file) else {
+            continue;
+        };
+        let path_text = file.to_string_lossy().into_owned();
+        for (index, line) in contents.lines().enumerate() {
+            if matches.len() >= max_matches {
+                return matches;
+            }
+            let line_chars: Vec<char> = line.chars().collect();
+            for (start, end) in find_match_ranges(&line_chars, needle, case_sensitive) {
+                if matches.len() >= max_matches {
+                    return matches;
+                }
+                matches.push(WorkspaceMatch {
+                    path: path_text.clone(),
+                    line: index + 1,
+                    preview: build_match_preview(
+                        &line_chars,
+                        start,
+                        end,
+                        WORKSPACE_PREVIEW_MAX_CHARS,
+                    ),
+                });
+            }
+        }
+    }
+    matches
+}
+
+fn ensure_file(path: &Path, max_bytes: u64) -> Result<PathBuf, String> {
+    // canonicalize 会解析符号链接，避免用 .md 链接指向任意文件
+    let target = path
+        .canonicalize()
+        .map_err(|error| format!("{}: {error}", path.display()))?;
+    let metadata =
+        fs::metadata(&target).map_err(|error| format!("{}: {error}", target.display()))?;
+    if !metadata.is_file() {
+        return Err(format!("{}: 不是文件", target.display()));
+    }
+    if metadata.len() > max_bytes {
+        return Err(format!(
+            "{}: 文件过大（上限 {} MB）",
+            target.display(),
+            max_bytes / 1024 / 1024
+        ));
+    }
+    Ok(target)
+}
+
+/// 写文件前的顺序：**扩展名 → 授权判定 → 建目录 → 按 canonical 复核**。
+///
+/// 早先的实现先 `fs::create_dir_all(parent)` 再判授权（S3 审查 B4），
+/// 于是任何一个未授权的 `write_text` 调用都能凭空创建任意目录树，判定失败也留下副作用。
+/// 现在建目录之前先按「最近一层真实存在的祖先 + 剩余相对段」判定，
+/// 建完之后再按 canonical 结果复核一次，挡住中途被符号链接换树的写法。
+/// 相对路径先按当前工作目录展开：授权判定必须基于文件的真实位置。
+fn prepare_write(path: &str, allowed: &[&str], grants: &Grants) -> Result<PathBuf, String> {
+    let raw = PathBuf::from(path);
+    let target = if raw.is_absolute() {
+        raw
+    } else {
+        std::env::current_dir()
+            .map_err(|error| error.to_string())?
+            .join(raw)
+    };
+    ensure_extension(&target, allowed)?;
+    let name = target
+        .file_name()
+        .ok_or_else(|| format!("{}: 没有文件名", target.display()))?;
+    let anchor = existing_ancestor_dir(&target, GRANT_ANCESTOR_LIMIT + 1)
+        .ok_or_else(|| format!("{}: 找不到已存在的父目录", target.display()))?;
+    let tail = target
+        .strip_prefix(&anchor)
+        .unwrap_or_else(|_| Path::new(name));
+    let canonical_anchor = anchor
+        .canonicalize()
+        .map_err(|error| format!("{}: {error}", anchor.display()))?;
+    let derived = canonical_anchor.join(tail);
+    grants.ensure_allowed(&derived)?;
+    let Some(parent) = derived.parent() else {
+        return Err(format!("{}: 无法解析父目录", derived.display()));
+    };
+    fs::create_dir_all(parent).map_err(|error| format!("{parent:?}: {error}"))?;
+    let canonical_parent = parent
+        .canonicalize()
+        .map_err(|error| format!("{}: {error}", parent.display()))?;
+    let resolved = canonical_parent.join(name);
+    grants.ensure_allowed(&resolved)?;
+    Ok(resolved)
+}
+
+/// 由 Rust 弹原生打开对话框，并把选中文件所在目录登记为授权目录。
+///
+/// 前端不再直接调 `plugin:dialog|open`：授权只能来自"用户在系统对话框里真的选过"，
+/// 因此不能存在任何让页面脚本自行扩表的命令。对话框本身由操作系统绘制，
+/// 脚本能触发的只是"再弹一次框"，拿不到用户没选过的路径。
+#[tauri::command]
+async fn pick_open_path(
+    app: AppHandle,
+    grants: tauri::State<'_, Grants>,
+) -> Result<Option<String>, String> {
+    let picked = tauri::async_runtime::spawn_blocking(move || {
+        app.dialog()
+            .file()
+            .add_filter("Markdown", &MARKDOWN_EXTENSIONS)
+            .blocking_pick_file()
+    })
+    .await
+    .map_err(|error| error.to_string())?;
+    let Some(picked) = picked else {
+        return Ok(None);
+    };
+    let path = picked.into_path().map_err(|error| error.to_string())?;
+    grants.grant_path(&path);
+    Ok(Some(path.to_string_lossy().into_owned()))
+}
+
+/// 由 Rust 弹原生文件夹选择对话框，并把选中的文件夹授权为读写目录。
+///
+/// 盘根与用户主目录太宽，拒绝授权；返回值是 canonicalize 之后的绝对路径。
+#[tauri::command]
+async fn pick_folder_path(
+    app: AppHandle,
+    grants: tauri::State<'_, Grants>,
+) -> Result<Option<String>, String> {
+    let picked =
+        tauri::async_runtime::spawn_blocking(move || app.dialog().file().blocking_pick_folder())
+            .await
+            .map_err(|error| error.to_string())?;
+    let Some(picked) = picked else {
+        return Ok(None);
+    };
+    let path = picked.into_path().map_err(|error| error.to_string())?;
+    let canonical = path
+        .canonicalize()
+        .map_err(|error| format!("{}: {error}", path.display()))?;
+    if too_broad(&canonical) {
+        return Err("不能选择磁盘根目录或用户主目录作为工作区".into());
+    }
+    if !canonical.is_dir() {
+        return Err(format!("{}: 不是文件夹", canonical.display()));
+    }
+    grants.grant_dir(canonical.clone());
+    Ok(Some(canonical.to_string_lossy().into_owned()))
+}
+
+/// 列出工作区内可打开的 Markdown 文件（绝对路径，按相对路径字典序）。
+/// 只允许遍历已授权目录；未授权目录直接报错，不泄露目录内容。
+#[tauri::command]
+fn list_workspace_markdown(
+    root: String,
+    grants: tauri::State<'_, Grants>,
+) -> Result<Vec<String>, String> {
+    let raw = PathBuf::from(&root);
+    let canonical = raw
+        .canonicalize()
+        .map_err(|error| format!("{}: {error}", raw.display()))?;
+    if !canonical.is_dir() {
+        return Err(format!("{}: 不是文件夹", canonical.display()));
+    }
+    grants.ensure_readable_dir(&canonical)?;
+    Ok(collect_workspace_files(&canonical)
+        .into_iter()
+        .map(|path| path.to_string_lossy().into_owned())
+        .collect())
+}
+
+/// 在工作区内全文搜索 Markdown 文件；只允许搜索已授权目录。
+#[tauri::command]
+fn search_workspace(
+    root: String,
+    query: String,
+    case_sensitive: bool,
+    grants: tauri::State<'_, Grants>,
+) -> Result<Vec<WorkspaceMatch>, String> {
+    let raw = PathBuf::from(&root);
+    let canonical = raw
+        .canonicalize()
+        .map_err(|error| format!("{}: {error}", raw.display()))?;
+    if !canonical.is_dir() {
+        return Err(format!("{}: 不是文件夹", canonical.display()));
+    }
+    grants.ensure_readable_dir(&canonical)?;
+    if query.trim().is_empty() {
+        return Ok(Vec::new());
+    }
+    let files = collect_workspace_files(&canonical);
+    Ok(search_workspace_files(
+        &canonical,
+        &files,
+        &query,
+        case_sensitive,
+        WORKSPACE_SEARCH_MAX_MATCHES,
+        WORKSPACE_SEARCH_MAX_BYTES,
+    ))
+}
+
+/// 由 Rust 弹原生保存对话框并授权目标目录；用户没写扩展名时按过滤器补齐，
+/// 这样 `write_text` 就能一律要求合法扩展名（不再放行无扩展名路径）。
+#[tauri::command]
+async fn pick_save_path(
+    app: AppHandle,
+    grants: tauri::State<'_, Grants>,
+    kind: String,
+    default_name: String,
+) -> Result<Option<String>, String> {
+    let (label, extensions) = save_filter(&kind)?;
+    let fallback =
+        extensions
+            .first()
+            .copied()
+            .unwrap_or(if label == "HTML" { "html" } else { "md" });
+    let picked = tauri::async_runtime::spawn_blocking(move || {
+        app.dialog()
+            .file()
+            .add_filter(label, extensions)
+            .set_file_name(&default_name)
+            .blocking_save_file()
+    })
+    .await
+    .map_err(|error| error.to_string())?;
+    let Some(picked) = picked else {
+        return Ok(None);
+    };
+    let path = complete_extension(
+        picked.into_path().map_err(|error| error.to_string())?,
+        fallback,
+    );
+    grants.grant_path(&path);
+    Ok(Some(path.to_string_lossy().into_owned()))
+}
+
+/// 读文本文件。前端拿到的是 UTF-8 字符串，编辑器直接载入。
+/// 读允许落在读写目录、只读目录或精确文件授权内（见 `Grants`）。
+#[tauri::command]
+fn read_text(path: String, grants: tauri::State<'_, Grants>) -> Result<String, String> {
+    let path = PathBuf::from(&path);
+    ensure_extension(&path, &TEXT_EXTENSIONS)?;
+    let target = ensure_file(&path, MAX_TEXT_BYTES)?;
+    ensure_extension(&target, &TEXT_EXTENSIONS)?;
+    grants.ensure_readable(&target)?;
+    fs::read_to_string(&target).map_err(|error| format!("{}: {error}", target.display()))
+}
+
+/// 读二进制文件（图片预览时按需读取字节，转成 Blob URL）。
+#[tauri::command]
+fn read_binary(path: String, grants: tauri::State<'_, Grants>) -> Result<Vec<u8>, String> {
+    let path = PathBuf::from(&path);
+    ensure_extension(&path, &BINARY_EXTENSIONS)?;
+    let target = ensure_file(&path, MAX_BINARY_BYTES)?;
+    ensure_extension(&target, &BINARY_EXTENSIONS)?;
+    grants.ensure_readable(&target)?;
+    fs::read(&target).map_err(|error| format!("{}: {error}", target.display()))
+}
+
+/// 写文本文件（Markdown 与导出 HTML）。必须带白名单扩展名，且落在授权目录内。
+#[tauri::command]
+fn write_text(
+    path: String,
+    contents: String,
+    grants: tauri::State<'_, Grants>,
+) -> Result<(), String> {
+    if contents.len() as u64 > MAX_TEXT_BYTES {
+        return Err("文本超过 32 MB 上限".to_string());
+    }
+    let target = prepare_write(&path, &TEXT_EXTENSIONS, &grants)?;
+    fs::write(&target, contents).map_err(|error| format!("{}: {error}", target.display()))
+}
+
+/// 写二进制文件（粘贴图片时保存到文档旁的 assets 目录）。
+#[tauri::command]
+fn write_binary(
+    path: String,
+    bytes: Vec<u8>,
+    grants: tauri::State<'_, Grants>,
+) -> Result<(), String> {
+    if bytes.len() as u64 > MAX_BINARY_BYTES {
+        return Err("图片超过 20 MB 上限".to_string());
+    }
+    let target = prepare_write(&path, &BINARY_EXTENSIONS, &grants)?;
+    fs::write(&target, bytes).map_err(|error| format!("{}: {error}", target.display()))
+}
+
+/// 校验外链并统一大小写判断（前端允许 `HTTPS://`，Rust 侧不能只认小写）。
+fn validated_external_url(url: &str) -> Result<String, String> {
+    let trimmed = url.trim();
+    if trimmed.is_empty() {
+        return Err("链接为空".to_string());
+    }
+    if trimmed.chars().any(char::is_whitespace) || trimmed.chars().any(char::is_control) {
+        return Err("链接包含空白或控制字符".to_string());
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    if !(lower.starts_with("http://")
+        || lower.starts_with("https://")
+        || lower.starts_with("mailto:"))
+    {
+        return Err("只允许打开 http(s) / mailto 链接".to_string());
+    }
+    Ok(trimmed.to_string())
+}
+
+/// 用系统默认浏览器打开链接；拒绝非 http(s)/mailto，且不经过 shell，避免命令注入。
+#[tauri::command]
+fn open_external(url: String) -> Result<(), String> {
+    let url = validated_external_url(&url)?;
+
+    #[cfg(target_os = "windows")]
+    let mut command = {
+        let mut command = std::process::Command::new("rundll32");
+        command.args(["url.dll,FileProtocolHandler", url.as_str()]);
+        command
+    };
+    #[cfg(target_os = "macos")]
+    let mut command = {
+        let mut command = std::process::Command::new("open");
+        command.arg(url.as_str());
+        command
+    };
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let mut command = {
+        let mut command = std::process::Command::new("xdg-open");
+        command.arg(url.as_str());
+        command
+    };
+
+    command
+        .spawn()
+        .map(|_| ())
+        .map_err(|error| format!("无法打开链接: {error}"))
+}
+
+/// 退出由前端触发：它要先确认没有未保存的改动
+#[tauri::command]
+fn quit_app(app: AppHandle) {
+    app.exit(0);
+}
+
+/// 显示、取消最小化并聚焦主窗口（托盘图标、托盘菜单与单实例唤回共用）
+fn show_main_window(app: &tauri::AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.show();
+        let _ = window.unminimize();
+        let _ = window.set_focus();
+    }
+}
+
+/// 前端在「关闭时最小化到托盘」开启时调用：隐藏主窗口但不退出应用
+#[tauri::command]
+fn hide_main_window(window: tauri::WebviewWindow) -> Result<(), String> {
+    window.hide().map_err(|error| error.to_string())
+}
+
+/// 创建系统托盘图标与菜单：左键点击恢复窗口，右键菜单可显示窗口或退出
+fn setup_tray(app: &tauri::AppHandle) -> tauri::Result<()> {
+    let show = MenuItem::with_id(app, "tray-show", "显示 Mdleaf", true, None::<&str>)?;
+    let quit = MenuItem::with_id(app, "tray-quit", "退出", true, None::<&str>)?;
+    let menu = Menu::with_items(app, &[&show, &quit])?;
+    let mut builder = TrayIconBuilder::with_id("main-tray")
+        .tooltip("Mdleaf")
+        .menu(&menu)
+        .show_menu_on_left_click(false)
+        .on_tray_icon_event(|tray, event| {
+            if let TrayIconEvent::Click {
+                button: MouseButton::Left,
+                button_state: MouseButtonState::Up,
+                ..
+            } = event
+            {
+                show_main_window(tray.app_handle());
+            }
+        })
+        .on_menu_event(|app, event| match event.id().as_ref() {
+            "tray-show" => show_main_window(app),
+            "tray-quit" => {
+                // 先显示窗口，保证前端可能弹出的未保存确认框可见；再由前端走退出确认与 quit_app
+                show_main_window(app);
+                let _ = app.emit("tray-quit", ());
+            }
+            _ => {}
+        });
+    if let Some(icon) = app.default_window_icon().cloned() {
+        builder = builder.icon(icon);
+    }
+    builder.build(app)?;
+    Ok(())
+}
+
+fn markdown_path(path: &Path) -> Option<String> {
+    ensure_extension(path, &MARKDOWN_EXTENSIONS).ok()?;
+    path.is_file().then(|| path.to_string_lossy().into_owned())
+}
+
+fn markdown_path_from_args(args: impl IntoIterator<Item = OsString>) -> Option<String> {
+    args.into_iter()
+        .skip(1)
+        .find_map(|arg| markdown_path(&PathBuf::from(arg)))
+}
+
+fn markdown_path_from_strings(args: &[String]) -> Option<String> {
+    args.iter()
+        .find_map(|arg| markdown_path(&PathBuf::from(arg)))
+}
+
+/// 首次启动时命令行里带的 Markdown 文件（Windows 文件关联会以参数形式启动）
+#[tauri::command]
+fn initial_file(grants: tauri::State<'_, Grants>) -> Option<String> {
+    let path = markdown_path_from_args(std::env::args_os())?;
+    // 命令行与文件关联由操作系统转交，等同于用户亲手把**这一个文件**交给了应用；
+    // 只授该文件读写 + 父目录只读，不再顺手把整棵目录变成可写（S3 审查 B3）
+    grants.grant_entry_file(Path::new(&path));
+    Some(path)
+}
+
+/// 便携模式：WebView2 的用户数据目录放在 exe 同级的 mdleaf-data。
+/// 安装到 Program Files 等只读位置时创建失败，返回 None 让 Tauri 用系统默认目录。
+#[cfg(any(target_os = "windows", target_os = "linux"))]
+fn portable_data_dir() -> Option<PathBuf> {
+    let dir = std::env::current_exe().ok()?.parent()?.join("mdleaf-data");
+    fs::create_dir_all(&dir).ok()?;
+    // 目录存在不代表可写，实际写一个探针文件确认
+    let probe = dir.join(".write-probe");
+    fs::write(&probe, b"").ok()?;
+    let _ = fs::remove_file(&probe);
+    Some(dir)
+}
+
+/// 首次迁移：把旧版留在 %LOCALAPPDATA% 的 WebView2 配置复制到便携目录，
+/// 保留主题、草稿与最近文件。缓存目录不迁移，否则首启可能复制几百 MB。
+#[cfg(any(target_os = "windows", target_os = "linux"))]
+fn migrate_legacy_profile(app: &AppHandle, target: &Path) {
+    let marker = target.join(".migrated");
+    if marker.exists() {
+        return;
+    }
+    let Ok(legacy) = app.path().app_local_data_dir() else {
+        return;
+    };
+    if legacy.as_path() != target && legacy.join("EBWebView").is_dir() {
+        // 先清掉上次可能中断的半成品，保证复制结果完整
+        if target.join("EBWebView").exists() {
+            let _ = fs::remove_dir_all(target.join("EBWebView"));
+        }
+        if copy_dir(&legacy, target).is_err() {
+            return;
+        }
+    }
+    let _ = fs::write(marker, b"portable");
+}
+
+#[cfg(any(target_os = "windows", target_os = "linux"))]
+fn is_cache_dir(name: &str) -> bool {
+    matches!(
+        name,
+        "Cache" | "Code Cache" | "GPUCache" | "DawnCache" | "ShaderCache" | "GrShaderCache"
+    ) || name.eq_ignore_ascii_case("CacheStorage")
+}
+
+#[cfg(any(target_os = "windows", target_os = "linux"))]
+fn copy_dir(from: &Path, to: &Path) -> std::io::Result<()> {
+    fs::create_dir_all(to)?;
+    for entry in fs::read_dir(from)? {
+        let entry = entry?;
+        let file_type = entry.file_type()?;
+        let name = entry.file_name();
+        if file_type.is_dir() && is_cache_dir(&name.to_string_lossy()) {
+            continue;
+        }
+        let dest = to.join(&name);
+        if file_type.is_dir() {
+            copy_dir(&entry.path(), &dest)?;
+        } else if file_type.is_file() {
+            fs::copy(entry.path(), &dest)?;
+        }
+    }
+    Ok(())
+}
+
+/// 显示器工作区（物理像素）与缩放因子。
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct WorkArea {
+    x: i32,
+    y: i32,
+    width: u32,
+    height: u32,
+    scale_factor: f64,
+}
+
+/// 计算得到的窗口几何信息（物理像素）。
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct WindowGeometry {
+    width: u32,
+    height: u32,
+    x: i32,
+    y: i32,
+    maximized: bool,
+}
+
+/// 插件 `.window-state.json` 中 `main` 条目里窗口尺寸/位置相关的字段。
+/// 其它字段（visible/decorated/fullscreen 等）由 serde 默认忽略。
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[serde(default)]
+struct SavedWindowState {
+    width: u32,
+    height: u32,
+    x: i32,
+    y: i32,
+    prev_x: i32,
+    prev_y: i32,
+    maximized: bool,
+}
+
+#[derive(Debug, Default, Deserialize)]
+struct WindowStateFile {
+    #[serde(default)]
+    main: Option<SavedWindowState>,
+}
+
+/// 首次打开时的默认逻辑尺寸与最小逻辑尺寸。
+const DEFAULT_WINDOW_LOGICAL_WIDTH: f64 = 1360.0;
+const DEFAULT_WINDOW_LOGICAL_HEIGHT: f64 = 860.0;
+const MIN_WINDOW_LOGICAL_WIDTH: f64 = 760.0;
+const MIN_WINDOW_LOGICAL_HEIGHT: f64 = 480.0;
+/// 首次打开最多占主显示器工作区的比例。
+const INITIAL_WINDOW_WORK_AREA_RATIO: f64 = 0.9;
+const FALLBACK_WINDOW_WIDTH: u32 = 1280;
+const FALLBACK_WINDOW_HEIGHT: u32 = 800;
+
+fn load_saved_window_state(path: &Path) -> Option<SavedWindowState> {
+    let text = fs::read_to_string(path).ok()?;
+    let file: WindowStateFile = serde_json::from_str(&text).ok()?;
+    file.main
+}
+
+fn usable_scale(scale_factor: f64) -> f64 {
+    if scale_factor.is_finite() && scale_factor > 0.0 {
+        scale_factor
+    } else {
+        1.0
+    }
+}
+
+fn initial_window_geometry(area: &WorkArea) -> WindowGeometry {
+    let scale = usable_scale(area.scale_factor);
+    let work_width = area.width as i64;
+    let work_height = area.height as i64;
+    let target_width = (DEFAULT_WINDOW_LOGICAL_WIDTH * scale).round() as i64;
+    let target_height = (DEFAULT_WINDOW_LOGICAL_HEIGHT * scale).round() as i64;
+    let max_width = (work_width as f64 * INITIAL_WINDOW_WORK_AREA_RATIO).floor() as i64;
+    let max_height = (work_height as f64 * INITIAL_WINDOW_WORK_AREA_RATIO).floor() as i64;
+    let min_width = ((MIN_WINDOW_LOGICAL_WIDTH * scale).round() as i64).min(work_width);
+    let min_height = ((MIN_WINDOW_LOGICAL_HEIGHT * scale).round() as i64).min(work_height);
+    let upper_width = max_width.max(min_width).min(work_width);
+    let upper_height = max_height.max(min_height).min(work_height);
+    let width = target_width.clamp(min_width, upper_width);
+    let height = target_height.clamp(min_height, upper_height);
+    WindowGeometry {
+        width: width as u32,
+        height: height as u32,
+        x: area.x + ((work_width - width) / 2) as i32,
+        y: area.y + ((work_height - height) / 2) as i32,
+        maximized: false,
+    }
+}
+
+fn restore_window_geometry(
+    state: &SavedWindowState,
+    work_areas: &[WorkArea],
+    primary_area: &WorkArea,
+) -> WindowGeometry {
+    let saved_width = state.width as i64;
+    let saved_height = state.height as i64;
+    let (candidate_x, candidate_y) = if state.maximized {
+        (state.prev_x, state.prev_y)
+    } else {
+        (state.x, state.y)
+    };
+    let left = candidate_x as i64;
+    let top = candidate_y as i64;
+    let right = left + saved_width;
+    let bottom = top + saved_height;
+
+    let mut best_match: Option<(usize, i64)> = None;
+    for (index, area) in work_areas.iter().enumerate() {
+        let area_left = area.x as i64;
+        let area_top = area.y as i64;
+        let overlap_width = right.min(area_left + area.width as i64) - left.max(area_left);
+        let overlap_height = bottom.min(area_top + area.height as i64) - top.max(area_top);
+        if overlap_width <= 0 || overlap_height <= 0 {
+            continue;
+        }
+        let overlap = overlap_width.saturating_mul(overlap_height);
+        if overlap > 0 && best_match.is_none_or(|(_, best_area)| overlap > best_area) {
+            best_match = Some((index, overlap));
+        }
+    }
+
+    let (target_area, on_screen) = match best_match {
+        Some((index, _)) => (&work_areas[index], true),
+        None => (primary_area, false),
+    };
+    let scale = usable_scale(target_area.scale_factor);
+    let work_width = target_area.width as i64;
+    let work_height = target_area.height as i64;
+    let min_width = ((MIN_WINDOW_LOGICAL_WIDTH * scale).round() as i64).min(work_width);
+    let min_height = ((MIN_WINDOW_LOGICAL_HEIGHT * scale).round() as i64).min(work_height);
+    let width = saved_width.clamp(min_width, work_width.max(min_width));
+    let height = saved_height.clamp(min_height, work_height.max(min_height));
+
+    let (x, y) = if on_screen {
+        let max_x = target_area.x as i64 + (work_width - width);
+        let max_y = target_area.y as i64 + (work_height - height);
+        (
+            left.clamp(target_area.x as i64, max_x) as i32,
+            top.clamp(target_area.y as i64, max_y) as i32,
+        )
+    } else {
+        (
+            primary_area.x + ((primary_area.width as i64 - width) / 2) as i32,
+            primary_area.y + ((primary_area.height as i64 - height) / 2) as i32,
+        )
+    };
+    WindowGeometry {
+        width: width as u32,
+        height: height as u32,
+        x,
+        y,
+        maximized: state.maximized,
+    }
+}
+
+fn resolve_window_geometry(
+    saved: Option<&SavedWindowState>,
+    work_areas: &[WorkArea],
+    primary: usize,
+) -> WindowGeometry {
+    let Some(primary_area) = work_areas.get(primary).or_else(|| work_areas.first()) else {
+        return WindowGeometry {
+            width: FALLBACK_WINDOW_WIDTH,
+            height: FALLBACK_WINDOW_HEIGHT,
+            x: 0,
+            y: 0,
+            maximized: saved.is_some_and(|state| state.maximized),
+        };
+    };
+    let Some(state) = saved.filter(|state| state.width > 0 && state.height > 0) else {
+        return initial_window_geometry(primary_area);
+    };
+    restore_window_geometry(state, work_areas, primary_area)
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    let app = tauri::Builder::default()
+        // 单实例必须最先注册：第二次启动时把文件路径转交给已运行的窗口
+        .plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
+            if let Some(path) = markdown_path_from_strings(&argv) {
+                // 第二次启动带来的路径同样算用户授权，否则"拖到任务栏图标上打开"会读不到
+                app.state::<Grants>().grant_entry_file(Path::new(&path));
+                let _ = app.emit("open-file", path);
+            }
+            show_main_window(app);
+        }))
+        .plugin(
+            tauri_plugin_window_state::Builder::default()
+                .with_state_flags(StateFlags::SIZE | StateFlags::POSITION | StateFlags::MAXIMIZED)
+                .skip_initial_state("main")
+                .build(),
+        )
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_clipboard_manager::init())
+        .setup(|app| {
+            // 授权清单放在应用数据目录，跨重启保留：恢复上次会话后 Ctrl+S 仍要能写回原文件。
+            // 清单里只会出现用户亲手给过应用的目录，不会自己长出新的条目。
+            let store = app
+                .path()
+                .app_local_data_dir()
+                .ok()
+                .map(|dir| dir.join("authorized-folders.txt"));
+            if let Some(file) = store.as_ref() {
+                if let Some(dir) = file.parent() {
+                    let _ = fs::create_dir_all(dir);
+                }
+            }
+            app.manage(Grants::with_store(store));
+            let saved_window = app
+                .path()
+                .app_config_dir()
+                .ok()
+                .map(|dir| dir.join(tauri_plugin_window_state::DEFAULT_FILENAME))
+                .and_then(|file| load_saved_window_state(&file));
+            let monitors = app.available_monitors().unwrap_or_default();
+            let work_areas: Vec<WorkArea> = monitors
+                .iter()
+                .map(|monitor| {
+                    let area = monitor.work_area();
+                    WorkArea {
+                        x: area.position.x,
+                        y: area.position.y,
+                        width: area.size.width,
+                        height: area.size.height,
+                        scale_factor: monitor.scale_factor(),
+                    }
+                })
+                .collect();
+            let primary_index = app
+                .primary_monitor()
+                .ok()
+                .flatten()
+                .and_then(|primary| {
+                    let position = primary.position();
+                    let size = primary.size();
+                    monitors.iter().position(|monitor| {
+                        monitor.position() == position && monitor.size() == size
+                    })
+                })
+                .unwrap_or(0);
+            let geometry =
+                resolve_window_geometry(saved_window.as_ref(), &work_areas, primary_index);
+            let builder = tauri::WebviewWindowBuilder::new(
+                app,
+                "main",
+                tauri::WebviewUrl::App("index.html".into()),
+            )
+            .title("Mdleaf 编辑器")
+            .inner_size(1280.0, 800.0)
+            .min_inner_size(760.0, 480.0)
+            .decorations(false)
+            .visible(false)
+            // 否则 WebView2 会吞掉 Ctrl+T / Ctrl+W / Ctrl+F 等快捷键
+            .browser_accelerator_keys(false);
+            // Windows / Linux 走便携数据目录；macOS 的 WKWebView 不支持自定义目录
+            #[cfg(any(target_os = "windows", target_os = "linux"))]
+            let builder = match portable_data_dir() {
+                Some(dir) => {
+                    migrate_legacy_profile(app.handle(), &dir);
+                    builder.data_directory(dir)
+                }
+                None => builder,
+            };
+            let window = builder.build()?;
+            window.set_size(tauri::PhysicalSize::new(geometry.width, geometry.height))?;
+            window.set_position(tauri::PhysicalPosition::new(geometry.x, geometry.y))?;
+            if work_areas.is_empty() {
+                let _ = window.center();
+            }
+            if geometry.maximized {
+                window.maximize()?;
+            }
+            window.show()?;
+            window.set_focus()?;
+            setup_tray(app.handle())?;
+            Ok(())
+        })
+        .on_window_event(|window, event| {
+            // 拦截系统关闭按钮，让前端先确认未保存的修改；确认后由 quit_app 退出
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                api.prevent_close();
+                let _ = window.emit("close-requested", ());
+            }
+            // 拖放进来的路径只有这里能拿到：tauri-runtime-wry 先把 wry 的拖放事件合成
+            // WindowEvent::DragDrop，前端监听的 tauri://drag-drop 正是由它转发出来的，
+            // 因此 Rust 侧与 JS 侧看到的拖放一致，不存在"JS 收到而 Rust 收不到"的情况。
+            if let tauri::WindowEvent::DragDrop(DragDropEvent::Drop { paths, .. }) = event {
+                let grants = window.state::<Grants>();
+                for path in paths {
+                    // 拖放给的是文件，授权也止于文件（父目录只读，见 grant_entry_file）
+                    grants.grant_entry_file(path);
+                }
+            }
+        })
+        .invoke_handler(tauri::generate_handler![
+            pick_open_path,
+            pick_folder_path,
+            pick_save_path,
+            list_workspace_markdown,
+            search_workspace,
+            read_text,
+            read_binary,
+            write_text,
+            write_binary,
+            open_external,
+            quit_app,
+            hide_main_window,
+            initial_file
+        ])
+        .build(tauri::generate_context!())
+        .expect("Mdleaf 启动失败");
+
+    app.run(|app_handle, event| {
+        // macOS 的 Finder 双击通过 RunEvent::Opened 传入文件，而不是 argv
+        #[cfg(target_os = "macos")]
+        if let tauri::RunEvent::Opened { urls } = event {
+            for url in urls {
+                if let Ok(path) = url.to_file_path() {
+                    if let Some(path) = markdown_path(&path) {
+                        app_handle
+                            .state::<Grants>()
+                            .grant_entry_file(Path::new(&path));
+                        let _ = app_handle.emit("open-file", path);
+                    }
+                }
+            }
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            let _ = (app_handle, event);
+        }
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn extensions_are_checked_case_insensitively() {
+        assert!(ensure_extension(Path::new("a.MD"), &MARKDOWN_EXTENSIONS).is_ok());
+        assert!(ensure_extension(Path::new("a.exe"), &MARKDOWN_EXTENSIONS).is_err());
+        assert!(ensure_extension(Path::new("no-extension"), &MARKDOWN_EXTENSIONS).is_err());
+    }
+
+    #[test]
+    fn save_dialog_may_omit_extension() {
+        assert!(ensure_extension_allow_empty(Path::new("README"), &TEXT_EXTENSIONS).is_ok());
+        assert!(ensure_extension_allow_empty(Path::new("README.md"), &TEXT_EXTENSIONS).is_ok());
+        assert!(ensure_extension_allow_empty(Path::new("README.exe"), &TEXT_EXTENSIONS).is_err());
+    }
+
+    #[test]
+    fn external_links_are_validated() {
+        assert_eq!(
+            validated_external_url(" HTTPS://Example.com/x ").unwrap(),
+            "HTTPS://Example.com/x"
+        );
+        assert!(validated_external_url("ftp://example.com").is_err());
+        assert!(validated_external_url("https://example.com/a b").is_err());
+        assert!(validated_external_url("").is_err());
+    }
+
+    #[test]
+    fn cache_directories_are_skipped() {
+        assert!(is_cache_dir("Cache"));
+        assert!(is_cache_dir("GPUCache"));
+        assert!(is_cache_dir("cachestorage"));
+        assert!(!is_cache_dir("Local Storage"));
+    }
+
+    #[test]
+    fn command_line_markdown_path_is_detected() {
+        let dir = std::env::temp_dir().join(format!("mdleaf-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let markdown = dir.join("today.md");
+        let executable = dir.join("app.exe");
+        fs::write(&markdown, "# 标题").unwrap();
+        fs::write(&executable, "").unwrap();
+
+        assert_eq!(
+            markdown_path_from_args(vec![
+                OsString::from("mdleaf.exe"),
+                markdown.clone().into_os_string()
+            ]),
+            Some(markdown.to_string_lossy().into_owned())
+        );
+        assert_eq!(
+            markdown_path_from_args(vec![
+                OsString::from("mdleaf.exe"),
+                executable.into_os_string()
+            ]),
+            None
+        );
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// 为单个用例建一棵独立的临时目录树
+    fn temp_tree(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("mdleaf-grant-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn granted(dirs: &[&Path]) -> Vec<PathBuf> {
+        dirs.iter().map(|dir| dir.to_path_buf()).collect()
+    }
+
+    #[test]
+    fn only_the_granted_tree_is_allowed() {
+        let root = temp_tree("tree");
+        let docs = root.join("docs");
+        let other = root.join("other");
+        fs::create_dir_all(&docs).unwrap();
+        fs::create_dir_all(&other).unwrap();
+        let nested = docs.join("a").join("b");
+        fs::create_dir_all(&nested).unwrap();
+        let inside = nested.join("note.md");
+        let outside = other.join("secret.md");
+        fs::write(&inside, "x").unwrap();
+        fs::write(&outside, "x").unwrap();
+
+        let set = granted(&[&docs]);
+        assert!(within_any(&set, &inside), "授权目录的子树应当可读");
+        assert!(!within_any(&set, &outside), "未授权目录必须被拒绝");
+
+        // 对话框入口落在文件所在的那层目录（最小范围），而不是整棵 docs
+        let grants = Grants::default();
+        assert_eq!(
+            grants.grant_path(&inside),
+            Some(Grant::Dir(fs::canonicalize(&nested).unwrap()))
+        );
+        assert!(grants.allows(&fs::canonicalize(&inside).unwrap()));
+        assert!(!grants.allows(&fs::canonicalize(&outside).unwrap()));
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn sibling_directory_sharing_a_prefix_is_not_granted() {
+        //  naive 的字符串 starts_with 会把 /docs 当成 /docsearch 的前缀，必须按组件比较
+        let granted_dir = Path::new("/home/u/docs");
+        let set = granted(&[granted_dir]);
+        assert!(!within_any(&set, Path::new("/home/u/docsearch/a.md")));
+        assert!(!within_any(&set, Path::new("/home/u/a.md")));
+        assert!(within_any(&set, Path::new("/home/u/docs/a.md")));
+        assert!(within_any(&set, Path::new("/home/u/docs/x/y/a.md")));
+    }
+
+    #[test]
+    fn extensionless_and_foreign_extensions_are_rejected_for_write() {
+        // 这两个就是启动目录持久化与 shell 配置文件覆盖的写法
+        assert!(ensure_extension(Path::new("/home/u/.bashrc"), &TEXT_EXTENSIONS).is_err());
+        assert!(ensure_extension(Path::new("/home/u/.profile"), &TEXT_EXTENSIONS).is_err());
+        assert!(ensure_extension(
+            Path::new("C:\\Users\\u\\AppData\\Roaming\\Microsoft\\Windows\\Start Menu\\Programs\\Startup\\payload"),
+            &TEXT_EXTENSIONS
+        )
+        .is_err());
+        assert!(ensure_extension(Path::new("/home/u/evil.exe"), &TEXT_EXTENSIONS).is_err());
+        assert!(ensure_extension(Path::new("/home/u/note.md"), &TEXT_EXTENSIONS).is_ok());
+    }
+
+    #[test]
+    fn save_dialog_completion_appends_missing_extension() {
+        assert_eq!(
+            complete_extension(PathBuf::from("/home/u/notes"), "md"),
+            PathBuf::from("/home/u/notes.md")
+        );
+        assert_eq!(
+            complete_extension(PathBuf::from("/home/u/page"), "html"),
+            PathBuf::from("/home/u/page.html")
+        );
+        // 用户已经写了扩展名时不得改写
+        assert_eq!(
+            complete_extension(PathBuf::from("/home/u/notes.txt"), "md"),
+            PathBuf::from("/home/u/notes.txt")
+        );
+    }
+
+    #[test]
+    fn ungranted_read_is_refused_before_the_file_is_touched() {
+        let root = temp_tree("refuse");
+        let docs = root.join("docs");
+        let private = root.join("private");
+        fs::create_dir_all(&docs).unwrap();
+        fs::create_dir_all(&private).unwrap();
+        let secret = private.join("secret.md");
+        fs::write(&secret, "秘密").unwrap();
+
+        let grants = Grants::default();
+        grants.grant_path(&docs.join("a.md"));
+        let error = grants
+            .ensure_readable(&fs::canonicalize(&secret).unwrap())
+            .expect_err("未授权目录必须报错");
+        assert!(
+            error.contains("未授权访问该目录"),
+            "错误文案要能指路：{error}"
+        );
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn grant_list_survives_restart_and_drops_stale_entries() {
+        let root = temp_tree("persist");
+        let docs = root.join("docs");
+        fs::create_dir_all(&docs).unwrap();
+        let store = root.join("authorized-folders.txt");
+
+        {
+            let grants = Grants::with_store(Some(store.clone()));
+            grants.grant_path(&docs.join("note.md"));
+            // allows 收的是命令层 canonicalize 之后的目标，与 prepare_write 的返回一致
+            assert!(grants.allows(&fs::canonicalize(&docs).unwrap().join("note.md")));
+        }
+        // 重新载入后仍然授权，恢复上次会话后的 Ctrl+S 才不会被打断
+        let reloaded = Grants::with_store(Some(store.clone()));
+        assert!(reloaded.allows(&fs::canonicalize(&docs).unwrap().join("note.md")));
+
+        // 已经不存在的目录不会进入集合
+        fs::write(&store, format!("{}\n", root.join("gone").display())).unwrap();
+        let stale = Grants::with_store(Some(store.clone()));
+        assert_eq!(stale.snapshot().len(), 0);
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn missing_directory_is_granted_at_its_existing_ancestor() {
+        let root = temp_tree("ancestor");
+        fs::create_dir_all(&root).unwrap();
+        assert_eq!(
+            existing_ancestor_dir(
+                &root.join("new").join("sub").join("a.md"),
+                GRANT_ANCESTOR_LIMIT
+            ),
+            Some(root.clone())
+        );
+        // 回溯落点（root）还没有任何授权时，不能凭一个不存在的路径把它开出来
+        let cold = Grants::default();
+        assert_eq!(
+            cold.grant_path(&root.join("new").join("sub").join("a.md")),
+            None
+        );
+        assert!(cold.snapshot().is_empty(), "越界的回溯不得产生目录授权");
+
+        // 用户先在 root 里选过一个真实文件（root 因此已授权）之后，
+        // 另存为到尚未存在的子目录才允许落在 root 上——属于既有范围
+        let seed = root.join("seed.md");
+        fs::write(&seed, "x").unwrap();
+        let grants = Grants::default();
+        assert_eq!(
+            grants.grant_path(&seed),
+            Some(Grant::Dir(fs::canonicalize(&root).unwrap()))
+        );
+        assert!(grants
+            .grant_path(&root.join("new").join("sub").join("a.md"))
+            .is_some());
+        assert!(grants.allows(&fs::canonicalize(&root).unwrap().join("new").join("a.md")));
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn backoff_never_opens_a_top_level_or_system_directory() {
+        // 审查员的两个探针输入。`C:\definitely\…` 由层数上界挡住；
+        // `C:\Windows\Nope\deep\…` 只差两层就落到系统目录，层数界不够用，
+        // 必须靠「回溯落点要在既有授权范围内」这条挡住。
+        let probes: Vec<PathBuf> = if cfg!(windows) {
+            let system_root = std::env::var_os("SystemRoot")
+                .map(PathBuf::from)
+                .unwrap_or_else(|| PathBuf::from("C:\\Windows"));
+            vec![
+                PathBuf::from("C:\\definitely\\not\\here\\a\\b\\c.md"),
+                system_root.join("Nope").join("deep").join("x.md"),
+            ]
+        } else {
+            vec![
+                PathBuf::from("/definitely/not/here/a/b/c.md"),
+                PathBuf::from("/usr/share/not/here/deep/x.md"),
+            ]
+        };
+        let grants = Grants::default();
+        for probe in &probes {
+            assert_eq!(
+                grants.grant_path(probe),
+                None,
+                "不在既有授权内的深路径不得开出目录授权：{}",
+                probe.display()
+            );
+            assert!(
+                !grants.allows(probe),
+                "探针路径仍然不可写：{}",
+                probe.display()
+            );
+        }
+        assert!(
+            !grants
+                .snapshot()
+                .iter()
+                .any(|line| line.starts_with("d ") || line.starts_with("r ")),
+            "探针不得留下任何目录级授权：{:?}",
+            grants.snapshot()
+        );
+        assert!(!grants.allows(Path::new("/etc/passwd")));
+        assert!(!grants.allows_read(Path::new("/etc/passwd")));
+    }
+
+    #[test]
+    fn link_inside_a_granted_directory_cannot_reach_outside() {
+        let root = temp_tree("escape");
+        let docs = root.join("docs");
+        let private = root.join("private");
+        fs::create_dir_all(&docs).unwrap();
+        fs::create_dir_all(&private).unwrap();
+        let secret = private.join("secret.md");
+        fs::write(&secret, "秘密").unwrap();
+
+        let link = docs.join("link");
+        if let Err(error) = create_directory_link(&private, &link) {
+            // 连特权受限的环境也要留下证据，而不是假装通过
+            eprintln!("跳过链接用例：当前环境无法创建目录链接（{error}）");
+            let _ = fs::remove_dir_all(&root);
+            return;
+        }
+
+        let via_link = link.join("secret.md");
+        let canonical = fs::canonicalize(&via_link).unwrap();
+        assert!(
+            canonical.starts_with(fs::canonicalize(&private).unwrap()),
+            "canonicalize 应当把链接解析到授权目录之外"
+        );
+
+        let grants = Grants::default();
+        grants.grant_path(&docs.join("real.md"));
+        assert!(
+            !grants.allows(&canonical),
+            "经符号链接/junction 指向授权目录之外的文件必须被拒绝"
+        );
+        // 同一棵树里的正常文件仍然放行，说明拒绝不是因为路径整体失效
+        let normal = docs.join("real.md");
+        fs::write(&normal, "ok").unwrap();
+        assert!(grants.allows(&fs::canonicalize(&normal).unwrap()));
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn ancestor_walk_is_bounded() {
+        // B1：路径不存在时不再一路爬到盘根；超过上溯层数就不授权
+        let root = temp_tree("bounded");
+        fs::create_dir_all(&root).unwrap();
+        let deep = root.join("a").join("b").join("c").join("d").join("e.md");
+        // 需要上溯 5 层才碰到存在的目录，超出 GRANT_ANCESTOR_LIMIT
+        assert_eq!(existing_ancestor_dir(&deep, GRANT_ANCESTOR_LIMIT), None);
+        assert_eq!(
+            existing_ancestor_dir(&deep, GRANT_ANCESTOR_LIMIT + 1),
+            Some(root.clone())
+        );
+
+        let grants = Grants::default();
+        assert_eq!(grants.grant_path(&deep), None, "越界的祖先不能被授权");
+        assert!(grants.snapshot().is_empty(), "拒绝时不得留下任何授权");
+        assert!(!grants.allows(&deep));
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn drive_root_and_home_are_never_granted_as_directories() {
+        // B1 的第二道界：祖先存在也不够，盘根与用户主目录不能整棵交给应用
+        assert!(too_broad(Path::new("/")), "文件系统根太宽");
+        let root = temp_tree("notbroad");
+        assert!(
+            !too_broad(&fs::canonicalize(&root).unwrap()),
+            "普通项目目录不该被判太宽"
+        );
+
+        if let Some(home) = home_dir().and_then(|home| home.canonicalize().ok()) {
+            assert!(too_broad(&home), "用户主目录太宽：{}", home.display());
+            let grants = Grants::default();
+            // 主目录里一个尚未存在的文件：既不能授出目录，也没有文件可授
+            assert_eq!(
+                grants.grant_path(&home.join("mdleaf-不存在-的文件.md")),
+                None
+            );
+            assert!(
+                !grants
+                    .snapshot()
+                    .iter()
+                    .any(|line| line.starts_with("d ") || line.starts_with("r ")),
+                "主目录不得被升级成读写或只读目录授权"
+            );
+        }
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn eviction_drops_the_oldest_and_keeps_the_newest() {
+        // B2：淘汰必须按插入顺序。原来的 HashSet::iter().take(64) 会把刚授权的挤掉，
+        // 用户侧表现成随机的「明明选过这个目录却保存失败」
+        let root = temp_tree("lru");
+        let grants = Grants::default();
+        fs::create_dir_all(root.join("d0")).unwrap();
+        let first = fs::canonicalize(root.join("d0")).unwrap();
+        grants.grant_dir(first.clone());
+        for index in 1..=GRANT_LIMIT {
+            let dir = root.join(format!("d{index}"));
+            fs::create_dir_all(&dir).unwrap();
+            grants.grant_dir(fs::canonicalize(&dir).unwrap());
+        }
+        assert_eq!(
+            lock_list(&grants.dirs).len(),
+            GRANT_LIMIT,
+            "上限必须严格成立"
+        );
+        assert!(
+            !grants.allows(&first.join("a.md")),
+            "第 65 次授权后，最旧的那条必须被淘汰"
+        );
+        let newest = fs::canonicalize(root.join(format!("d{GRANT_LIMIT}"))).unwrap();
+        assert!(
+            grants.allows(&newest.join("a.md")),
+            "刚授权的目录不能被随机淘汰"
+        );
+
+        // 重复授权算「最近使用」，移到末尾后不会立刻被下一轮的淘汰波及
+        grants.grant_dir(first.clone());
+        let extra = root.join("again");
+        fs::create_dir_all(&extra).unwrap();
+        grants.grant_dir(fs::canonicalize(&extra).unwrap());
+        assert!(
+            grants.allows(&first.join("a.md")),
+            "重新授权过的目录应当排在最新一侧"
+        );
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn entry_file_grant_is_file_scoped_with_read_only_parent() {
+        // B3：拖放 / 命令行只交出**一个文件**，不该顺带把整棵目录变成可写
+        let root = temp_tree("entry");
+        let docs = root.join("docs");
+        fs::create_dir_all(&docs).unwrap();
+        let given = docs.join("given.md");
+        let sibling = docs.join("sibling.md");
+        let image = docs.join("pic.png");
+        fs::write(&given, "给定的文件").unwrap();
+        fs::write(&sibling, "同目录另一份").unwrap();
+        fs::write(&image, "PNG").unwrap();
+
+        let grants = Grants::default();
+        assert_eq!(
+            grants.grant_entry_file(&given),
+            Some(Grant::File(fs::canonicalize(&given).unwrap()))
+        );
+        let canonical_given = fs::canonicalize(&given).unwrap();
+        assert!(grants.allows_read(&canonical_given));
+        assert!(
+            grants.allows(&canonical_given),
+            "拖进来的文件要能原地 Ctrl+S"
+        );
+        assert!(
+            grants.allows_read(&fs::canonicalize(&image).unwrap()),
+            "只读父目录是为了让 .md 里的相对图片还能显示"
+        );
+        assert!(
+            !grants.allows(&fs::canonicalize(&sibling).unwrap()),
+            "同目录的其它文件不得被顺带授出写权限"
+        );
+        assert!(
+            !grants.allows_read(&fs::canonicalize(&root).unwrap().join("other.md")),
+            "上一级目录不在授权范围内"
+        );
+        // 目录级授权只可能来自对话框入口
+        assert!(lock_list(&grants.dirs).is_empty());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn refused_write_does_not_create_directories() {
+        // B4：授权判定必须早于 create_dir_all，否则被拒的调用也留下了目录树
+        let root = temp_tree("order");
+        let docs = root.join("docs");
+        fs::create_dir_all(&docs).unwrap();
+        let grants = Grants::default();
+        let fresh = docs.join("fresh").join("deep").join("note.md");
+        let error = prepare_write(&fresh.to_string_lossy(), &TEXT_EXTENSIONS, &grants)
+            .expect_err("未授权目录必须被拒");
+        assert!(error.contains("未授权访问该目录"), "文案要指路：{error}");
+        assert!(!docs.join("fresh").exists(), "被拒的写入不得创建任何目录");
+
+        // 授权之后同一路径可以建目录，并解析成 canonical 目标
+        grants.grant_dir(fs::canonicalize(&docs).unwrap());
+        let resolved = prepare_write(&fresh.to_string_lossy(), &TEXT_EXTENSIONS, &grants).unwrap();
+        assert!(
+            resolved.ends_with("note.md"),
+            "返回值仍指向该文件：{resolved:?}"
+        );
+        assert!(docs.join("fresh").join("deep").is_dir());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn comparison_keys_ignore_case_and_verbatim_prefix() {
+        // B9：Windows 的 starts_with 区分大小写，比较键要统一
+        let list = granted(&[Path::new("/home/u/Docs")]);
+        // Windows 上大小写不同也算命中；Unix 区分大小写，必须不命中
+        assert_eq!(
+            within_any(&list, Path::new("/home/u/docs/a.md")),
+            !cfg!(unix)
+        );
+        // `\\?\` 逐字前缀（canonicalize 的产物）与手工拼出的同一路径必须等价
+        let plain = Path::new("C:\\Users\\u\\project");
+        let verbatim = Path::new("\\\\?\\C:\\Users\\u\\project");
+        assert_eq!(comparable(plain), comparable(verbatim));
+        let list = granted(&[verbatim]);
+        assert!(within_any(&list, Path::new("C:\\Users\\u\\project\\a.md")));
+    }
+
+    #[test]
+    fn persisted_list_refuses_symlinked_entries() {
+        // B10：清单是磁盘上的普通文本，条目若被换成链接就必须丢弃，不能跟随
+        let root = temp_tree("persist-link");
+        let docs = root.join("docs");
+        let private = root.join("private");
+        fs::create_dir_all(&docs).unwrap();
+        fs::create_dir_all(&private).unwrap();
+        let link = root.join("link");
+        if let Err(error) = create_directory_link(&private, &link) {
+            eprintln!("跳过链接条目用例：当前环境无法创建目录链接（{error}）");
+            let _ = fs::remove_dir_all(&root);
+            return;
+        }
+        let store = root.join("authorized-folders.txt");
+        fs::write(&store, format!("d {}\n", link.display())).unwrap();
+        let grants = Grants::with_store(Some(store.clone()));
+        assert_eq!(
+            grants.snapshot(),
+            Vec::<String>::new(),
+            "链接目录项不得进入授权清单"
+        );
+        assert!(!grants.allows_read(&private.join("secret.md")));
+
+        // 真实条目照常载入，且新格式（带前缀）与旧格式（整行目录）都能读
+        let note = docs.join("note.md");
+        fs::write(&note, "x").unwrap();
+        fs::write(
+            &store,
+            format!(
+                "d {}\nf {}\n",
+                fs::canonicalize(&docs).unwrap().display(),
+                fs::canonicalize(&note).unwrap().display()
+            ),
+        )
+        .unwrap();
+        let grants = Grants::with_store(Some(store.clone()));
+        assert!(grants.allows(&fs::canonicalize(&docs).unwrap().join("a.md")));
+        assert!(grants.allows_read(&fs::canonicalize(&note).unwrap()));
+
+        fs::write(
+            &store,
+            format!("{}\n", fs::canonicalize(&docs).unwrap().display()),
+        )
+        .unwrap();
+        let legacy = Grants::with_store(Some(store));
+        assert!(legacy.allows(&fs::canonicalize(&docs).unwrap().join("a.md")));
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    fn work_area(x: i32, y: i32, width: u32, height: u32) -> WorkArea {
+        WorkArea {
+            x,
+            y,
+            width,
+            height,
+            scale_factor: 1.0,
+        }
+    }
+
+    fn saved_state(width: u32, height: u32, x: i32, y: i32) -> SavedWindowState {
+        SavedWindowState {
+            width,
+            height,
+            x,
+            y,
+            ..SavedWindowState::default()
+        }
+    }
+
+    #[test]
+    fn first_open_centers_default_size_on_1920_work_area() {
+        let areas = [work_area(0, 0, 1920, 1032)];
+        let geometry = resolve_window_geometry(None, &areas, 0);
+        assert_eq!(
+            geometry,
+            WindowGeometry {
+                width: 1360,
+                height: 860,
+                x: 280,
+                y: 86,
+                maximized: false,
+            }
+        );
+    }
+
+    #[test]
+    fn first_open_fits_small_screen_work_area() {
+        let areas = [work_area(0, 0, 1366, 728)];
+        let geometry = resolve_window_geometry(None, &areas, 0);
+        assert_eq!(
+            geometry,
+            WindowGeometry {
+                width: 1229,
+                height: 655,
+                x: 68,
+                y: 36,
+                maximized: false,
+            }
+        );
+    }
+
+    #[test]
+    fn first_open_respects_scale_factor() {
+        let areas = [WorkArea {
+            x: 0,
+            y: 0,
+            width: 3840,
+            height: 2080,
+            scale_factor: 1.5,
+        }];
+        let geometry = resolve_window_geometry(None, &areas, 0);
+        assert_eq!(
+            geometry,
+            WindowGeometry {
+                width: 2040,
+                height: 1290,
+                x: 900,
+                y: 395,
+                maximized: false,
+            }
+        );
+    }
+
+    #[test]
+    fn saved_state_is_kept_when_visible() {
+        let areas = [work_area(0, 0, 1920, 1032)];
+        let saved = saved_state(1359, 800, 311, 130);
+        assert_eq!(
+            resolve_window_geometry(Some(&saved), &areas, 0),
+            WindowGeometry {
+                width: 1359,
+                height: 800,
+                x: 311,
+                y: 130,
+                maximized: false,
+            }
+        );
+    }
+
+    #[test]
+    fn oversized_saved_state_is_clamped_to_work_area() {
+        let areas = [work_area(0, 0, 1920, 1032)];
+        let saved = saved_state(3000, 2000, 100, 100);
+        assert_eq!(
+            resolve_window_geometry(Some(&saved), &areas, 0),
+            WindowGeometry {
+                width: 1920,
+                height: 1032,
+                x: 0,
+                y: 0,
+                maximized: false,
+            }
+        );
+    }
+
+    #[test]
+    fn off_screen_saved_state_centers_on_primary() {
+        let areas = [work_area(0, 0, 1920, 1032)];
+        let saved = saved_state(1200, 800, 5000, 5000);
+        assert_eq!(
+            resolve_window_geometry(Some(&saved), &areas, 0),
+            WindowGeometry {
+                width: 1200,
+                height: 800,
+                x: 360,
+                y: 116,
+                maximized: false,
+            }
+        );
+
+        let huge = saved_state(3000, 2000, 5000, 5000);
+        assert_eq!(
+            resolve_window_geometry(Some(&huge), &areas, 0),
+            WindowGeometry {
+                width: 1920,
+                height: 1032,
+                x: 0,
+                y: 0,
+                maximized: false,
+            }
+        );
+    }
+
+    #[test]
+    fn maximized_state_restores_previous_position_and_maximized() {
+        let areas = [work_area(0, 0, 1920, 1032)];
+        let saved = SavedWindowState {
+            width: 1200,
+            height: 800,
+            x: 0,
+            y: 0,
+            prev_x: 200,
+            prev_y: 150,
+            maximized: true,
+        };
+        assert_eq!(
+            resolve_window_geometry(Some(&saved), &areas, 0),
+            WindowGeometry {
+                width: 1200,
+                height: 800,
+                x: 200,
+                y: 150,
+                maximized: true,
+            }
+        );
+    }
+
+    #[test]
+    fn saved_state_on_negative_secondary_monitor_stays_there() {
+        let areas = [work_area(0, 0, 1920, 1032), work_area(-1920, 0, 1920, 1040)];
+        let saved = saved_state(1200, 800, -1500, 100);
+        assert_eq!(
+            resolve_window_geometry(Some(&saved), &areas, 0),
+            WindowGeometry {
+                width: 1200,
+                height: 800,
+                x: -1500,
+                y: 100,
+                maximized: false,
+            }
+        );
+
+        let partially_offscreen = saved_state(1200, 800, -1500, 300);
+        assert_eq!(
+            resolve_window_geometry(Some(&partially_offscreen), &areas, 0),
+            WindowGeometry {
+                width: 1200,
+                height: 800,
+                x: -1500,
+                y: 240,
+                maximized: false,
+            }
+        );
+    }
+
+    #[test]
+    fn zero_saved_size_falls_back_to_first_open_geometry() {
+        let areas = [work_area(0, 0, 1920, 1032)];
+        let zero_width = saved_state(0, 800, 10, 10);
+        let expected = resolve_window_geometry(None, &areas, 0);
+        assert_eq!(
+            resolve_window_geometry(Some(&zero_width), &areas, 0),
+            expected
+        );
+        let zero_height = saved_state(1200, 0, 10, 10);
+        assert_eq!(
+            resolve_window_geometry(Some(&zero_height), &areas, 0),
+            expected
+        );
+    }
+
+    #[test]
+    fn saved_window_state_file_ignores_unknown_fields_and_bad_files() {
+        let root = temp_tree("window-state");
+        let file = root.join(".window-state.json");
+        let content = r#"{
+          "main": {
+            "width": 1359, "height": 800, "x": 311, "y": 130,
+            "prev_x": 0, "prev_y": 0, "maximized": false,
+            "visible": true, "decorated": false, "fullscreen": false
+          }
+        }"#;
+        fs::write(&file, content).unwrap();
+        let parsed = load_saved_window_state(&file).unwrap();
+        assert_eq!(parsed, saved_state(1359, 800, 311, 130));
+
+        fs::write(&file, r#"{"other": {"width": 1}}"#).unwrap();
+        assert_eq!(load_saved_window_state(&file), None);
+        fs::write(&file, "not json").unwrap();
+        assert_eq!(load_saved_window_state(&file), None);
+        assert_eq!(load_saved_window_state(&root.join("missing.json")), None);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    fn relative_strings(root: &Path, files: &[PathBuf]) -> Vec<String> {
+        files
+            .iter()
+            .map(|path| {
+                path.strip_prefix(root)
+                    .unwrap_or(path)
+                    .to_string_lossy()
+                    .replace('\\', "/")
+            })
+            .collect()
+    }
+
+    #[test]
+    fn collect_workspace_files_keeps_nested_markdown_and_skips_noise() {
+        let root = temp_tree("workspace-collect");
+        fs::create_dir_all(root.join("notes").join("deep")).unwrap();
+        fs::create_dir_all(root.join(".hidden")).unwrap();
+        fs::create_dir_all(root.join("node_modules").join("pkg")).unwrap();
+        fs::create_dir_all(root.join("target")).unwrap();
+        fs::create_dir_all(root.join("dist")).unwrap();
+        fs::write(root.join("readme.MD"), "x").unwrap();
+        fs::write(root.join(".secret.md"), "x").unwrap();
+        fs::write(root.join("notes").join("a.markdown"), "x").unwrap();
+        fs::write(root.join("notes").join("b.Mdx"), "x").unwrap();
+        fs::write(root.join("notes").join("deep").join("c.txt"), "x").unwrap();
+        fs::write(root.join("notes").join("skip.html"), "x").unwrap();
+        fs::write(root.join("notes").join("noext"), "x").unwrap();
+        fs::write(root.join(".hidden").join("h.md"), "x").unwrap();
+        fs::write(root.join("node_modules").join("pkg").join("n.md"), "x").unwrap();
+        fs::write(root.join("target").join("t.md"), "x").unwrap();
+        fs::write(root.join("dist").join("d.md"), "x").unwrap();
+
+        let canonical = root.canonicalize().unwrap();
+        let files = collect_workspace_files(&canonical);
+        assert_eq!(
+            relative_strings(&canonical, &files),
+            vec![
+                "notes/a.markdown",
+                "notes/b.Mdx",
+                "notes/deep/c.txt",
+                "readme.MD"
+            ]
+        );
+        assert!(files.iter().all(|path| path.is_absolute()));
+        assert_eq!(
+            files,
+            collect_workspace_files(&canonical),
+            "排序必须稳定，不受目录遍历顺序影响"
+        );
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn collect_workspace_files_sorts_case_insensitively() {
+        let root = temp_tree("workspace-sort");
+        for name in ["zeta.md", "Alpha.md", "beta.md", "GAMMA.txt"] {
+            fs::write(root.join(name), "x").unwrap();
+        }
+        let canonical = root.canonicalize().unwrap();
+        let files = collect_workspace_files(&canonical);
+        assert_eq!(
+            relative_strings(&canonical, &files),
+            vec!["Alpha.md", "beta.md", "GAMMA.txt", "zeta.md"]
+        );
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn collect_workspace_files_respects_depth_and_file_limits() {
+        let root = temp_tree("workspace-limits");
+        fs::write(root.join("top.md"), "x").unwrap();
+        let mut dir = root.clone();
+        for level in 1..=8 {
+            dir = dir.join(format!("level{level}"));
+            fs::create_dir_all(&dir).unwrap();
+            fs::write(dir.join(format!("file{level}.md")), "x").unwrap();
+        }
+        let canonical = root.canonicalize().unwrap();
+        let files = collect_workspace_files(&canonical);
+        let relative = relative_strings(&canonical, &files);
+        assert!(relative.contains(&"top.md".to_string()));
+        // 第 8 层（level1..level7 下的文件）仍然收集，第 9 层被深度上限截断
+        assert!(relative
+            .contains(&"level1/level2/level3/level4/level5/level6/level7/file7.md".to_string()));
+        assert!(!relative.iter().any(|path| path.contains("file8.md")));
+
+        let limited = collect_workspace_files_with_limits(&canonical, WORKSPACE_MAX_DEPTH, 3);
+        assert_eq!(limited.len(), 3, "超出文件上限即停止");
+        assert_eq!(WORKSPACE_MAX_FILES, 2000);
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn ensure_readable_dir_checks_granted_subtree_by_components() {
+        let root = temp_tree("workspace-dir-auth");
+        let docs = root.join("docs");
+        let nested = docs.join("sub");
+        let similar = root.join("docsearch");
+        let other = root.join("other");
+        fs::create_dir_all(&nested).unwrap();
+        fs::create_dir_all(&similar).unwrap();
+        fs::create_dir_all(&other).unwrap();
+        let canonical_docs = docs.canonicalize().unwrap();
+        let canonical_nested = nested.canonicalize().unwrap();
+        let canonical_similar = similar.canonicalize().unwrap();
+        let canonical_other = other.canonicalize().unwrap();
+
+        let grants = Grants::default();
+        let denied = grants
+            .ensure_readable_dir(&canonical_docs)
+            .expect_err("未授权目录必须报错");
+        assert!(
+            denied.contains("未授权访问该目录"),
+            "文案要能指路：{denied}"
+        );
+
+        grants.grant_dir(canonical_docs.clone());
+        assert!(grants.ensure_readable_dir(&canonical_docs).is_ok());
+        assert!(grants.ensure_readable_dir(&canonical_nested).is_ok());
+        assert!(
+            grants.ensure_readable_dir(&canonical_similar).is_err(),
+            "前缀相似但不是子目录的路径必须被拒绝"
+        );
+        assert!(grants.ensure_readable_dir(&canonical_other).is_err());
+
+        let read_only = Grants::default();
+        read_only.grant_read_dir(&similar);
+        assert!(read_only.ensure_readable_dir(&canonical_similar).is_ok());
+
+        let file_granted = Grants::default();
+        lock_list(&file_granted.files).push(canonical_docs.clone());
+        assert!(file_granted.ensure_readable_dir(&canonical_docs).is_ok());
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[cfg(unix)]
+    fn create_directory_link(target: &Path, link: &Path) -> std::io::Result<()> {
+        std::os::unix::fs::symlink(target, link)
+    }
+
+    #[cfg(windows)]
+    fn create_directory_link(target: &Path, link: &Path) -> std::io::Result<()> {
+        // mklink 是 cmd 内建命令；/J 建的是目录 junction，普通用户即可创建，
+        // 而 canonicalize 同样会解析它，所以能真实验证"链接逃逸"这条路被堵住。
+        let output = std::process::Command::new("cmd.exe")
+            .args(["/C", "mklink", "/J"])
+            .arg(link)
+            .arg(target)
+            .output()?;
+        if output.status.success() {
+            Ok(())
+        } else {
+            Err(std::io::Error::other("mklink /J 失败"))
+        }
+    }
+
+    fn write_search_fixture(root: &Path, name: &str, contents: &str) -> PathBuf {
+        let path = root.join(name);
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent).unwrap();
+        }
+        fs::write(&path, contents).unwrap();
+        path
+    }
+
+    #[test]
+    fn search_workspace_files_respects_case_sensitivity_and_unicode() {
+        let root = temp_tree("workspace-search-case");
+        let file = write_search_fixture(
+            &root,
+            "a.md",
+            "Hello world\nhello there\nHELLO\n中文 Hello 测试\n中文 hello\nİstanbul\n",
+        );
+        let files = vec![file];
+
+        let sensitive = search_workspace_files(&root, &files, "hello", true, 100, u64::MAX);
+        assert_eq!(
+            sensitive.iter().map(|item| item.line).collect::<Vec<_>>(),
+            vec![2, 5]
+        );
+
+        let insensitive = search_workspace_files(&root, &files, "Hello", false, 100, u64::MAX);
+        assert_eq!(
+            insensitive.iter().map(|item| item.line).collect::<Vec<_>>(),
+            vec![1, 2, 3, 4, 5]
+        );
+
+        let chinese = search_workspace_files(&root, &files, "测试", true, 100, u64::MAX);
+        assert_eq!(chinese.len(), 1);
+        assert_eq!(chinese[0].line, 4);
+        assert!(chinese[0].preview.contains("中文 Hello 测试"));
+
+        let chinese_mixed =
+            search_workspace_files(&root, &files, "中文 hELLO", false, 100, u64::MAX);
+        assert_eq!(
+            chinese_mixed
+                .iter()
+                .map(|item| item.line)
+                .collect::<Vec<_>>(),
+            vec![4, 5]
+        );
+
+        // İ 小写后展开成 i + 组合点，折叠序列的起点映射回原串下标不能 panic
+        let ascii_in_unicode =
+            search_workspace_files(&root, &files, "STANBUL", false, 100, u64::MAX);
+        assert_eq!(ascii_in_unicode.len(), 1);
+        assert_eq!(ascii_in_unicode[0].line, 6);
+        assert!(ascii_in_unicode[0].preview.contains("İstanbul"));
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn search_workspace_files_reports_multiple_matches_and_keeps_order() {
+        let root = temp_tree("workspace-search-multi");
+        let first = write_search_fixture(&root, "b.md", "foo bar foo\nbaz\nfoo\n");
+        let second = write_search_fixture(&root, "a.md", "foo\nfoo bar\n");
+        let files = vec![first.clone(), second.clone()];
+
+        let matches = search_workspace_files(&root, &files, "foo", true, 100, u64::MAX);
+        let summary: Vec<(String, usize)> = matches
+            .iter()
+            .map(|item| (item.path.clone(), item.line))
+            .collect();
+        let first_text = first.to_string_lossy().into_owned();
+        let second_text = second.to_string_lossy().into_owned();
+        assert_eq!(
+            summary,
+            vec![
+                (first_text.clone(), 1),
+                (first_text.clone(), 1),
+                (first_text, 3),
+                (second_text.clone(), 1),
+                (second_text, 2),
+            ]
+        );
+        assert_eq!(matches[0].preview, "foo bar foo");
+
+        let truncated = search_workspace_files(&root, &files, "foo", true, 2, u64::MAX);
+        assert_eq!(truncated.len(), 2);
+        assert_eq!(truncated[0].line, 1);
+        assert_eq!(truncated[1].line, 1);
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn search_workspace_files_skips_empty_query_large_and_invalid_files() {
+        let root = temp_tree("workspace-search-skip");
+        let small = write_search_fixture(&root, "small.md", "needle\n");
+        let large = write_search_fixture(&root, "large.md", "needle needle needle\n");
+        let invalid = root.join("invalid.md");
+        fs::write(&invalid, [0xff, 0xfe, 0xfd, b'n']).unwrap();
+        let html = write_search_fixture(&root, "page.html", "needle\n");
+
+        let files = vec![small.clone(), large.clone(), invalid, html.clone()];
+        assert!(search_workspace_files(&root, &files, "   ", true, 100, u64::MAX).is_empty());
+
+        let markdown_only = vec![small.clone(), large.clone(), files[2].clone()];
+        let limited = search_workspace_files(&root, &markdown_only, "needle", true, 100, 10);
+        assert_eq!(limited.len(), 1);
+        assert_eq!(limited[0].path, small.to_string_lossy());
+
+        // 调用方 collect_workspace_files 不会把 html 放进输入列表
+        let collected = collect_workspace_files(&root);
+        assert!(!collected.iter().any(|path| path.ends_with("page.html")));
+        let matches = search_workspace_files(&root, &collected, "needle", true, 100, 1024);
+        assert_eq!(matches.len(), 4);
+        assert!(matches
+            .iter()
+            .any(|item| item.path == small.to_string_lossy()));
+        assert!(matches
+            .iter()
+            .all(|item| item.path != html.to_string_lossy()));
+        assert!(html.exists());
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn search_workspace_files_truncates_preview_and_trims_whitespace() {
+        let root = temp_tree("workspace-search-preview");
+        let long_line = format!("   {}needle{}   ", "a".repeat(200), "b".repeat(200));
+        let file = write_search_fixture(&root, "long.md", &format!("  hello  \n{long_line}\n"));
+        let files = vec![file];
+
+        let hello = search_workspace_files(&root, &files, "hello", true, 100, u64::MAX);
+        assert_eq!(hello.len(), 1);
+        assert_eq!(hello[0].preview, "hello");
+
+        let preview =
+            &search_workspace_files(&root, &files, "needle", true, 100, u64::MAX)[0].preview;
+        assert!(preview.contains("needle"), "匹配词必须保留: {preview}");
+        assert!(preview.starts_with('…'), "左侧应截断: {preview}");
+        assert!(preview.ends_with('…'), "右侧应截断: {preview}");
+        assert!(
+            preview.chars().count() <= WORKSPACE_PREVIEW_MAX_CHARS,
+            "预览长度应受限: {}",
+            preview.chars().count()
+        );
+        assert!(
+            !preview.contains("   needle"),
+            "首尾空白应已去除: {preview}"
+        );
+
+        let _ = fs::remove_dir_all(&root);
+    }
+}

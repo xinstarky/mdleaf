@@ -1,0 +1,267 @@
+# Mdleaf 授权服务器与发码工具（@mdleaf/license-server）
+
+独立的授权服务器 + 发码/管理 CLI + 密钥生成脚本 + 测试，供 Mdleaf 客户端激活与联网复核使用。
+
+- 无任何第三方依赖，仅使用 Node 内置模块（`node:http`、`node:sqlite`、`node:crypto`、`node:util`）。
+- 源码为 TypeScript，由 Node 原生类型擦除直接运行（要求 Node 22.18+ / 24+ / 26+，无需构建步骤）。
+- 服务端只保存授权码的 SHA-256 哈希，不保存授权码明文；明文仅在 `issue` 时输出一次。
+- 绑定邮箱，同一授权最多 **2 台设备**同时激活；激活成功签发 ECDSA P-256 令牌，客户端可离线验签。
+
+## 目录结构
+
+```
+tooling/license-server/
+├── package.json
+├── tsconfig.json
+├── README.md
+├── scripts/generate-keys.mjs   # 生成密钥对、导出/同步公钥到客户端
+├── src/
+│   ├── keys.ts                 # 授权码生成/规范化/哈希、密钥加载、令牌签发与验签
+│   ├── store.ts                # SQLite 存储层（授权、设备名额）
+│   ├── server.ts               # HTTP 服务（createServer / 环境变量启动）
+│   └── cli.ts                  # 管理 CLI（issue/list/revoke/devices/release）
+└── test/                       # vitest 测试（全部使用临时目录/临时 DB/临时密钥）
+```
+
+`keys/`（本地私钥）与仓库根 `license-data/`（本地数据库）已在 `.gitignore` 中忽略，**禁止提交任何私钥或生产数据库**。
+
+## 1. 生成签名密钥
+
+```bash
+node tooling/license-server/scripts/generate-keys.mjs
+```
+
+- 私钥写入 `tooling/license-server/keys/private.pem`（PKCS8, EC P-256，POSIX 下权限 `0600`），公钥写入同目录 `public.pem`（SPKI PEM）。
+- 终端会打印 SPKI 公钥 PEM。
+- 私钥已存在且未加 `--force` 时拒绝覆盖。
+- `--force`：覆盖重新生成（**旧公钥签发的令牌将全部失效**）。
+- `--sync-client`：把公钥写入客户端 `apps/editor/src/license-config.ts` 的 `LICENSE_PUBLIC_KEY` 常量（若文件暂不存在则只提示、不报错；若已存在私钥则使用现有私钥导出公钥，不会重新生成）。
+- 可选 `--keys-dir <dir>`、`--config <path>`（默认分别为本包 `keys/` 与 `apps/editor/src/license-config.ts`）。
+
+示例：
+
+```bash
+# 首次生成并同步公钥到客户端配置
+node tooling/license-server/scripts/generate-keys.mjs --sync-client
+
+# 仅重新导出/同步公钥（不重新生成私钥）
+node tooling/license-server/scripts/generate-keys.mjs --sync-client
+```
+
+## 2. 启动授权服务
+
+```bash
+# 在仓库根目录直接运行（推荐把 LICENSE_DB_PATH 设为绝对路径）
+LICENSE_DB_PATH=/var/lib/mdleaf/licenses.db node tooling/license-server/src/server.ts
+
+# 或通过 pnpm 脚本
+pnpm --filter @mdleaf/license-server serve
+
+# 本地开发：私钥不存在时自动生成到默认路径
+LICENSE_DEV_KEY=1 node tooling/license-server/src/server.ts
+```
+
+> 注意：`LICENSE_DB_PATH` 若为相对路径，按**进程当前工作目录**解析（例如通过 `pnpm --filter` 启动时 cwd 是本包目录）。生产环境请使用**绝对路径**，避免数据库落到意外位置。
+
+### 环境变量
+
+| 变量 | 默认值 | 说明 |
+| --- | --- | --- |
+| `LICENSE_PORT` | `8787` | 监听端口 |
+| `LICENSE_HOST` | `127.0.0.1` | 监听地址；反代部署保持本机监听即可 |
+| `LICENSE_DB_PATH` | `license-data/licenses.db` | SQLite 数据库路径，相对进程 cwd；**建议使用绝对路径** |
+| `LICENSE_PRIVATE_KEY_PATH` | `tooling/license-server/keys/private.pem`（相对本包位置解析） | PKCS8 EC P-256 私钥 PEM；设置后相对 cwd 解析 |
+| `LICENSE_DEV_KEY` | 未设置 | 设为 `1` 时，私钥文件缺失会自动生成到上述路径（仅本地开发） |
+| `LICENSE_RATE_LIMIT_MAX` | `30` | `/api/license/activate` 每 IP 每窗口最大请求数；`0` 关闭限速 |
+| `LICENSE_RATE_LIMIT_WINDOW_MS` | `60000` | 限速窗口（毫秒） |
+| `LICENSE_TRUST_PROXY` | 未设置 | 设为 `1` 时取 `X-Forwarded-For` 首个地址作为客户端 IP（放在 Nginx 后时限速按真实 IP 计数） |
+
+私钥文件缺失且未设置 `LICENSE_DEV_KEY=1` 时，服务启动失败并打印清晰错误后退出。
+
+### 数据库与备份
+
+使用 Node 内置 `node:sqlite`（`DatabaseSync`），首次启动自动建表：
+
+- `licenses(id, key_hash, email, status, note, created_at, revoked_at)`
+- `devices(id, license_id, device_id, device_name, activated_at, last_seen_at, released_at)`
+
+有效设备 = `released_at IS NULL` 且所属 license `status = 'active'`，最多 2 台。
+
+备份：停止服务后复制 SQLite 文件即可（`LICENSE_DB_PATH`），建议定期备份到服务目录之外；数据库不含明文授权码，私钥文件请单独离线备份并限制访问权限（0600）。恢复时把数据库文件放回原路径并重新启动服务。
+
+## 3. 管理 CLI（发码/解绑/吊销）
+
+```bash
+# 发码（明文授权码仅输出这一次，请立即发给用户）
+node tooling/license-server/src/cli.ts issue --email user@example.com --note "淘宝订单 #123"
+
+# 列出授权（可按邮箱过滤）
+node tooling/license-server/src/cli.ts list --email user@example.com
+
+# 吊销：不带 --key 吊销该邮箱全部有效授权；带 --key 精确匹配
+node tooling/license-server/src/cli.ts revoke --email user@example.com
+node tooling/license-server/src/cli.ts revoke --email user@example.com --key MDLF-XXXX-XXXX-XXXX-XXXX
+
+# 查看该邮箱的设备（含已释放）
+node tooling/license-server/src/cli.ts devices --email user@example.com
+
+# 释放设备名额（客服解绑/用户换设备）
+node tooling/license-server/src/cli.ts release --email user@example.com --device <deviceId>
+node tooling/license-server/src/cli.ts release --email user@example.com --all
+
+# 可选：--db <path> 指定数据库（默认取 LICENSE_DB_PATH，否则 ./license-data/licenses.db）
+# 可选：--json 输出 JSON，便于脚本或后续接入平台
+node tooling/license-server/src/cli.ts --db /var/lib/mdleaf/licenses.db list --json
+```
+
+- `issue`：邮箱格式校验并规范化（`trim().toLowerCase()`）；若该邮箱已有 active 授权默认拒绝并提示，确需再发请加 `--force`。
+- `revoke`：吊销后客户端 `activate` / `validate` / `deactivate` 返回 `403 license_revoked`。
+- `release --device`：释放该设备名额（幂等）；`release --all`：释放该邮箱全部有效设备。
+- 文本输出列以制表符分隔，字段稳定；`--json` 输出结构化结果。
+
+### 手工发码与售后流程（当前阶段）
+
+1. 用户下单后，在购买平台订单中确认购买邮箱与订单号。
+2. 执行 `issue --email <购买邮箱> --note "<订单号>"`，把输出的明文授权码发给用户（只发一次，不要写入日志/文档）。
+3. 用户换设备：先 `devices --email <邮箱>` 找到旧设备 `deviceId`，执行 `release --email <邮箱> --device <deviceId>`；或 `release --email <邮箱> --all` 释放全部名额。
+4. 退款/撤销：执行 `revoke --email <邮箱>`（或加 `--key` 精确吊销），同时在 `note` 中保留订单信息便于审计。
+5. 后续接入支付平台时，可在服务端增加一个平台 webhook 路由：校验平台签名后调用同一套 `store.issueLicense(...)` 并以订单号作 `note`/幂等键，再通过平台或邮件交付授权码；现有 REST 与 CLI 保持不变。
+
+## 4. REST API
+
+- 所有响应为 JSON，统一开启 CORS：`Access-Control-Allow-Origin: *`、`Access-Control-Allow-Methods: GET, POST, OPTIONS`、`Access-Control-Allow-Headers: Content-Type`。
+- `OPTIONS` 预检返回 `204`（空响应体）。
+- 错误响应统一为 `{ code, message }`（`device_limit` 额外带 `maxDevices` 与 `devices`）。
+
+### `GET /health`
+
+`200 { "ok": true }`
+
+### `POST /api/license/activate`
+
+请求：`{ "email": "user@example.com", "key": "MDLF-XXXX-XXXX-XXXX-XXXX", "deviceId": "uuid", "deviceName": "Windows · Mdleaf" }`
+
+- 邮箱规范化 `trim().toLowerCase()`；授权码去空白并转大写后校验格式。
+- 已激活设备重复激活：更新 `lastSeenAt` / `deviceName`，不占新名额。
+- 成功 `200`：
+
+```json
+{
+  "token": "mdlf.<payloadB64url>.<sigB64url>",
+  "email": "user@example.com",
+  "licenseId": "lic_xxx",
+  "maxDevices": 2,
+  "devices": [
+    {
+      "deviceId": "uuid",
+      "deviceName": "Windows · Mdleaf",
+      "activatedAt": "2026-12-17T08:00:00.000Z",
+      "lastSeenAt": "2026-12-17T08:00:00.000Z",
+      "current": true
+    }
+  ]
+}
+```
+
+- 错误：
+  - `400 invalid_request`：参数缺失或格式错误（含邮箱、授权码格式、畸形 JSON）。
+  - `403 invalid_license`：授权码不存在或邮箱不匹配（同一错误码，避免枚举）。
+  - `403 license_revoked`：授权已吊销。
+  - `409 device_limit`：有效设备已达 2 台，响应体额外包含 `maxDevices: 2` 与当前有效设备列表 `devices`。
+  - `429 rate_limited`：按 IP 限速超限（见环境变量）。
+
+### `POST /api/license/validate`
+
+请求：`{ "email", "key", "deviceId" }`
+
+- 成功 `200`：`{ "valid": true, "email", "licenseId", "maxDevices": 2, "devices": [...] }`，并更新该设备 `lastSeenAt`。
+- `403 invalid_license` / `403 license_revoked` / `403 device_inactive`（设备未激活或已释放）/ `400 invalid_request`。
+
+### `POST /api/license/deactivate`
+
+请求：`{ "email", "key", "deviceId" }`
+
+- 释放该设备名额（幂等，即使设备不存在或已释放也返回成功）。
+- 成功 `200`：`{ "released": true }`。
+- `403 invalid_license` / `403 license_revoked` / `400 invalid_request`。
+
+### 签名令牌
+
+- 算法：ECDSA P-256（prime256v1）+ SHA-256，签名格式 DER。
+- 令牌：`mdlf.<base64url(UTF-8 JSON payload)>.<base64url(DER 签名)>`，base64url 无 padding。
+- payload：`{ "v": 1, "licenseId": "lic_xxx", "email": "规范化邮箱", "deviceId": "设备 id", "iat": 毫秒时间戳 }`。
+- **签名对象**：payload 的 UTF-8 JSON 字节（即 base64url 解码后的 `payloadBytes`，包含字段顺序 `v, licenseId, email, deviceId, iat`）。
+- 客户端验签（WebCrypto）：
+
+```ts
+const [prefix, payloadB64, sigB64] = token.split('.');
+const payloadBytes = base64urlToBytes(payloadB64);
+const sig = base64urlToBytes(sigB64);
+const key = await crypto.subtle.importKey(
+  'spki',
+  pemToDer(LICENSE_PUBLIC_KEY),
+  { name: 'ECDSA', namedCurve: 'P-256' },
+  false,
+  ['verify'],
+);
+const ok = await crypto.subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, key, sig, payloadBytes);
+```
+
+> 注：Node `crypto.sign`/`crypto.verify` 与 WebCrypto 对 ECDSA 签名编码（DER vs IEEE P1363）的处理可能不同；令牌按契约使用 DER 编码，客户端验签前如使用 WebCrypto，需要按运行环境确认是否需将 DER 转换为 raw r||s（契约约定签名格式为 DER）。
+
+## 5. 客户端配置
+
+`apps/editor/src/license-config.ts`：
+
+```ts
+export const LICENSE_API_URL = 'https://license.example.com'; // 正式 HTTPS 地址
+export const LICENSE_PUBLIC_KEY = '-----BEGIN PUBLIC KEY-----\n...'; // 由 generate-keys.mjs --sync-client 写入
+```
+
+修改 `LICENSE_API_URL` 为正式 HTTPS 域名后重新构建客户端。公钥通过 `generate-keys.mjs --sync-client` 自动写入 `LICENSE_PUBLIC_KEY`。
+
+## 6. 部署建议（Nginx + HTTPS）
+
+1. 服务器安装 Node 22.18+（或 24/26），把私钥文件放到仅服务用户可读的位置（权限 0600），数据库放到如 `/var/lib/mdleaf/licenses.db`。
+2. 服务仅监听 `127.0.0.1:8787`（默认），由 Nginx 终止 TLS 并反向代理。
+3. 用 systemd 等守护进程管理并设置环境变量（至少 `LICENSE_DB_PATH` 绝对路径、`LICENSE_PRIVATE_KEY_PATH`、`LICENSE_TRUST_PROXY=1`）。
+4. Nginx 示例：
+
+```nginx
+server {
+    listen 443 ssl http2;
+    server_name license.example.com;
+
+    ssl_certificate     /etc/letsencrypt/live/license.example.com/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/license.example.com/privkey.pem;
+
+    location / {
+        proxy_pass http://127.0.0.1:8787;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+}
+
+server {
+    listen 80;
+    server_name license.example.com;
+    return 301 https://$host$request_uri;
+}
+```
+
+5. 健康检查：`curl https://license.example.com/health` 应返回 `{"ok":true}`。
+6. 定期备份数据库文件；私钥离线备份，切勿放入代码仓库或公开渠道。若私钥泄露，立即用 `generate-keys.mjs --force` 轮换密钥并重新发布携带新公钥的客户端。
+
+## 7. 测试
+
+```bash
+# 仓库根目录
+pnpm test
+pnpm lint
+pnpm typecheck
+pnpm check:unused
+```
+
+测试覆盖密钥生成/签名/验签、存储层设备名额与吊销、HTTP API（真实端口 + fetch + CORS/畸形 JSON/限速）、CLI（直接调用与子进程）以及 `generate-keys.mjs --sync-client`。所有测试使用 `mkdtemp` 临时目录/临时 DB/临时密钥，不会写入仓库 `license-data/` 或默认 `keys/`。

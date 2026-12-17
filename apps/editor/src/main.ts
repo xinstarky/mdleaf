@@ -1,0 +1,4342 @@
+import type { EditorState } from '@codemirror/state';
+import {
+  createProcessor,
+  gfm,
+  MissingRendererError,
+  NestingLimitError,
+  PluginConflictError,
+  PluginMissingError,
+  PluginShapeError,
+  type Processor,
+  type Root,
+  SanitizePolicyError,
+  TokenizerStallError,
+} from '@mdleaf/core';
+import { container, footnote, frontmatter, headingIds, math, mermaid, toc } from '@mdleaf/plugins';
+import { type AiApplyMode, type AiScopeLabel, createAiDialog } from './ai-dialog.js';
+import { type AiWritingAction, aiWritingActionLabel } from './ai-writing.js';
+import { type BlockAnchor, blockAnchors, blockAnchorsOf } from './anchors.js';
+import { createBatchTranslateDialog } from './batch-translate-dialog.js';
+import { bilingualFileName, buildBilingualHtml } from './bilingual-export.js';
+import {
+  desktopHideWindow,
+  desktopInitialFile,
+  desktopListen,
+  desktopListWorkspace,
+  desktopOnFileDrop,
+  desktopOnThemeChanged,
+  desktopOpen,
+  desktopPickFolder,
+  desktopRead,
+  desktopSave,
+  desktopSearchWorkspace,
+  desktopSetAlwaysOnTop,
+  desktopSetWindowTheme,
+  desktopWindowTheme,
+  HTML_FILTER,
+  inDesktop,
+  nameOf,
+  openExternal,
+  quitApp,
+} from './bridge.js';
+import { createClipboardActions, writeClipboard } from './clipboard.js';
+import { createCommandPalette, type PaletteCommand } from './command-palette.js';
+import { createConfirmDialog } from './confirm-dialog.js';
+import { type ContextMenuEntry, createContextMenu } from './context-menu.js';
+import { createCsvDialog } from './csv-dialog.js';
+import { csvToMarkdownTable } from './csv-table.js';
+import { CUSTOM_THEME_MAX_LENGTH, sanitizeCustomCss } from './custom-theme.js';
+import { editRange } from './diff.js';
+import {
+  aiApply,
+  aiCancel,
+  aiClose,
+  aiCopy,
+  aiDialog,
+  aiError,
+  aiLoading,
+  aiMeta,
+  aiNewTab,
+  aiResult,
+  aiResultActions,
+  aiResultPreview,
+  aiResultTitle,
+  aiRetry,
+  aiRun,
+  aiRunActions,
+  aiSource,
+  aiSourceLabel,
+  aiSourceText,
+  batchCancel,
+  batchClose,
+  batchDialog,
+  batchError,
+  batchLanguage,
+  batchList,
+  batchRun,
+  batchSelectAll,
+  commandDialog,
+  commandInput,
+  commandList,
+  confirmCancel,
+  confirmDialog,
+  confirmMessage,
+  confirmOk,
+  confirmTitle,
+  csvCancel,
+  csvClose,
+  csvDialog,
+  csvError,
+  csvHeader,
+  csvInput,
+  csvInsert,
+  csvPreview,
+  cursorPos,
+  customCssClear,
+  customCssFile,
+  customCssImport,
+  customCssInput,
+  customCssStatus,
+  dirtyDot,
+  divider,
+  docButton,
+  editorHost,
+  editorPane,
+  emptyEditor,
+  emptyOpen,
+  emptyPreview,
+  emptySample,
+  eolEl,
+  exportThemeCancel,
+  exportThemeClose,
+  exportThemeDialog,
+  exportThemeRun,
+  exportThemeSelect,
+  fileNameEl,
+  focusExit,
+  frontmatterCard,
+  frontmatterEl,
+  gfmBadge,
+  githubTokenInput,
+  githubTokenToggle,
+  headingMenu,
+  headingTool,
+  historyBody,
+  historyCancel,
+  historyClear,
+  historyClose,
+  historyCopy,
+  historyDialog,
+  historyEmpty,
+  historyList,
+  historyMeta,
+  historyPreview,
+  historyRestore,
+  imageInput,
+  licenseActivate,
+  licenseActivatedMeta,
+  licenseBanner,
+  licenseBannerActivate,
+  licenseBannerBuy,
+  licenseBannerText,
+  licenseBuyHint,
+  licenseBuyLink,
+  licenseDeactivate,
+  licenseDeviceName,
+  licenseDevicesNote,
+  licenseEmail,
+  licenseKey,
+  licenseMessage,
+  licenseStatusNote,
+  licenseStatusText,
+  lightbox,
+  lightboxClose,
+  lightboxImage,
+  linkCancel,
+  linkDialog,
+  linkForm,
+  linkText,
+  linkTitle,
+  linkUrl,
+  lintCancel,
+  lintClose,
+  lintDialog,
+  lintEmpty,
+  lintList,
+  lintMeta,
+  menubar,
+  menuGroups,
+  menuRows,
+  menuTriggers,
+  notice,
+  noticeAction,
+  noticeClose,
+  noticeText,
+  outlineBackdrop,
+  outlineCount,
+  outlineEl,
+  outlineFilter,
+  outlineToggle,
+  panesEl,
+  presentationClose,
+  presentationCounter,
+  presentationNext,
+  presentationOverlay,
+  presentationPrev,
+  presentationProgressBar,
+  presentationSlide,
+  previewEl,
+  previewExportBilingual,
+  previewOriginalButton,
+  previewPane,
+  previewRetranslate,
+  previewTranslatedButton,
+  previewTranslateLang,
+  previewTranslationStatus,
+  printCancel,
+  printConfirm,
+  printDialog,
+  printDocumentEl,
+  printMeta,
+  printOrientationButtons,
+  printSheet,
+  printTitle,
+  recentList,
+  recentMenu,
+  resetSettings,
+  saveStateEl,
+  searchButton,
+  settingInputs,
+  settingsButton,
+  settingsDialog,
+  shareActions,
+  shareCancel,
+  shareClose,
+  shareCopyLink,
+  shareDescriptionInput,
+  shareDialog,
+  shareError,
+  shareFilenameInput,
+  shareOpenLink,
+  sharePublicInput,
+  shareResult,
+  shareResultTitle,
+  shareResultUrl,
+  shareStatus,
+  shareSubmit,
+  shortcutsButton,
+  shortcutsDialog,
+  statsEl,
+  syncBadge,
+  tabbar,
+  tableAddCol,
+  tableAddRow,
+  tableCancel,
+  tableClose,
+  tableDelCol,
+  tableDelRow,
+  tableDialog,
+  tableForm,
+  tableGrid,
+  themeButton,
+  themeChoices,
+  translateApiKeyInput,
+  translateApiKeyToggle,
+  translateApply,
+  translateBaseUrlInput,
+  translateCancel,
+  translateClose,
+  translateConfigStatus,
+  translateCopy,
+  translateDialog,
+  translateError,
+  translateForm,
+  translateLanguage,
+  translateLoading,
+  translateModelInput,
+  translateModelToggle,
+  translateNewTab,
+  translatePresetButtons,
+  translateResult,
+  translateResultActions,
+  translateResultPreview,
+  translateResultTitle,
+  translateRetry,
+  translateRun,
+  translateRunActions,
+  translateScopeDocument,
+  translateScopeMeta,
+  translateScopeSelection,
+  translateSettingInputs,
+  translateSource,
+  translateSourceLabel,
+  translateSourceText,
+  translateStatus,
+  translateTestButton,
+  translateTestStatus,
+  ttsBar,
+  ttsPause,
+  ttsStatus,
+  ttsStop,
+  viewButtons,
+  windowClose,
+  windowMaximize,
+  windowMinimize,
+  workspaceCaseToggle,
+  workspaceClose,
+  workspacePanel,
+  workspaceRefresh,
+  workspaceSearchInput,
+  workspaceSearchResults,
+  workspaceSearchStatus,
+  workspaceStatus,
+  workspaceTitle,
+  workspaceTree,
+} from './dom.js';
+import {
+  loadSession,
+  loadSessionHandles,
+  type SessionTab,
+  saveSession,
+  type WorkspaceSession,
+} from './draft.js';
+import { createEditor, type EditorCommand, type EditorHandle } from './editor.js';
+import { errorMessage } from './errors.js';
+import { downloadFile, exportFileName, standaloneHtml } from './export.js';
+import type { ExportTemplateId } from './export-templates.js';
+import { createExportThemeDialog } from './export-theme-dialog.js';
+import {
+  addHistorySnapshot,
+  clearHistorySnapshots,
+  getHistorySnapshot,
+  type HistoryKind,
+  historyKeyForTab,
+  listHistorySnapshots,
+} from './history.js';
+import { createHistoryDialog } from './history-dialog.js';
+import { resolveUiLanguage, setUiLanguage, t, translateStaticDom, uiLanguage } from './i18n.js';
+import { hydrateIcons, icon } from './icons.js';
+import { createImageTools } from './image-tools.js';
+import { createLanguageCombobox } from './language-combobox.js';
+import {
+  createLicenseController,
+  getDeviceName,
+  getStoredLicense,
+  type LicenseState,
+  normalizeLicenseKey,
+} from './license.js';
+import { MAX_DEVICES, PURCHASE_URL } from './license-config.js';
+import { createLinkDialog } from './link-dialog.js';
+import { createLintDialog } from './lint-dialog.js';
+import { lintMarkdown } from './markdown-lint.js';
+import { createMenuRouter, TOGGLE_IDS, type ToggleId } from './menu.js';
+import { createMenuController } from './menu-controller.js';
+import { buildOutline, type OutlineResult, outlineFrontmatter } from './outline.js';
+import { createOutlineView } from './outline-view.js';
+import { createPresentation } from './presentation.js';
+import {
+  decoratePreviewNodes,
+  isExternalHref,
+  type PreviewOptions,
+  renderAllMermaid,
+} from './preview.js';
+import { patchPreview, replacePreview } from './preview-patch.js';
+import { createPreviewTranslation } from './preview-translation.js';
+import { createPrintPreview } from './print-preview.js';
+import { renderRecentList } from './recent-view.js';
+import {
+  applyAppearance,
+  applyTheme,
+  applyTone,
+  DEFAULT_SETTINGS,
+  type LanguagePreference,
+  loadSettings,
+  normalizeWritingGoal,
+  resolvedTheme,
+  type Settings,
+  saveSettings,
+  type ThemeMode,
+  type ThemeTone,
+  type ViewMode,
+  watchSystemTheme,
+} from './settings.js';
+import { createSettingsNav, type SettingsNavController } from './settings-nav.js';
+import { createShareDialog } from './share-dialog.js';
+import { bindEditorShortcuts } from './shortcuts.js';
+import { createSpeechController, markdownToSpeech, type SpeechState } from './speech.js';
+import { createSplitDrag } from './split-drag.js';
+import { addRecent, clearRecent, loadRecent, type RecentFile, sampleDocument } from './state.js';
+import { createStatusBar } from './status-bar.js';
+import { createSync, type SyncHandle } from './sync.js';
+import { createTabsView } from './tab-view.js';
+import { createTableEditor } from './table-editor.js';
+import { enhanceTaskCheckboxes, taskSourceLines } from './task-list.js';
+import { toast } from './toast.js';
+import {
+  createTranslateDialog,
+  type TranslateDialogOpenPreset,
+  type TranslateScope,
+} from './translate-dialog.js';
+import { createTranslateSettings } from './translate-settings.js';
+import {
+  COMMON_LANGUAGES,
+  CUSTOM_PROVIDER_ID,
+  effectiveTargetLanguage,
+  type TranslationConfig,
+  type TranslationProvider,
+  translateMarkdown,
+  translationConfigured,
+} from './translation.js';
+import {
+  getCachedTranslation,
+  setCachedTranslation,
+  translationCacheSignature,
+} from './translation-cache.js';
+import { createWindowControls } from './window-controls.js';
+import { createWorkspaceController, type WorkspaceController } from './workspace.js';
+
+function isAbort(error: unknown): boolean {
+  return error instanceof Error && error.name === 'AbortError';
+}
+
+/* ---------------- 状态 ---------------- */
+
+let settings: Settings = loadSettings();
+setUiLanguage(resolveUiLanguage(settings.language));
+let theme: ThemeTone = applyTheme(settings.theme);
+applyAppearance(settings);
+
+const licenseController = createLicenseController();
+let licenseState: LicenseState = await licenseController.init();
+let licenseBusy = false;
+let deactivateBusy = false;
+let deactivateArmed = false;
+let deactivateTimer = 0;
+let settingsNav: SettingsNavController | null = null;
+
+function isLicenseLocked(): boolean {
+  return licenseState.status === 'expired';
+}
+
+function showLicenseRequired(): void {
+  toast(t('试用已结束，请激活后继续使用'), 'warning', 2600);
+}
+
+function requireLicense(): boolean {
+  if (!isLicenseLocked()) return true;
+  showLicenseRequired();
+  return false;
+}
+
+let processor: Processor | null = null;
+let processorKey = '';
+let translatedProcessor: Processor | null = null;
+let translatedProcessorKey = '';
+let previousSource: string | null = null;
+let anchors: BlockAnchor[] = [];
+let outlineResult: OutlineResult = { roots: [], flat: [] };
+
+interface TabState extends SessionTab {
+  handle: FileSystemFileHandle | null;
+  /** 只在内存里保留撤销历史；会话恢复时为空 */
+  editorState?: EditorState | undefined;
+}
+
+let currentPath: string | null = null;
+let currentHandle: FileSystemFileHandle | null = null;
+let fileName = '未命名.md';
+let dirty = false;
+let persistedToFile = false;
+let saving = false;
+let allowUnload = false;
+let restoredSession = false;
+
+let tabs: TabState[] = [];
+let activeTabId = '';
+let tabCounter = 0;
+let tabSwitchToken = 0;
+
+let renderTimer = 0;
+let sessionTimer = 0;
+let autosaveTimer = 0;
+let historyTimer = 0;
+let recentFiles: RecentFile[] = loadRecent();
+let workspaceController: WorkspaceController | null = null;
+
+const AUTOSAVE_DELAY_MS = 1400;
+const AUTOSAVE_RETRY_MS = 200;
+const HISTORY_SNAPSHOT_DELAY_MS = 30_000;
+
+const tabsView = createTabsView({
+  container: tabbar,
+  getTabs: () => tabs,
+  getActiveId: () => activeTabId,
+  getActiveFileName: () => fileName,
+  getActiveDirty: () => dirty,
+});
+
+function createTabRecord(
+  name: string,
+  contents: string,
+  path: string | null,
+  handle: FileSystemFileHandle | null,
+  persisted: boolean,
+): TabState {
+  tabCounter += 1;
+  return {
+    id: `tab-${Date.now()}-${tabCounter}`,
+    name,
+    path,
+    contents,
+    dirty: false,
+    persisted,
+    handle,
+  };
+}
+
+const storedSession = await loadSession();
+if (storedSession !== null) {
+  restoredSession = true;
+  const storedHandles = await loadSessionHandles();
+  tabs = storedSession.tabs.map((tab) => ({ ...tab, handle: storedHandles[tab.id] ?? null }));
+  activeTabId = storedSession.activeId;
+} else {
+  const first = createTabRecord('未命名.md', sampleDocument(), null, null, false);
+  tabs = [first];
+  activeTabId = first.id;
+}
+const initialTab = tabs.find((tab) => tab.id === activeTabId) ?? tabs[0]!;
+activeTabId = initialTab.id;
+currentPath = initialTab.path;
+currentHandle = initialTab.handle;
+fileName = initialTab.name === '' ? '未命名.md' : initialTab.name;
+persistedToFile = initialTab.persisted;
+dirty = initialTab.dirty;
+
+/* ---------------- 编辑器 ---------------- */
+
+let sync: SyncHandle | null = null;
+
+const editor: EditorHandle = createEditor({
+  parent: editorHost,
+  doc: initialTab.contents,
+  lineNumbers: settings.lineNumbers,
+  spellcheck: settings.spellcheck,
+  snippets: settings.snippets,
+  lintHints: settings.lintHints,
+  onChange: () => {
+    dirty = true;
+    syncActiveTabMeta();
+    tabsView.updateDirtyIndicator();
+    statusBar.updateSaveState();
+    scheduleRender();
+    scheduleAutosave();
+    scheduleHistorySnapshot();
+  },
+  onSelection: (offset) => {
+    statusBar.updateCursor(offset);
+    statusBar.applySelectionStats();
+    if (settings.syncScroll) sync?.followCaret();
+  },
+  onScroll: () => {
+    if (settings.syncScroll) sync?.followScroll();
+  },
+  onSave: () => void saveFile(),
+  onSaveAs: () => void saveAs(),
+  onLink: () => openLinkDialog(),
+  onNewTab: () => void newFile(),
+  onCloseTab: () => void closeActiveTab(),
+  onToggleFocus: toggleFocusMode,
+  onReadOnly: () => showLicenseRequired(),
+});
+
+sync = createSync({
+  editor,
+  preview: previewPane,
+  getAnchors: () => anchors,
+  getViewportInset: () =>
+    previewPane.querySelector<HTMLElement>('.preview-toolbar')?.offsetHeight ?? 0,
+  isEnabled: () => settings.syncScroll && !previewTranslation.isTranslated(),
+});
+
+const presentation = createPresentation({
+  elements: {
+    overlay: presentationOverlay,
+    slideEl: presentationSlide,
+    counterEl: presentationCounter,
+    progressBarEl: presentationProgressBar,
+    prevButton: presentationPrev,
+    nextButton: presentationNext,
+    closeButton: presentationClose,
+  },
+  getMarkdown: () => editor.getValue(),
+  renderMarkdown: (markdown) => renderMarkdownFragment(markdown),
+  notify: (message, kind) => toast(message, kind ?? 'info'),
+});
+
+function startPresentation(): void {
+  closePopovers();
+  presentation.open();
+}
+
+function syncSpeechUi(state: SpeechState): void {
+  if (state === 'idle') {
+    ttsBar.hidden = true;
+    return;
+  }
+  ttsBar.hidden = false;
+  if (state === 'paused') {
+    ttsStatus.textContent = t('朗读已暂停');
+    ttsPause.textContent = t('继续');
+  } else {
+    ttsStatus.textContent = t('正在朗读');
+    ttsPause.textContent = t('暂停');
+  }
+}
+
+const speech = createSpeechController({
+  onStateChange: syncSpeechUi,
+  notify: (message, kind) => toast(message, kind ?? 'info'),
+});
+syncSpeechUi('idle');
+ttsPause.addEventListener('click', () => speech.togglePause());
+ttsStop.addEventListener('click', () => speech.stop());
+
+function toggleSpeech(): void {
+  if (speech.state() !== 'idle') {
+    speech.stop();
+    return;
+  }
+  if (!speech.isSupported()) {
+    toast(t('当前环境不支持语音朗读'), 'warning');
+    return;
+  }
+  const selected = editor.getSelectedText();
+  const text = selected.trim() !== '' ? selected : editor.getValue();
+  const plain = markdownToSpeech(text);
+  if (plain.trim() === '') {
+    toast(t('没有可朗读的内容'), 'info');
+    return;
+  }
+  speech.speak(plain);
+}
+
+const outlineView = createOutlineView({
+  container: outlineEl,
+  count: outlineCount,
+  filter: outlineFilter,
+  getCursor: () => editor.getCursor(),
+});
+
+const clipboardActions = createClipboardActions(editor);
+
+async function cutSelection(): Promise<void> {
+  if (!requireLicense()) return;
+  await clipboardActions.cut();
+}
+
+async function pasteClipboard(): Promise<void> {
+  if (!requireLicense()) return;
+  await clipboardActions.paste();
+}
+
+function runEditorCommand(name: EditorCommand): void {
+  if (!requireLicense()) return;
+  editor.command(name);
+}
+
+function runHeading(depth: number): void {
+  if (!requireLicense()) return;
+  editor.setHeading(depth);
+}
+
+const statusBar = createStatusBar({
+  stats: statsEl,
+  eol: eolEl,
+  cursor: cursorPos,
+  saveState: saveStateEl,
+  dirtyDot,
+  emptyEditor,
+  emptyPreview,
+  getSelectedText: () => editor.getSelectedText(),
+  getLineCol: (offset) => editor.getLineCol(offset),
+  getSaveState: () => ({ saving, dirty, persisted: persistedToFile }),
+  getFileName: () => fileName,
+  getWritingGoal: () => settings.writingGoal,
+  onCursor: (offset) => outlineView.updateActive(offset),
+});
+
+const imageToolsRaw = createImageTools({
+  editor,
+  getCurrentPath: () => currentPath,
+  lightbox,
+  lightboxImage,
+  lightboxClose,
+  imageInput,
+});
+const imageTools = {
+  ...imageToolsRaw,
+  async insertImageFromPath(path: string): Promise<void> {
+    if (!requireLicense()) return;
+    await imageToolsRaw.insertImageFromPath(path);
+  },
+  async insertImageFile(file: File): Promise<void> {
+    if (!requireLicense()) return;
+    await imageToolsRaw.insertImageFile(file);
+  },
+};
+
+const printPreview = createPrintPreview({
+  getFileName: () => fileName,
+  preview: previewEl,
+  previewOptions,
+  getTheme: () => theme,
+  dialog: printDialog,
+  sheet: printSheet,
+  document: printDocumentEl,
+  title: printTitle,
+  meta: printMeta,
+  cancelButton: printCancel,
+  confirmButton: printConfirm,
+  orientationButtons: printOrientationButtons,
+  onBeforeOpen: closePopovers,
+});
+
+const confirmPrompt = createConfirmDialog({
+  dialog: confirmDialog,
+  title: confirmTitle,
+  message: confirmMessage,
+  okButton: confirmOk,
+  cancelButton: confirmCancel,
+});
+
+const linkDialogBox = createLinkDialog({
+  dialog: linkDialog,
+  form: linkForm,
+  textInput: linkText,
+  urlInput: linkUrl,
+  titleInput: linkTitle,
+  cancelButton: linkCancel,
+  editor,
+});
+
+const tableEditor = createTableEditor({
+  editor,
+  elements: {
+    dialog: tableDialog,
+    form: tableForm,
+    grid: tableGrid,
+    addRow: tableAddRow,
+    addCol: tableAddCol,
+    delRow: tableDelRow,
+    delCol: tableDelCol,
+    cancel: tableCancel,
+    close: tableClose,
+  },
+});
+
+/* ---------------- 翻译 ---------------- */
+
+type TranslateSettingKey =
+  | 'translateBaseUrl'
+  | 'translateApiKey'
+  | 'translateModel'
+  | 'translateTarget'
+  | 'translateGlossary';
+
+function isTranslateSettingKey(key: string | undefined): key is TranslateSettingKey {
+  return (
+    key === 'translateBaseUrl' ||
+    key === 'translateApiKey' ||
+    key === 'translateModel' ||
+    key === 'translateTarget' ||
+    key === 'translateGlossary'
+  );
+}
+
+function translationConfig(): TranslationConfig {
+  return {
+    baseUrl: settings.translateBaseUrl,
+    apiKey: settings.translateApiKey,
+    model: settings.translateModel,
+    glossary: settings.translateGlossary,
+  };
+}
+
+function currentTargetLanguage(): string {
+  return effectiveTargetLanguage(settings.translateTarget, uiLanguage());
+}
+
+function promptTranslationSetup(): void {
+  showNotice(
+    t('请先在设置中配置翻译服务（API 地址与模型）'),
+    { label: t('打开设置'), run: () => openSettings() },
+    'info',
+  );
+}
+
+function ensureTranslationConfigured(): boolean {
+  if (translationConfigured(translationConfig())) return true;
+  promptTranslationSetup();
+  return false;
+}
+
+function syncTranslatePreviewMenu(): void {
+  const checked = String(previewTranslation.isTranslated());
+  for (const row of menubar.querySelectorAll<HTMLElement>(
+    '[data-menu-check="translate-preview"]',
+  )) {
+    row.dataset.checked = checked;
+    row.setAttribute('aria-checked', checked);
+  }
+}
+
+function renderTranslatedPreview(markdown: string): void {
+  const engine = ensureTranslatedProcessor();
+  try {
+    const tree = engine.run(engine.parse(markdown));
+    const nodes = replacePreview(previewEl, engine.render(tree));
+    decoratePreviewNodes(nodes, previewOptions());
+    previewEl.dataset.translated = 'true';
+  } catch (error) {
+    previewEl.removeAttribute('data-translated');
+    showNotice(t('译文渲染失败：{error}', { error: describeRenderError(error) }));
+    toast(t('译文渲染失败'), 'error', 4200);
+  }
+}
+
+function renderMarkdownFragment(markdown: string): string {
+  const engine = ensureTranslatedProcessor();
+  const tree = engine.run(engine.parse(markdown));
+  return engine.render(tree);
+}
+
+function renderOriginalPreview(): void {
+  previewEl.removeAttribute('data-translated');
+  renderNow(true);
+}
+
+async function copyTranslationText(text: string): Promise<void> {
+  await writeClipboard(text);
+}
+
+function translatedFileNameFor(name: string, target: string): string {
+  const base = name.replace(/\.(md|markdown|mdx|txt)$/iu, '');
+  const safe =
+    target
+      .trim()
+      .replace(/[\\/:*?"<>|\s]+/gu, '-')
+      .replace(/^-+|-+$/gu, '')
+      .slice(0, 32) || 'translated';
+  return `${base === '' ? '未命名' : base}.${safe}.md`;
+}
+
+function translatedFileName(target: string): string {
+  return translatedFileNameFor(fileName, target);
+}
+
+async function openTranslatedInNewTab(text: string, target: string): Promise<void> {
+  if (!requireLicense()) return;
+  await showDocument(translatedFileName(target), text, null, null);
+  toast(t('已在新标签页打开译文'), 'success');
+}
+
+function applyTranslatedText(text: string, scope: TranslateScope): void {
+  if (!requireLicense()) return;
+  if (scope === 'selection') editor.replaceSelection(text);
+  else editor.replaceDocument(text);
+  toast(t('已应用译文'), 'success');
+}
+
+function openTranslateDialog(preset?: TranslateDialogOpenPreset): void {
+  if (!requireLicense()) return;
+  if (!ensureTranslationConfigured()) return;
+  translateDialogBox.open(preset);
+}
+
+function rememberTranslateTarget(target: string): void {
+  if (settings.translateTarget === target) return;
+  settings.translateTarget = target;
+  saveSettings(settings);
+  syncSettingsUI();
+  previewTranslation.syncTarget(currentTargetLanguage(), false);
+}
+
+function openBatchTranslateDialog(): void {
+  if (!requireLicense()) return;
+  if (!ensureTranslationConfigured()) return;
+  const list = tabs.map((tab) => ({
+    id: tab.id,
+    name: tab.id === activeTabId ? fileName : tab.name,
+    contents: tab.id === activeTabId ? editor.getValue() : tab.contents,
+  }));
+  batchDialogBox.open({ tabs: list, defaultTarget: currentTargetLanguage() });
+}
+
+/* ---------------- AI 写作 ---------------- */
+
+const AI_WRITING_CONTEXT_LIMIT = 4000;
+
+function ensureAiServiceConfigured(): boolean {
+  if (translationConfigured(translationConfig())) return true;
+  showNotice(
+    t('请先在设置中配置翻译 / AI 服务（API 地址与模型）'),
+    { label: t('打开设置'), run: () => openSettings() },
+    'info',
+  );
+  return false;
+}
+
+function aiWritingFileName(action: AiWritingAction): string {
+  const base = fileName.replace(/\.(md|markdown|mdx|txt)$/iu, '');
+  const safe =
+    aiWritingActionLabel(action)
+      .trim()
+      .replace(/[\\/:*?"<>|\s]+/gu, '-')
+      .replace(/^-+|-+$/gu, '')
+      .slice(0, 32) || action;
+  return `${base === '' ? '未命名' : base}.${safe}.md`;
+}
+
+async function openAiResultInNewTab(text: string, action: AiWritingAction): Promise<void> {
+  if (!requireLicense()) return;
+  await showDocument(aiWritingFileName(action), text, null, null);
+  toast(t('已在新标签页打开 AI 结果'), 'success');
+}
+
+function applyAiResult(text: string, applyMode: AiApplyMode): void {
+  if (!requireLicense()) return;
+  if (applyMode === 'replace-selection') editor.replaceSelection(text);
+  else if (applyMode === 'replace-document') editor.replaceDocument(text);
+  else editor.insertAfterSelection(text);
+  toast(t('已应用 AI 结果'), 'success');
+}
+
+function runAiWriting(action: AiWritingAction): void {
+  if (!requireLicense()) return;
+  if (!ensureAiServiceConfigured()) return;
+  const selected = editor.getSelectedText();
+  const hasSelection = selected.trim() !== '';
+  let text: string;
+  let scopeLabel: AiScopeLabel;
+  let applyMode: AiApplyMode;
+  if (action === 'continue') {
+    const anchor = editor.view.state.selection.main.to;
+    const context = editor.getValue().slice(0, anchor);
+    text =
+      context.length > AI_WRITING_CONTEXT_LIMIT
+        ? context.slice(-AI_WRITING_CONTEXT_LIMIT)
+        : context;
+    scopeLabel = 'cursor';
+    applyMode = 'insert';
+  } else if (action === 'summarize') {
+    text = hasSelection ? selected : editor.getValue();
+    scopeLabel = hasSelection ? 'selection' : 'document';
+    applyMode = 'insert';
+  } else if (hasSelection) {
+    text = selected;
+    scopeLabel = 'selection';
+    applyMode = 'replace-selection';
+  } else {
+    text = editor.getValue();
+    scopeLabel = 'document';
+    applyMode = 'replace-document';
+  }
+  if (text.trim() === '') {
+    toast(
+      t(action === 'continue' ? '没有可续写的上下文' : '编辑区为空，没有可写作的内容'),
+      'info',
+      2400,
+    );
+    return;
+  }
+  aiDialogBox.open({ action, text, scopeLabel, applyMode });
+}
+
+function togglePreviewTranslation(): void {
+  const next = !previewTranslation.isTranslated();
+  if (next && !requireLicense()) return;
+  previewTranslation.setMode(next);
+}
+
+const translateModelOptions: string[] = [];
+
+function initLanguagePickers(): void {
+  for (const wrapper of document.querySelectorAll<HTMLElement>(
+    '.language-picker:not(.model-picker)',
+  )) {
+    const input = wrapper.querySelector<HTMLInputElement>('input');
+    const toggle = wrapper.querySelector<HTMLButtonElement>('.language-picker-toggle');
+    if (input === null || toggle === null) continue;
+    createLanguageCombobox({ input, toggle, languages: COMMON_LANGUAGES });
+  }
+}
+
+function initModelPicker(): void {
+  createLanguageCombobox({
+    input: translateModelInput,
+    toggle: translateModelToggle,
+    languages: translateModelOptions,
+    emptyMessage: () => t('没有匹配的模型，可直接输入自定义模型'),
+  });
+}
+
+const previewTranslationRaw = createPreviewTranslation({
+  elements: {
+    originalButton: previewOriginalButton,
+    translatedButton: previewTranslatedButton,
+    languageInput: previewTranslateLang,
+    statusEl: previewTranslationStatus,
+    retryButton: previewRetranslate,
+    exportButton: previewExportBilingual,
+  },
+  getSource: () => editor.getValue(),
+  getTarget: () => currentTargetLanguage(),
+  setTarget: (target) => {
+    settings.translateTarget = target;
+    saveSettings(settings);
+    syncSettingsUI();
+  },
+  isConfigured: () => translationConfigured(translationConfig()),
+  onNotConfigured: promptTranslationSetup,
+  translate: (text, target, signal) =>
+    translateMarkdown({
+      config: translationConfig(),
+      targetLanguage: target,
+      text,
+      signal,
+    }),
+  renderTranslated: renderTranslatedPreview,
+  renderOriginal: renderOriginalPreview,
+  onModeChange: () => syncTranslatePreviewMenu(),
+  notify: (message, kind) => toast(message, kind ?? 'info', kind === 'error' ? 4200 : 2400),
+  getCachedTranslation: (source, target) =>
+    getCachedTranslation(source, target, translationCacheSignature(translationConfig())),
+  storeTranslation: (source, target, markdown) =>
+    setCachedTranslation(source, target, translationCacheSignature(translationConfig()), markdown),
+  onExport: () => void exportBilingual(),
+});
+const previewTranslation = {
+  ...previewTranslationRaw,
+  setMode(translated: boolean): void {
+    if (translated && !requireLicense()) return;
+    previewTranslationRaw.setMode(translated);
+  },
+  refresh(): void {
+    if (!requireLicense()) return;
+    previewTranslationRaw.refresh();
+  },
+};
+
+/* ---------------- 许可与激活 ---------------- */
+
+function formatActivatedAt(ms: number): string {
+  try {
+    const date = new Date(ms);
+    if (Number.isNaN(date.getTime())) return '';
+    const pad = (value: number): string => String(value).padStart(2, '0');
+    return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+  } catch {
+    return '';
+  }
+}
+
+function maskLicenseKey(key: string): string {
+  const normalized = normalizeLicenseKey(key);
+  return `MDLF-••••-••••-••••-${normalized.slice(-4)}`;
+}
+
+function setLicenseMessage(text: string, tone: 'success' | 'error' | 'warning'): void {
+  licenseMessage.textContent = text;
+  licenseMessage.dataset.tone = tone;
+  licenseMessage.hidden = text === '';
+  delete licenseMessage.dataset.fromState;
+}
+
+function clearLicenseMessage(): void {
+  licenseMessage.textContent = '';
+  delete licenseMessage.dataset.tone;
+  licenseMessage.hidden = true;
+  delete licenseMessage.dataset.fromState;
+}
+
+function resetDeactivateConfirm(): void {
+  if (deactivateTimer !== 0) {
+    window.clearTimeout(deactivateTimer);
+    deactivateTimer = 0;
+  }
+  deactivateArmed = false;
+}
+
+function licenseErrorMessage(code: string, serverMessage?: string): string {
+  switch (code) {
+    case 'invalid_license':
+      return t('授权码或邮箱不正确');
+    case 'device_limit':
+      return t('该授权已绑定 {max} 台设备，请先解绑其中一台', { max: MAX_DEVICES });
+    case 'license_revoked':
+      return t('授权已被吊销');
+    case 'network_error':
+      return t('网络连接失败，请稍后重试');
+    case 'invalid_key_format':
+      return t('授权码格式不正确');
+    case 'invalid_email':
+      return t('请输入正确的邮箱');
+    case 'invalid_token':
+      return t('授权令牌无效，请重新激活');
+    case 'invalid_request':
+      return t('请求参数有误，请检查邮箱和授权码');
+    case 'rate_limited':
+      return t('请求过于频繁，请稍后重试');
+    case 'device_inactive':
+      return t('本设备授权已失效，请重新激活');
+    default:
+      if (serverMessage !== undefined && serverMessage.trim() !== '') return serverMessage;
+      return t('操作失败，请稍后重试');
+  }
+}
+
+function syncLicenseUI(): void {
+  const status = licenseState.status;
+  licenseBannerText.textContent = t('试用已结束，当前为只读模式');
+  licenseStatusText.dataset.state = status;
+  if (status === 'licensed') {
+    licenseStatusText.textContent = t('已激活 · {email}', { email: licenseState.email ?? '' });
+    licenseStatusNote.textContent = t('授权已绑定至本设备，感谢支持。');
+  } else if (status === 'trial') {
+    licenseStatusText.textContent = t('试用中 · 剩余 {days} 天', { days: licenseState.daysLeft });
+    licenseStatusNote.textContent = t('试用期结束后进入只读模式，激活后可继续编辑与使用全部功能。');
+  } else {
+    licenseStatusText.textContent = t('试用已结束');
+    licenseStatusNote.textContent = t(
+      '试用已结束，当前为只读模式。请购买并激活以继续编辑与使用全部功能。',
+    );
+  }
+
+  const info = status === 'licensed' ? getStoredLicense() : null;
+  if (info !== null) {
+    const when = formatActivatedAt(info.activatedAt);
+    licenseActivatedMeta.textContent = t('激活时间：{time} · 授权码：{key}', {
+      time: when,
+      key: maskLicenseKey(info.key),
+    });
+    licenseActivatedMeta.hidden = false;
+  } else {
+    licenseActivatedMeta.textContent = '';
+    licenseActivatedMeta.hidden = true;
+  }
+
+  if (status === 'licensed' && licenseEmail.value.trim() === '') {
+    licenseEmail.value = licenseState.email ?? '';
+  }
+  if (status !== 'licensed') resetDeactivateConfirm();
+
+  const hasPurchaseUrl = PURCHASE_URL.trim() !== '';
+  licenseBuyLink.hidden = !hasPurchaseUrl;
+  licenseBuyHint.hidden = hasPurchaseUrl;
+  licenseBannerBuy.hidden = !hasPurchaseUrl;
+
+  licenseDeviceName.textContent = t('当前设备：{name}', { name: getDeviceName() });
+  licenseDevicesNote.textContent = t('同一授权最多可在 {max} 台设备上同时激活', {
+    max: MAX_DEVICES,
+  });
+
+  licenseDeactivate.hidden = status !== 'licensed';
+  licenseActivate.disabled = licenseBusy;
+  licenseActivate.textContent = licenseBusy ? t('激活中…') : t('激活');
+  licenseDeactivate.disabled = licenseBusy || deactivateBusy;
+  if (deactivateBusy) licenseDeactivate.textContent = t('解绑中…');
+  else if (deactivateArmed) licenseDeactivate.textContent = t('再次点击确认解绑');
+  else licenseDeactivate.textContent = t('解除本设备绑定');
+
+  if (licenseState.error === 'invalid_token') {
+    licenseMessage.textContent = t('本地授权信息无效，请重新激活');
+    licenseMessage.dataset.tone = 'warning';
+    licenseMessage.dataset.fromState = 'true';
+    licenseMessage.hidden = false;
+  } else if (licenseMessage.dataset.fromState === 'true') {
+    clearLicenseMessage();
+  }
+}
+
+function applyLicenseState(state: LicenseState): void {
+  licenseState = state;
+  const locked = state.status === 'expired';
+  editor.setReadOnly(locked);
+  licenseBanner.hidden = !locked;
+  document.body.classList.toggle('license-readonly', locked);
+  imageInput.disabled = locked;
+  if (locked) {
+    cancelAutosave();
+    if (previewTranslation.isTranslated()) previewTranslation.setMode(false);
+  } else if (settings.autosave && dirty) {
+    scheduleAutosave();
+  }
+  syncLicenseUI();
+}
+
+function openPurchasePage(): void {
+  const url = PURCHASE_URL.trim();
+  if (url === '') return;
+  void openExternal(url).catch((error: unknown) => {
+    toast(t('无法打开购买页面：{error}', { error: errorMessage(error) }), 'error', 3600);
+  });
+}
+
+async function handleLicenseActivate(): Promise<void> {
+  if (licenseBusy) return;
+  licenseBusy = true;
+  licenseActivate.disabled = true;
+  licenseActivate.textContent = t('激活中…');
+  clearLicenseMessage();
+  resetDeactivateConfirm();
+  try {
+    const result = await licenseController.activate({
+      email: licenseEmail.value,
+      key: licenseKey.value,
+      deviceId: licenseState.deviceId,
+      deviceName: getDeviceName(),
+    });
+    if (result.ok) {
+      licenseKey.value = '';
+      applyLicenseState(result.state);
+      setLicenseMessage(t('激活成功'), 'success');
+      toast(t('已激活，感谢支持'), 'success');
+    } else {
+      setLicenseMessage(licenseErrorMessage(result.code, result.message), 'error');
+    }
+  } finally {
+    licenseBusy = false;
+    syncLicenseUI();
+  }
+}
+
+async function handleLicenseDeactivate(): Promise<void> {
+  if (licenseBusy || deactivateBusy) return;
+  deactivateBusy = true;
+  licenseDeactivate.disabled = true;
+  licenseDeactivate.textContent = t('解绑中…');
+  clearLicenseMessage();
+  try {
+    const result = await licenseController.deactivate();
+    if (result.ok) {
+      applyLicenseState(result.state);
+      toast(t('解绑成功'), 'success');
+    } else {
+      setLicenseMessage(licenseErrorMessage(result.code, result.message), 'error');
+    }
+  } finally {
+    deactivateBusy = false;
+    syncLicenseUI();
+  }
+}
+
+licenseDeactivate.addEventListener('click', () => {
+  if (licenseBusy || deactivateBusy) return;
+  if (!deactivateArmed) {
+    deactivateArmed = true;
+    licenseDeactivate.textContent = t('再次点击确认解绑');
+    deactivateTimer = window.setTimeout(() => {
+      deactivateTimer = 0;
+      deactivateArmed = false;
+      syncLicenseUI();
+    }, 3000);
+    return;
+  }
+  resetDeactivateConfirm();
+  void handleLicenseDeactivate();
+});
+
+licenseActivate.addEventListener('click', () => void handleLicenseActivate());
+licenseBannerActivate.addEventListener('click', () => openSettings('license'));
+licenseBannerBuy.addEventListener('click', openPurchasePage);
+licenseBuyLink.addEventListener('click', openPurchasePage);
+licenseKey.addEventListener('input', () => {
+  const upper = licenseKey.value.toUpperCase();
+  if (upper !== licenseKey.value) licenseKey.value = upper;
+});
+for (const input of [licenseEmail, licenseKey]) {
+  input.addEventListener('keydown', (event) => {
+    if (event.key !== 'Enter') return;
+    event.preventDefault();
+    void handleLicenseActivate();
+  });
+}
+
+const translateDialogBox = createTranslateDialog({
+  elements: {
+    dialog: translateDialog,
+    closeButton: translateClose,
+    form: translateForm,
+    languageInput: translateLanguage,
+    scopeSelectionInput: translateScopeSelection,
+    scopeDocumentInput: translateScopeDocument,
+    scopeMetaEl: translateScopeMeta,
+    sourceEl: translateSource,
+    sourceLabelEl: translateSourceLabel,
+    sourceTextEl: translateSourceText,
+    statusEl: translateStatus,
+    errorEl: translateError,
+    loadingEl: translateLoading,
+    resultEl: translateResult,
+    resultTitleEl: translateResultTitle,
+    resultPreviewEl: translateResultPreview,
+    runActionsEl: translateRunActions,
+    actionsEl: translateResultActions,
+    cancelButton: translateCancel,
+    runButton: translateRun,
+    retryButton: translateRetry,
+    copyButton: translateCopy,
+    newTabButton: translateNewTab,
+    applyButton: translateApply,
+  },
+  getSelectedText: () => editor.getSelectedText(),
+  getDocumentText: () => editor.getValue(),
+  getDefaultTarget: () => currentTargetLanguage(),
+  getConfig: () => translationConfig(),
+  renderMarkdown: (markdown) => renderMarkdownFragment(markdown),
+  copyText: (text) => copyTranslationText(text),
+  onApply: (text, scope) => applyTranslatedText(text, scope),
+  onOpenInNewTab: (text, target) => void openTranslatedInNewTab(text, target),
+  onTargetUsed: (target) => rememberTranslateTarget(target),
+  notify: (message, kind) => toast(message, kind ?? 'info'),
+});
+
+const batchDialogBox = createBatchTranslateDialog({
+  elements: {
+    dialog: batchDialog,
+    closeButton: batchClose,
+    languageInput: batchLanguage,
+    selectAllInput: batchSelectAll,
+    listEl: batchList,
+    errorEl: batchError,
+    cancelButton: batchCancel,
+    runButton: batchRun,
+  },
+  translate: (text, target, signal) =>
+    translateMarkdown({ config: translationConfig(), targetLanguage: target, text, signal }),
+  onTranslated: async (tab, markdown, target) => {
+    if (!requireLicense()) return;
+    await showDocument(translatedFileNameFor(tab.name, target), markdown, null, null);
+  },
+  onTargetUsed: (target) => rememberTranslateTarget(target),
+  notify: (message, kind) => toast(message, kind ?? 'info', kind === 'error' ? 4200 : 2400),
+});
+
+const shareDialogBox = createShareDialog({
+  elements: {
+    dialog: shareDialog,
+    closeButton: shareClose,
+    filenameInput: shareFilenameInput,
+    descriptionInput: shareDescriptionInput,
+    publicInput: sharePublicInput,
+    errorEl: shareError,
+    statusEl: shareStatus,
+    resultEl: shareResult,
+    resultTitleEl: shareResultTitle,
+    resultUrlEl: shareResultUrl,
+    openLinkButton: shareOpenLink,
+    copyLinkButton: shareCopyLink,
+    actionsEl: shareActions,
+    cancelButton: shareCancel,
+    submitButton: shareSubmit,
+  },
+  getToken: () => settings.githubToken,
+  getDefaultFileName: () => fileName,
+  getContent: () => editor.getValue(),
+  copyText: (text) => writeClipboard(text),
+  openExternal: (url) => openExternal(url),
+  notify: (message, kind) => toast(message, kind ?? 'info', kind === 'error' ? 4200 : 2400),
+});
+
+function openShareDialog(): void {
+  if (!requireLicense()) return;
+  if (settings.githubToken.trim() === '') {
+    showNotice(
+      t('请先在设置中配置 GitHub Token（需要 gist 权限）'),
+      { label: t('打开设置'), run: () => openSettings() },
+      'info',
+    );
+    return;
+  }
+  shareDialogBox.open();
+}
+
+const exportThemeDialogBox = createExportThemeDialog({
+  elements: {
+    dialog: exportThemeDialog,
+    closeButton: exportThemeClose,
+    select: exportThemeSelect,
+    cancelButton: exportThemeCancel,
+    runButton: exportThemeRun,
+  },
+  onExport: (templateId) => void exportDocument(templateId),
+});
+
+function exportThemedDocument(): void {
+  if (!requireLicense()) return;
+  exportThemeDialogBox.open();
+}
+
+let translateSettingsController: ReturnType<typeof createTranslateSettings> | null = null;
+
+translateSettingsController = createTranslateSettings({
+  elements: {
+    presetButtons: translatePresetButtons,
+    baseUrlInput: translateBaseUrlInput,
+    modelInput: translateModelInput,
+    apiKeyInput: translateApiKeyInput,
+    apiKeyToggle: translateApiKeyToggle,
+    configStatus: translateConfigStatus,
+    testButton: translateTestButton,
+    testStatus: translateTestStatus,
+    dialog: settingsDialog,
+  },
+  applyPreset: (provider: TranslationProvider) => {
+    settings.translateProvider = provider.id;
+    settings.translateBaseUrl = provider.baseUrl;
+    settings.translateModel = provider.defaultModel;
+    saveSettings(settings);
+    syncSettingsUI();
+  },
+  applyCustom: (baseUrl: string, model: string) => {
+    settings.translateProvider = CUSTOM_PROVIDER_ID;
+    settings.translateBaseUrl = baseUrl.trim();
+    settings.translateModel = model.trim();
+    saveSettings(settings);
+    syncSettingsUI();
+  },
+  getProviderId: () => settings.translateProvider,
+  getTarget: () => currentTargetLanguage(),
+  onModelOptionsChange: (models) => {
+    translateModelOptions.length = 0;
+    translateModelOptions.push(...models);
+  },
+});
+
+const aiDialogBox = createAiDialog({
+  elements: {
+    dialog: aiDialog,
+    closeButton: aiClose,
+    metaEl: aiMeta,
+    sourceEl: aiSource,
+    sourceLabelEl: aiSourceLabel,
+    sourceTextEl: aiSourceText,
+    loadingEl: aiLoading,
+    errorEl: aiError,
+    resultEl: aiResult,
+    resultTitleEl: aiResultTitle,
+    resultPreviewEl: aiResultPreview,
+    runActionsEl: aiRunActions,
+    actionsEl: aiResultActions,
+    cancelButton: aiCancel,
+    runButton: aiRun,
+    retryButton: aiRetry,
+    copyButton: aiCopy,
+    newTabButton: aiNewTab,
+    applyButton: aiApply,
+  },
+  getConfig: () => translationConfig(),
+  renderMarkdown: (markdown) => renderMarkdownFragment(markdown),
+  copyText: (text) => writeClipboard(text),
+  onApply: (text, applyMode) => applyAiResult(text, applyMode),
+  onOpenInNewTab: (text, action) => void openAiResultInNewTab(text, action),
+  notify: (message, kind) => toast(message, kind ?? 'info'),
+});
+
+const csvDialogBox = createCsvDialog({
+  elements: {
+    dialog: csvDialog,
+    closeButton: csvClose,
+    input: csvInput,
+    headerInput: csvHeader,
+    errorEl: csvError,
+    previewEl: csvPreview,
+    cancelButton: csvCancel,
+    insertButton: csvInsert,
+  },
+  convert: (text, header) => csvToMarkdownTable(text, { header }),
+  renderMarkdown: (markdown) => renderMarkdownFragment(markdown),
+  onInsert: (table) => {
+    if (!requireLicense()) return;
+    editor.replaceSelection(table);
+    toast(t('已插入表格'), 'success');
+  },
+});
+
+const lintDialogBox = createLintDialog({
+  elements: {
+    dialog: lintDialog,
+    closeButton: lintClose,
+    metaEl: lintMeta,
+    emptyEl: lintEmpty,
+    listEl: lintList,
+    cancelButton: lintCancel,
+  },
+  getIssues: () => lintMarkdown(editor.getValue()),
+  onJump: (issue) => {
+    editor.view.dispatch({
+      selection: { anchor: issue.from, head: issue.to },
+      scrollIntoView: true,
+    });
+    editor.focus();
+  },
+});
+
+const historyDialogBox = createHistoryDialog({
+  elements: {
+    dialog: historyDialog,
+    closeButton: historyClose,
+    metaEl: historyMeta,
+    emptyEl: historyEmpty,
+    bodyEl: historyBody,
+    listEl: historyList,
+    previewEl: historyPreview,
+    clearButton: historyClear,
+    cancelButton: historyCancel,
+    copyButton: historyCopy,
+    restoreButton: historyRestore,
+  },
+  listSnapshots: (docKey) => listHistorySnapshots(docKey),
+  loadSnapshot: (id) => getHistorySnapshot(id),
+  renderMarkdown: (markdown) => renderMarkdownFragment(markdown),
+  copyText: (text) => writeClipboard(text),
+  onRestore: (content) => {
+    if (!requireLicense()) return;
+    captureHistoryForActive('before-restore');
+    editor.replaceDocument(content);
+    toast(t('已恢复历史版本，可用 Ctrl+Z 撤销'), 'success');
+  },
+  onClear: async (docKey) => {
+    const ok = await confirmPrompt.ask(
+      t('确定清除当前文档的全部历史版本吗？此操作无法撤销。'),
+      t('清除历史'),
+      t('清除历史版本'),
+    );
+    if (!ok) return false;
+    try {
+      await clearHistorySnapshots(docKey);
+    } catch (error) {
+      toast(t('清除历史版本失败：{error}', { error: errorMessage(error) }), 'error', 4200);
+      return false;
+    }
+    toast(t('已清除历史版本'), 'success');
+    return true;
+  },
+  notify: (message, kind) => toast(message, kind ?? 'info'),
+});
+
+function openHistoryDialog(): void {
+  historyDialogBox.open({ docKey: activeHistoryKey(), title: fileName });
+}
+
+function openLinkDialog(): void {
+  if (!requireLicense()) return;
+  linkDialogBox.open();
+}
+
+function openCsvDialog(): void {
+  if (!requireLicense()) return;
+  csvDialogBox.open();
+}
+
+function openTableEditor(): void {
+  if (!requireLicense()) return;
+  tableEditor.open();
+}
+
+function openPrintPreview(): void {
+  if (!requireLicense()) return;
+  void printPreview.open();
+}
+
+/* ---------------- 右键菜单 ---------------- */
+
+function copyTextToClipboard(text: string, successMessage = t('已复制')): Promise<void> {
+  if (text === '') {
+    toast(t('没有可复制的内容'), 'info', 1800);
+    return Promise.resolve();
+  }
+  return writeClipboard(text).then(
+    () => toast(successMessage, 'success', 1200),
+    (error: unknown) =>
+      toast(t('复制失败：{error}', { error: errorMessage(error) }), 'error', 2600),
+  );
+}
+
+function openPreviewLink(href: string): void {
+  if (!isExternalHref(href)) return;
+  void openExternal(href).catch((error: unknown) => {
+    toast(t('无法打开链接：{error}', { error: errorMessage(error) }), 'error', 3200);
+  });
+}
+
+function markdownHeadingLink(label: string, id: string): string {
+  const escaped = label.replace(/([\\[\]])/gu, '\\$1');
+  return `[${escaped}](#${id})`;
+}
+
+function headingAnchorMarkdown(anchor: HTMLAnchorElement): string {
+  const href = anchor.getAttribute('href') ?? '';
+  const id = href.startsWith('#') ? href.slice(1) : '';
+  let decoded = id;
+  try {
+    decoded = decodeURIComponent(id);
+  } catch {
+    /* 保留原始片段 */
+  }
+  const heading = anchor.closest<HTMLHeadingElement>('h1, h2, h3, h4, h5, h6');
+  let label = decoded;
+  if (heading !== null) {
+    const clone = heading.cloneNode(true) as HTMLElement;
+    for (const marker of clone.querySelectorAll('.heading-anchor')) marker.remove();
+    const text = (clone.textContent ?? '').replace(/\s+/gu, ' ').trim();
+    if (text !== '') label = text;
+  }
+  return decoded === '' ? href : markdownHeadingLink(label, decoded);
+}
+
+function selectionInside(root: HTMLElement): string {
+  const selection = window.getSelection();
+  if (selection === null || selection.isCollapsed) return '';
+  const anchorEl =
+    selection.anchorNode instanceof Element
+      ? selection.anchorNode
+      : (selection.anchorNode?.parentElement ?? null);
+  const focusEl =
+    selection.focusNode instanceof Element
+      ? selection.focusNode
+      : (selection.focusNode?.parentElement ?? null);
+  if (anchorEl === null || focusEl === null) return '';
+  if (!root.contains(anchorEl) || !root.contains(focusEl)) return '';
+  return selection.toString();
+}
+
+function prepareEditorContext(event: MouseEvent): void {
+  const pos = editor.view.posAtCoords({ x: event.clientX, y: event.clientY });
+  if (pos === null) return;
+  const { from, to } = editor.view.state.selection.main;
+  if (pos < from || pos > to) {
+    editor.view.dispatch({ selection: { anchor: pos } });
+  }
+}
+
+function editorContextEntries(): ContextMenuEntry[] {
+  const hasSelection = editor.getSelectedText() !== '';
+  return [
+    {
+      label: t('剪切'),
+      shortcut: 'Ctrl+X',
+      disabled: !hasSelection,
+      run: () => void cutSelection(),
+    },
+    {
+      label: t('复制'),
+      shortcut: 'Ctrl+C',
+      disabled: !hasSelection,
+      run: () => void clipboardActions.copy(),
+    },
+    { label: t('粘贴'), shortcut: 'Ctrl+V', run: () => void pasteClipboard() },
+    { type: 'separator' },
+    { label: t('加粗'), shortcut: 'Ctrl+B', run: () => runEditorCommand('bold') },
+    { label: t('斜体'), shortcut: 'Ctrl+I', run: () => runEditorCommand('italic') },
+    { label: t('行内代码'), shortcut: 'Ctrl+E', run: () => runEditorCommand('code') },
+    { label: t('链接…'), shortcut: 'Ctrl+K', run: () => openLinkDialog() },
+    { type: 'separator' },
+    {
+      label: t(hasSelection ? '翻译选中内容…' : '翻译…'),
+      run: () => openTranslateDialog(),
+    },
+    { type: 'separator' },
+    {
+      label: t('AI 润色'),
+      disabled: !hasSelection,
+      run: () => runAiWriting('polish'),
+    },
+    {
+      label: t('AI 改写'),
+      disabled: !hasSelection,
+      run: () => runAiWriting('rewrite'),
+    },
+    {
+      label: t('AI 摘要'),
+      disabled: !hasSelection,
+      run: () => runAiWriting('summarize'),
+    },
+    {
+      label: t('AI 校对'),
+      disabled: !hasSelection,
+      run: () => runAiWriting('proofread'),
+    },
+    { label: t('AI 续写'), run: () => runAiWriting('continue') },
+    { type: 'separator' },
+    { label: t('查找与替换…'), shortcut: 'Ctrl+F', run: () => editor.openSearch() },
+    { type: 'separator' },
+    { label: t('撤销'), shortcut: 'Ctrl+Z', run: () => runEditorCommand('undo') },
+    { label: t('重做'), shortcut: 'Ctrl+Y', run: () => runEditorCommand('redo') },
+    { label: t('全选'), shortcut: 'Ctrl+A', run: () => editor.command('selectAll') },
+  ];
+}
+
+function previewRenderedText(): string {
+  const clone = previewEl.cloneNode(true) as HTMLElement;
+  for (const control of clone.querySelectorAll('.code-head, .heading-anchor')) control.remove();
+  // biome-ignore lint/performance/useDomNodeTextContent: 需要保留可见块的换行排版
+  return (clone.innerText ?? clone.textContent ?? '').trim();
+}
+
+function previewContextEntries(target: Element): ContextMenuEntry[] {
+  const entries: ContextMenuEntry[] = [];
+  const addSeparator = (): void => {
+    const last = entries[entries.length - 1];
+    if (last !== undefined && last.type !== 'separator') entries.push({ type: 'separator' });
+  };
+
+  const selection = selectionInside(previewEl);
+  if (selection.trim() !== '') {
+    entries.push(
+      {
+        label: t('复制选中文本'),
+        shortcut: 'Ctrl+C',
+        run: () => void copyTextToClipboard(selection),
+      },
+      {
+        label: t('翻译选中文本…'),
+        run: () => openTranslateDialog({ text: selection, allowApply: false }),
+      },
+    );
+  }
+
+  const anchor = target.closest<HTMLAnchorElement>('a[href]');
+  if (anchor !== null) {
+    addSeparator();
+    if (anchor.classList.contains('heading-anchor')) {
+      entries.push({
+        label: t('复制 Markdown 链接'),
+        run: () =>
+          void copyTextToClipboard(headingAnchorMarkdown(anchor), t('已复制 Markdown 链接')),
+      });
+    } else {
+      const href = anchor.getAttribute('href') ?? '';
+      if (href !== '') {
+        if (isExternalHref(href)) {
+          entries.push({ label: t('打开链接'), run: () => openPreviewLink(href) });
+        }
+        entries.push({
+          label: t('复制链接地址'),
+          run: () => void copyTextToClipboard(anchor.href || href),
+        });
+      }
+    }
+  }
+
+  const image = target.closest<HTMLImageElement>('img');
+  if (image !== null) {
+    addSeparator();
+    const markdownSrc = image.dataset.originalSrc ?? image.getAttribute('src') ?? image.src;
+    const alt = image.alt.replace(/([\\[\]])/gu, '\\$1');
+    entries.push(
+      {
+        label: t('查看大图'),
+        run: () => imageTools.openLightbox(image.currentSrc || image.src, image.alt),
+      },
+      {
+        label: t('复制图片地址'),
+        run: () => void copyTextToClipboard(markdownSrc),
+      },
+      {
+        label: t('复制图片 Markdown'),
+        run: () => void copyTextToClipboard(`![${alt}](${markdownSrc})`),
+      },
+    );
+  }
+
+  const codeWrapper = target.closest<HTMLElement>('.code-block');
+  const pre = target.closest('pre') ?? codeWrapper?.querySelector('pre') ?? null;
+  if (pre !== null) {
+    addSeparator();
+    const code = pre.querySelector('code')?.textContent ?? pre.textContent ?? '';
+    entries.push({ label: t('复制代码'), run: () => void copyTextToClipboard(code) });
+  }
+
+  if (entries.length === 0) {
+    entries.push(
+      {
+        label: t('复制 Markdown 原文'),
+        run: () => void copyTextToClipboard(editor.getValue()),
+      },
+      {
+        label: t('复制渲染文本'),
+        run: () => void copyTextToClipboard(previewRenderedText()),
+      },
+      { type: 'separator' },
+      { label: t('导出独立 HTML…'), run: () => void exportDocument() },
+    );
+  }
+  return entries;
+}
+
+function tabContextEntries(tabElement: HTMLElement): ContextMenuEntry[] {
+  const tabId = tabElement.dataset.tabId ?? '';
+  const index = tabs.findIndex((tab) => tab.id === tabId);
+  if (index < 0) return globalContextEntries();
+  const otherIds = tabs.filter((tab) => tab.id !== tabId).map((tab) => tab.id);
+  const rightIds = tabs.slice(index + 1).map((tab) => tab.id);
+  return [
+    { label: t('新建标签页'), shortcut: 'Ctrl+T', run: () => void newFile() },
+    { type: 'separator' },
+    { label: t('关闭标签页'), shortcut: 'Ctrl+W', run: () => void closeTab(tabId) },
+    {
+      label: t('关闭其他标签页'),
+      disabled: otherIds.length === 0,
+      run: () => void closeTabs(otherIds, tabId),
+    },
+    {
+      label: t('关闭右侧标签页'),
+      disabled: rightIds.length === 0,
+      run: () => void closeTabs(rightIds, tabId),
+    },
+  ];
+}
+
+function outlineContextEntries(itemElement: HTMLElement): ContextMenuEntry[] {
+  const id = itemElement.dataset.id ?? '';
+  const item = outlineResult.flat.find((entry) => entry.id === id);
+  if (item === undefined) return globalContextEntries();
+  return [
+    {
+      label: t('跳转到标题'),
+      run: () => {
+        editor.scrollToOffset(item.offset);
+        editor.focus();
+        outlineView.updateActive(item.offset);
+        if (narrowLayout()) closeOutlineDrawer();
+      },
+    },
+    { label: t('复制标题文字'), run: () => void copyTextToClipboard(item.text) },
+    {
+      label: t('复制标题链接'),
+      run: () =>
+        void copyTextToClipboard(
+          markdownHeadingLink(item.text, item.id),
+          t('已复制 Markdown 链接'),
+        ),
+    },
+  ];
+}
+
+function globalContextEntries(): ContextMenuEntry[] {
+  return [
+    { label: t('新建标签页'), shortcut: 'Ctrl+T', run: () => void newFile() },
+    { label: t('打开文件…'), shortcut: 'Ctrl+O', run: () => void openFile() },
+    { label: t('保存'), shortcut: 'Ctrl+S', run: () => void saveFile() },
+    { type: 'separator' },
+    { label: t('查找与替换…'), shortcut: 'Ctrl+F', run: () => editor.openSearch() },
+    { label: t('翻译…'), run: () => openTranslateDialog() },
+    { type: 'separator' },
+    { label: t('打开设置…'), shortcut: 'Ctrl+,', run: () => openSettings() },
+    { label: t('命令面板…'), shortcut: 'Ctrl+Shift+P', run: () => commandPalette.open() },
+  ];
+}
+
+const contextMenu = createContextMenu({
+  onOpen: () => {
+    closePopovers();
+    menuController.close();
+  },
+});
+
+const windowControls = createWindowControls({
+  minimizeButton: windowMinimize,
+  maximizeButton: windowMaximize,
+  closeButton: windowClose,
+  menubar,
+  onClose: () => void handleWindowClose(),
+});
+
+createSplitDrag({
+  divider,
+  panes: panesEl,
+  getRatio: () => settings.splitRatio,
+  setRatio: (ratio) => {
+    settings.splitRatio = ratio;
+    document.documentElement.style.setProperty('--split-left', `${ratio * 100}%`);
+  },
+  onCommit: () => saveSettings(settings),
+});
+
+/* ---------------- 渲染 ---------------- */
+
+function processorSettingsKey(): string {
+  return [settings.gfm, settings.allowHtml, settings.math, settings.mermaid].join('|');
+}
+
+function buildProcessor(): Processor {
+  return createProcessor({
+    html: settings.allowHtml ? 'allow' : 'escape',
+    plugins: [
+      ...(settings.gfm ? gfm() : []),
+      taskSourceLines(),
+      frontmatter(),
+      container(),
+      footnote(),
+      headingIds(),
+      toc(),
+      ...(settings.math ? [math()] : []),
+      ...(settings.mermaid ? [mermaid()] : []),
+      blockAnchors(),
+    ],
+  });
+}
+
+function ensureProcessor(): Processor {
+  const key = processorSettingsKey();
+  if (processor !== null && key === processorKey) return processor;
+  processor?.dispose();
+  translatedProcessor?.dispose();
+  translatedProcessor = null;
+  translatedProcessorKey = '';
+  processor = buildProcessor();
+  processorKey = key;
+  previousSource = null;
+  return processor;
+}
+
+/** 译文渲染用独立 Processor，避免覆盖源码增量解析缓存的 incrementalState。 */
+function ensureTranslatedProcessor(): Processor {
+  const key = processorSettingsKey();
+  if (translatedProcessor !== null && key === translatedProcessorKey) return translatedProcessor;
+  translatedProcessor?.dispose();
+  translatedProcessor = buildProcessor();
+  translatedProcessorKey = key;
+  return translatedProcessor;
+}
+
+/** 预览复选框 → 编辑器源码：只改同一行里的 `[ ]` / `[x]` 标记 */
+function toggleTaskLine(lineNumber: number, checked: boolean): boolean {
+  if (!requireLicense()) return false;
+  const doc = editor.view.state.doc;
+  if (lineNumber < 1 || lineNumber > doc.lines) return false;
+
+  const line = doc.line(lineNumber);
+  const match = /\[([ xX])\](?=[ \t]|$)/u.exec(line.text);
+  if (match === null) return false;
+
+  const next = checked ? 'x' : ' ';
+  if (match[1] === next) return true;
+
+  const from = line.from + (match.index ?? 0) + 1;
+  editor.view.dispatch({ changes: { from, to: from + 1, insert: next } });
+  return true;
+}
+
+function previewOptions(): PreviewOptions {
+  return {
+    theme,
+    math: settings.math,
+    mermaid: settings.mermaid,
+    resolveImage: imageTools.resolveImage,
+    loadImage: imageTools.loadLocalImage,
+  };
+}
+
+/**
+ * 内核抛出的错误按类型翻成界面文案。
+ *
+ * 内核的 message 是中文常量（例如「块嵌套超过上限 300」），直接塞进提示条会让
+ * 英文界面夹一句中文，而且对用户没有解释价值。这里只认内核的错误家族。
+ * S6 之后 `NestingLimitError` 不再只代表解析阶段：渲染侧的深度上限同样抛它
+ * （`render/html.ts` 的 depth 护栏），并在入口处把调用栈溢出翻译成它，
+ * 所以这条分支的文案不写「块级 / 解析」。`RangeError` 分支留给内核之外的
+ * 递归爆栈（例如页面自己注册的渲染器），内核渲染路径已经不会再漏出裸 `RangeError`。
+ */
+function describeRenderError(error: unknown): string {
+  if (error instanceof NestingLimitError) return t('文档嵌套过深，已停止渲染');
+  if (error instanceof TokenizerStallError) return t('解析在这一行无法继续推进');
+  if (error instanceof PluginShapeError) return t('某个插件返回了不符合约定的结果');
+  if (error instanceof PluginConflictError) return t('插件之间发生冲突');
+  if (error instanceof PluginMissingError) return t('引用的插件不存在');
+  if (error instanceof MissingRendererError) return t('缺少对应节点的渲染器');
+  if (error instanceof SanitizePolicyError) return t('安全策略拒绝了这份文档的写法');
+  if (error instanceof RangeError) return t('文档嵌套过深，超出了运行栈上限');
+  return errorMessage(error);
+}
+
+function renderNow(forceFull = false): void {
+  const value = editor.getValue();
+  const base = previousSource;
+  let engine: Processor;
+  let tree: Root;
+  // 是否整棵重建预览：全量解析、强制刷新、或增量失败改走全量时都要整棵重建
+  let rebuild = forceFull || base === null;
+
+  try {
+    engine = ensureProcessor();
+    if (base === null || forceFull) {
+      tree = engine.run(engine.parse(value));
+    } else {
+      try {
+        tree = engine.run(engine.parseIncremental(value, editRange(base, value)));
+      } catch {
+        // 增量这条路这次不通（缓存被改动打散、定义集合变化后越界等）。
+        // 立刻用全量顶上；下面会刷新 previousSource，所以**下一次输入仍然走增量**，
+        // 不像原先那样一次失败就把整个会话永久降级成全量重解析。
+        rebuild = true;
+        tree = engine.run(engine.parse(value));
+      }
+    }
+    previousSource = value;
+  } catch (error) {
+    // 连全量解析都失败：这一份源码对应的 AST 已经不可信，只有这种情况下才清掉缓存，
+    // 让下一次输入从全量重新开始（成功后同样会自动恢复增量）。
+    previousSource = null;
+    showNotice(t('解析失败：{error}', { error: describeRenderError(error) }));
+    toast(t('Markdown 解析失败，已保留上一次预览'), 'error', 4200);
+    scheduleSession();
+    statusBar.updateSaveState();
+    return;
+  }
+
+  const translatedMode = previewTranslation.isTranslated();
+  try {
+    if (!translatedMode) {
+      previewEl.removeAttribute('data-translated');
+      if (rebuild) {
+        const nodes = replacePreview(previewEl, engine.render(tree));
+        decoratePreviewNodes(nodes, previewOptions());
+        enhanceTaskCheckboxes(previewEl, toggleTaskLine);
+      } else {
+        const { changed } = patchPreview(previewEl, engine.render(tree));
+        decoratePreviewNodes(changed, previewOptions());
+        for (const node of changed) enhanceTaskCheckboxes(node, toggleTaskLine);
+      }
+    }
+
+    anchors = blockAnchorsOf(tree);
+    outlineResult = buildOutline(tree, 4);
+    outlineView.render(outlineResult);
+    renderFrontmatter(tree);
+    statusBar.updateStats(value);
+    statusBar.updateEol(value);
+    statusBar.updateEmpty(value);
+    outlineView.updateActive(editor.getCursor());
+    notice.hidden = true;
+    if (translatedMode) previewTranslation.onSourceChanged(value);
+  } catch (error) {
+    // 解析与 transform 都成功了，失败出在渲染或界面同步：AST 与源码缓存依然可用，
+    // 所以这里**不动 previousSource**，下一次输入照常走增量，逐键延迟不会被抬上去。
+    showNotice(t('预览更新失败：{error}', { error: describeRenderError(error) }));
+    toast(t('预览更新失败，已保留上一次预览'), 'error', 4200);
+  }
+
+  scheduleSession();
+  statusBar.updateSaveState();
+}
+
+function scheduleRender(): void {
+  if (renderTimer !== 0) clearTimeout(renderTimer);
+  renderTimer = window.setTimeout(() => {
+    renderTimer = 0;
+    renderNow();
+  }, 70);
+}
+
+function activeTab(): TabState | undefined {
+  return tabs.find((tab) => tab.id === activeTabId);
+}
+
+/* ---------------- 本地历史版本 ---------------- */
+
+function activeHistoryKey(): string {
+  const tab = activeTab();
+  return historyKeyForTab(tab ?? { path: currentPath, id: activeTabId });
+}
+
+function captureHistoryForActive(kind: HistoryKind): void {
+  if (isLicenseLocked()) return;
+  void addHistorySnapshot(activeHistoryKey(), editor.getValue(), kind).catch(() => undefined);
+}
+
+function captureHistoryForTab(
+  tab: { path: string | null; id: string; contents: string },
+  kind: HistoryKind,
+): void {
+  if (isLicenseLocked()) return;
+  void addHistorySnapshot(historyKeyForTab(tab), tab.contents, kind).catch(() => undefined);
+}
+
+function cancelHistorySnapshot(): void {
+  if (historyTimer !== 0) {
+    clearTimeout(historyTimer);
+    historyTimer = 0;
+  }
+}
+
+function scheduleHistorySnapshot(): void {
+  cancelHistorySnapshot();
+  historyTimer = window.setTimeout(() => {
+    historyTimer = 0;
+    captureHistoryForActive('auto');
+  }, HISTORY_SNAPSHOT_DELAY_MS);
+}
+
+function captureHistoryForExit(): Promise<void> {
+  cancelHistorySnapshot();
+  if (isLicenseLocked()) return Promise.resolve();
+  const jobs: Promise<unknown>[] = [];
+  for (const tab of tabs) {
+    if (tab.id === activeTabId) {
+      jobs.push(
+        addHistorySnapshot(
+          historyKeyForTab({ path: currentPath, id: tab.id }),
+          editor.getValue(),
+          'auto',
+        ),
+      );
+    } else {
+      jobs.push(addHistorySnapshot(historyKeyForTab(tab), tab.contents, 'auto'));
+    }
+  }
+  return Promise.allSettled(jobs).then(() => undefined);
+}
+
+/** 把当前编辑器里的元数据写回活动标签；不复制正文，避免每次输入都 O(n) */
+function syncActiveTabMeta(): void {
+  const tab = activeTab();
+  if (tab === undefined) return;
+  tab.name = fileName;
+  tab.path = currentPath;
+  tab.handle = currentHandle;
+  tab.dirty = dirty;
+  tab.persisted = persistedToFile;
+}
+
+/** 切换标签前保存正文、光标与撤销历史 */
+function snapshotActiveTab(): void {
+  const tab = activeTab();
+  if (tab === undefined) return;
+  syncActiveTabMeta();
+  tab.contents = editor.getValue();
+  tab.cursor = editor.getCursor();
+  tab.scrollTop = editor.view.scrollDOM.scrollTop;
+  tab.editorState = editor.getState();
+}
+
+function sessionSnapshot(): WorkspaceSession {
+  syncActiveTabMeta();
+  const contents = editor.getValue();
+  const cursor = editor.getCursor();
+  const scrollTop = editor.view.scrollDOM.scrollTop;
+  return {
+    activeId: activeTabId,
+    updatedAt: Date.now(),
+    tabs: tabs.map((tab) =>
+      tab.id === activeTabId
+        ? {
+            id: tab.id,
+            name: fileName,
+            path: currentPath,
+            contents,
+            dirty,
+            persisted: persistedToFile,
+            cursor,
+            scrollTop,
+          }
+        : {
+            id: tab.id,
+            name: tab.name,
+            path: tab.path,
+            contents: tab.contents,
+            dirty: tab.dirty,
+            persisted: tab.persisted,
+            cursor: tab.cursor,
+            scrollTop: tab.scrollTop,
+          },
+    ),
+  };
+}
+
+function sessionHandles(): Record<string, FileSystemFileHandle> {
+  const handles: Record<string, FileSystemFileHandle> = {};
+  for (const tab of tabs) {
+    if (tab.handle !== null) handles[tab.id] = tab.handle;
+  }
+  return handles;
+}
+
+let sessionFailureReported = false;
+
+function scheduleSession(): void {
+  if (sessionTimer !== 0) clearTimeout(sessionTimer);
+  sessionTimer = window.setTimeout(() => {
+    sessionTimer = 0;
+    const snapshot = sessionSnapshot();
+    const handles = sessionHandles();
+    void saveSession(snapshot, handles).then((saved) => {
+      if (saved || sessionFailureReported) return;
+      sessionFailureReported = true;
+      toast(t('会话无法写入本地存储，请及时手动保存文件'), 'warning', 6000);
+    });
+  }, 450);
+}
+
+interface NoticeAction {
+  label: string;
+  run: () => void;
+}
+
+type NoticeTone = 'danger' | 'info';
+
+let noticeActionHandler: (() => void) | null = null;
+
+function showNotice(message: string, action?: NoticeAction, tone: NoticeTone = 'danger'): void {
+  noticeText.textContent = message;
+  notice.dataset.tone = tone;
+  noticeActionHandler = action?.run ?? null;
+  if (action === undefined) {
+    noticeAction.hidden = true;
+    noticeAction.textContent = '';
+  } else {
+    noticeAction.textContent = action.label;
+    noticeAction.hidden = false;
+  }
+  notice.hidden = false;
+}
+
+/* ---------------- 统计与状态栏 ---------------- */
+
+function updateFileName(): void {
+  const shownName = fileName === '未命名.md' ? t(fileName) : fileName;
+  fileNameEl.textContent = shownName;
+  fileNameEl.title = currentPath ?? shownName;
+  statusBar.updateSaveState();
+  syncActiveTabMeta();
+  renderTabs();
+}
+
+function renderTabs(): void {
+  syncActiveTabMeta();
+  tabsView.render();
+}
+
+function updateBadges(): void {
+  gfmBadge.textContent = settings.gfm ? 'GFM' : 'CommonMark';
+  gfmBadge.dataset.on = String(settings.gfm);
+  gfmBadge.title = settings.gfm
+    ? t('已启用 GFM 扩展（点击关闭）')
+    : t('仅 CommonMark（点击启用 GFM）');
+  syncBadge.dataset.on = String(settings.syncScroll);
+  syncBadge.title = settings.syncScroll
+    ? t('滚动同步已开启（点击关闭）')
+    : t('滚动同步已关闭（点击开启）');
+}
+
+/* ---------------- 大纲 ---------------- */
+
+function renderFrontmatter(root: Root): void {
+  const rows = outlineFrontmatter(root);
+  frontmatterEl.replaceChildren();
+  if (rows === null || rows.length === 0) {
+    frontmatterCard.hidden = true;
+    return;
+  }
+  for (const row of rows) {
+    const term = document.createElement('dt');
+    term.textContent = row.key;
+    const value = document.createElement('dd');
+    value.textContent = row.value;
+    frontmatterEl.append(term, value);
+  }
+  frontmatterCard.hidden = false;
+}
+
+/* ---------------- 视图与布局 ---------------- */
+
+function setView(mode: ViewMode, persist = true): void {
+  settings.view = mode;
+  document.body.dataset.view = mode;
+  for (const button of viewButtons) {
+    const active = button.dataset.view === mode;
+    button.classList.toggle('active', active);
+    button.setAttribute('aria-selected', String(active));
+    button.tabIndex = active ? 0 : -1;
+  }
+  if (persist) saveSettings(settings);
+  syncMenuChecks();
+}
+
+function applyOutlineSetting(): void {
+  document.documentElement.dataset.outline = settings.outline ? 'on' : 'off';
+  if (!settings.outline) closeOutlineDrawer();
+}
+
+function applyFocusMode(): void {
+  document.documentElement.dataset.focus = settings.focusMode ? 'on' : 'off';
+  focusExit.hidden = !settings.focusMode;
+  if (settings.focusMode) closeOutlineDrawer();
+}
+
+function toggleFocusMode(): void {
+  settings.focusMode = !settings.focusMode;
+  saveSettings(settings);
+  applyFocusMode();
+  syncSettingsUI();
+  syncMenuChecks();
+  toast(t(settings.focusMode ? '已进入专注模式' : '已退出专注模式'), 'info', 1600);
+}
+
+function narrowLayout(): boolean {
+  return window.matchMedia('(max-width: 980px)').matches;
+}
+
+function closeOutlineDrawer(): void {
+  document.body.classList.remove('outline-open');
+  outlineBackdrop.hidden = true;
+}
+
+function toggleOutlineDrawer(): void {
+  if (!narrowLayout()) {
+    settings.outline = !settings.outline;
+    saveSettings(settings);
+    applyOutlineSetting();
+    syncSettingsUI();
+    syncMenuChecks();
+    return;
+  }
+  if (!settings.outline) {
+    settings.outline = true;
+    saveSettings(settings);
+    applyOutlineSetting();
+  }
+  const open = !document.body.classList.contains('outline-open');
+  document.body.classList.toggle('outline-open', open);
+  outlineBackdrop.hidden = !open;
+}
+
+function renderThemeButton(): void {
+  themeButton.innerHTML = icon(theme === 'dark' ? 'moon' : 'sun');
+  const action = t(theme === 'dark' ? '切换到浅色模式' : '切换到深色模式');
+  themeButton.title = action;
+  themeButton.setAttribute('aria-label', action);
+}
+
+function updateThemeButton(): void {
+  /* 跟随系统时传 null，解除窗口主题锁定，让系统深浅色变化能继续生效 */
+  void desktopSetWindowTheme(settings.theme === 'system' ? null : theme);
+  renderThemeButton();
+}
+
+/** 系统模式下以窗口实际主题为准，避免 WebView2 被上一次显式主题锁定 */
+async function syncSystemTone(): Promise<void> {
+  if (!inDesktop() || settings.theme !== 'system') return;
+  await desktopSetWindowTheme(null);
+  const tone = await desktopWindowTheme();
+  if (tone === null || tone === theme) return;
+  theme = tone;
+  applyTone(tone);
+  renderThemeButton();
+  renderNow(true);
+}
+
+/** 标题栏按钮只在浅色 / 深色之间切换，具体配色仍由设置里的主题决定 */
+function toggleTone(): void {
+  const next: ThemeMode = resolvedTheme(settings.theme) === 'dark' ? 'light' : 'dark';
+  settings.theme = next;
+  saveSettings(settings);
+  theme = applyTheme(settings.theme);
+  updateThemeButton();
+  syncSettingsUI();
+  syncMenuChecks();
+  renderNow(true);
+}
+
+/* ---------------- 设置 ---------------- */
+
+function setSetting(key: keyof Settings, value: unknown): void {
+  (settings as unknown as Record<string, unknown>)[key] = value;
+}
+
+function settingDisplay(key: keyof Settings, value: unknown): string {
+  if (key === 'editorFontSize' || key === 'readingFontSize') return `${String(value)}px`;
+  if (key === 'editorLineHeight' || key === 'readingLineHeight') return Number(value).toFixed(2);
+  if (key === 'readingWidth') return `${String(value)}rem`;
+  return String(value);
+}
+
+function applySettingChange(key: keyof Settings): void {
+  saveSettings(settings);
+  switch (key) {
+    case 'theme':
+      theme = applyTheme(settings.theme);
+      updateThemeButton();
+      void syncSystemTone();
+      renderNow(true);
+      break;
+    case 'gfm':
+    case 'allowHtml':
+    case 'math':
+    case 'mermaid':
+      renderNow();
+      break;
+    case 'outline':
+      applyOutlineSetting();
+      break;
+    case 'focusMode':
+      applyFocusMode();
+      break;
+    case 'alwaysOnTop':
+      if (inDesktop()) void desktopSetAlwaysOnTop(settings.alwaysOnTop);
+      break;
+    case 'lineNumbers':
+      editor.setLineNumbers(settings.lineNumbers);
+      break;
+    case 'spellcheck':
+      editor.setSpellcheck(settings.spellcheck);
+      break;
+    case 'snippets':
+      editor.setSnippets(settings.snippets);
+      break;
+    case 'lintHints':
+      editor.setLintHints(settings.lintHints);
+      break;
+    case 'autosave':
+      if (settings.autosave) {
+        if (dirty) scheduleAutosave();
+      } else cancelAutosave();
+      break;
+    case 'view':
+      setView(settings.view, false);
+      break;
+    case 'editorFontSize':
+    case 'editorLineHeight':
+    case 'readingWidth':
+    case 'readingFontSize':
+    case 'readingLineHeight':
+      applyAppearance(settings);
+      break;
+    case 'customCss':
+      applyAppearance(settings);
+      break;
+    case 'splitRatio':
+      document.documentElement.style.setProperty('--split-left', `${settings.splitRatio * 100}%`);
+      break;
+    case 'writingGoal':
+      statusBar.updateStats(editor.getValue());
+      break;
+    case 'syncScroll':
+      break;
+    case 'language':
+      setUiLanguage(resolveUiLanguage(settings.language));
+      translateStaticDom();
+      syncSpeechUi(speech.state());
+      editor.syncLanguage();
+      updateFileName();
+      updateBadges();
+      renderThemeButton();
+      previewTranslation.syncTarget(currentTargetLanguage(), false);
+      statusBar.updateStats(editor.getValue());
+      renderNow(true);
+      break;
+  }
+  syncSettingsUI();
+  syncMenuChecks();
+  updateBadges();
+}
+
+/**
+ * 「允许原始 HTML」是安全边界开关：开启后文档里的 HTML 原样进入预览 DOM，
+ * 内联事件处理器属性（onerror / onload / ontoggle）就成了脚本执行点，
+ * 而这份设置会写进 localStorage 永久生效。所以开启必须过一次确认，
+ * 取消时设置、存储、菜单 aria-checked、复选框都不留痕迹；关闭不需要确认。
+ *
+ * 视图菜单与设置面板复选框是两个独立入口，都走这里，避免只堵住一半。
+ */
+async function setAllowHtml(next: boolean): Promise<void> {
+  if (next && !settings.allowHtml) {
+    // 同一个文档不能叠两个 showModal 对话框：设置面板开着时先让位给确认框
+    const reopenSettings = settingsDialog.open;
+    if (reopenSettings) settingsDialog.close();
+    const ok = await confirmPrompt.ask(
+      t(
+        '开启后，文档中的 HTML 会原样进入预览，包括 onerror 这类事件处理器属性。恶意文档可以借此在本机执行脚本，请只在处理你自己信任的文档时开启。',
+      ),
+      t('仍要开启'),
+      t('允许原始 HTML'),
+    );
+    if (reopenSettings) settingsDialog.showModal();
+    if (!ok) {
+      // 复选框与菜单勾回到原状态，localStorage 不动
+      syncSettingsUI();
+      syncMenuChecks();
+      return;
+    }
+  }
+  settings.allowHtml = next;
+  saveSettings(settings);
+  syncSettingsUI();
+  syncMenuChecks();
+  renderNow();
+}
+
+function refreshCustomCssStatus(): void {
+  const result = sanitizeCustomCss(settings.customCss);
+  if (settings.customCss.trim() !== '' && result.removed > 0) {
+    customCssStatus.textContent = t('已移除 {count} 处不安全的 @import 或外部 url()', {
+      count: result.removed,
+    });
+    customCssStatus.dataset.tone = 'warning';
+    customCssStatus.hidden = false;
+    return;
+  }
+  customCssStatus.textContent = '';
+  customCssStatus.hidden = true;
+  delete customCssStatus.dataset.tone;
+}
+
+function syncGitHubTokenToggle(): void {
+  const hidden = githubTokenInput.type === 'password';
+  githubTokenToggle.textContent = t(hidden ? '显示' : '隐藏');
+  githubTokenToggle.setAttribute(
+    'aria-label',
+    t(hidden ? '显示 GitHub Token' : '隐藏 GitHub Token'),
+  );
+  githubTokenToggle.setAttribute('aria-pressed', String(!hidden));
+}
+
+githubTokenToggle.addEventListener('click', () => {
+  githubTokenInput.type = githubTokenInput.type === 'password' ? 'text' : 'password';
+  syncGitHubTokenToggle();
+});
+
+function syncSettingsUI(): void {
+  for (const input of settingInputs) {
+    const key = input.dataset.setting as keyof Settings | undefined;
+    if (key === undefined) continue;
+    const value = settings[key];
+    if (input instanceof HTMLInputElement && input.type === 'checkbox')
+      input.checked = Boolean(value);
+    else input.value = String(value);
+    const output = document.querySelector<HTMLOutputElement>(
+      `output[data-output-for="${input.id}"]`,
+    );
+    if (output !== null) output.textContent = settingDisplay(key, value);
+  }
+  for (const input of translateSettingInputs) {
+    const key = input.dataset.translateSetting;
+    if (!isTranslateSettingKey(key)) continue;
+    input.value = settings[key];
+  }
+  for (const button of themeChoices) {
+    const active = button.dataset.themeChoice === settings.theme;
+    button.classList.toggle('active', active);
+    button.setAttribute('aria-checked', String(active));
+  }
+  for (const button of document.querySelectorAll<HTMLButtonElement>(
+    '#language-switch [data-language]',
+  )) {
+    const active = button.dataset.language === settings.language;
+    button.classList.toggle('active', active);
+    button.setAttribute('aria-checked', String(active));
+  }
+  translateSettingsController?.refresh();
+  syncGitHubTokenToggle();
+  updateBadges();
+  refreshCustomCssStatus();
+  syncLicenseUI();
+}
+
+function syncMenuChecks(): void {
+  const values: Record<ToggleId, boolean> = {
+    outline: settings.outline,
+    sync: settings.syncScroll,
+    focus: settings.focusMode,
+    gfm: settings.gfm,
+    'allow-html': settings.allowHtml,
+    math: settings.math,
+    mermaid: settings.mermaid,
+  };
+  for (const id of TOGGLE_IDS) {
+    const checked = String(values[id]);
+    for (const row of menubar.querySelectorAll<HTMLElement>(`[data-menu-check="${id}"]`)) {
+      row.dataset.checked = checked;
+      row.setAttribute('aria-checked', checked);
+    }
+  }
+  for (const row of menubar.querySelectorAll<HTMLElement>('[data-menu-view]')) {
+    const active = String(row.dataset.menuView === settings.view);
+    row.dataset.active = active;
+    row.setAttribute('aria-checked', active);
+  }
+}
+
+/* ---------------- 应用菜单 ---------------- */
+
+function openSettings(tab?: string): void {
+  if (tab !== undefined) settingsNav?.activate(tab);
+  syncSettingsUI();
+  if (!settingsDialog.open) settingsDialog.showModal();
+}
+
+function applyAllSettings(): void {
+  setUiLanguage(resolveUiLanguage(settings.language));
+  translateStaticDom();
+  editor.syncLanguage();
+  theme = applyTheme(settings.theme);
+  applyAppearance(settings);
+  applyOutlineSetting();
+  applyFocusMode();
+  if (inDesktop()) void desktopSetAlwaysOnTop(settings.alwaysOnTop);
+  editor.setLineNumbers(settings.lineNumbers);
+  editor.setSpellcheck(settings.spellcheck);
+  editor.setSnippets(settings.snippets);
+  editor.setLintHints(settings.lintHints);
+  if (!settings.autosave) cancelAutosave();
+  updateThemeButton();
+  setView(settings.view, false);
+  syncSettingsUI();
+  syncMenuChecks();
+  previewTranslation.syncTarget(currentTargetLanguage(), false);
+}
+
+/* ---------------- 文档与文件 ---------------- */
+
+function cancelAutosave(): void {
+  if (autosaveTimer !== 0) {
+    clearTimeout(autosaveTimer);
+    autosaveTimer = 0;
+  }
+}
+
+function cancelTimers(): void {
+  if (renderTimer !== 0) {
+    clearTimeout(renderTimer);
+    renderTimer = 0;
+  }
+  if (sessionTimer !== 0) {
+    clearTimeout(sessionTimer);
+    sessionTimer = 0;
+  }
+  cancelAutosave();
+  cancelHistorySnapshot();
+}
+
+function autosaveTargetExists(): boolean {
+  return inDesktop() ? currentPath !== null : currentHandle !== null;
+}
+
+/** 切走标签前把仍在校验防抖窗口里的自动保存落盘，并吸收保存期间的新输入 */
+async function flushPendingAutosave(): Promise<void> {
+  if (isLicenseLocked()) return;
+  while (autosaveTimer !== 0) {
+    clearTimeout(autosaveTimer);
+    autosaveTimer = 0;
+    if (isLicenseLocked() || !settings.autosave || !autosaveTargetExists()) return;
+    const saved = await saveFile(true);
+    if (!saved) return;
+  }
+}
+
+async function applyTab(tab: TabState, resetHistory: boolean): Promise<void> {
+  if (tab.id !== activeTabId) {
+    speech.stop();
+    cancelHistorySnapshot();
+    captureHistoryForActive('auto');
+  }
+  if (autosaveTimer !== 0) {
+    const leavingId = activeTabId;
+    await flushPendingAutosave();
+    if (leavingId !== tab.id && activeTabId === leavingId) snapshotActiveTab();
+  }
+  cancelTimers();
+  previewTranslation.resetForDocumentSwitch();
+  activeTabId = tab.id;
+  fileName = tab.name === '' ? '未命名.md' : tab.name;
+  currentPath = tab.path;
+  currentHandle = tab.handle;
+  dirty = tab.dirty;
+  persistedToFile = tab.persisted;
+  workspaceController?.setActiveFile(tab.path ?? null);
+  outlineView.collapsed.clear();
+  outlineFilter.value = '';
+  if (!resetHistory && tab.editorState !== undefined) {
+    editor.setState(tab.editorState);
+    // 标签非活动期间设置可能变过，重新应用 compartment
+    editor.setLineNumbers(settings.lineNumbers);
+    editor.setSpellcheck(settings.spellcheck);
+    editor.setSnippets(settings.snippets);
+    editor.setLintHints(settings.lintHints);
+  } else {
+    editor.setDoc(tab.contents);
+  }
+  previousSource = null;
+  updateFileName();
+  renderNow();
+  statusBar.updateSaveState();
+  tabSwitchToken += 1;
+  const token = tabSwitchToken;
+  requestAnimationFrame(() => {
+    if (token !== tabSwitchToken) return;
+    editor.view.scrollDOM.scrollTop = tab.scrollTop ?? 0;
+    editor.focus();
+  });
+  scheduleSession();
+}
+
+function canSwitchTab(): boolean {
+  if (!saving) return true;
+  toast(t('正在保存，请稍候再切换标签页'), 'info', 1600);
+  return false;
+}
+
+async function activateTab(id: string): Promise<void> {
+  if (id === activeTabId || !canSwitchTab()) return;
+  const target = tabs.find((tab) => tab.id === id);
+  if (target === undefined) return;
+  snapshotActiveTab();
+  await applyTab(target, false);
+}
+
+function cycleTab(delta: number): void {
+  if (tabs.length < 2) return;
+  const index = tabs.findIndex((tab) => tab.id === activeTabId);
+  const next = tabs[(index + delta + tabs.length) % tabs.length];
+  if (next !== undefined) void activateTab(next.id);
+}
+
+function activateTabAt(index: number): void {
+  const tab = tabs[index];
+  if (tab !== undefined) void activateTab(tab.id);
+}
+
+/** 在标签里显示一份文档；已打开过的路径直接切换过去 */
+async function showDocument(
+  name: string,
+  contents: string,
+  path: string | null,
+  handle: FileSystemFileHandle | null,
+  persisted = path !== null || handle !== null,
+): Promise<void> {
+  if (!canSwitchTab()) return;
+  const existing = path === null ? undefined : tabs.find((tab) => tab.path === path);
+  if (existing !== undefined) {
+    await activateTab(existing.id);
+    return;
+  }
+
+  const current = activeTab();
+  const reuseCurrent =
+    current !== undefined &&
+    current.path === null &&
+    !dirty &&
+    editor.getValue() === '' &&
+    current.contents === '';
+  if (reuseCurrent) {
+    current.name = name;
+    current.path = path;
+    current.handle = handle;
+    current.contents = contents;
+    current.dirty = false;
+    current.persisted = persisted;
+    current.cursor = 0;
+    current.scrollTop = 0;
+    current.editorState = undefined;
+    await applyTab(current, true);
+    return;
+  }
+
+  const tab = createTabRecord(name, contents, path, handle, persisted);
+  tabs.push(tab);
+  snapshotActiveTab();
+  await applyTab(tab, true);
+}
+
+async function closeTab(id: string): Promise<void> {
+  if (!canSwitchTab()) return;
+  const tab = tabs.find((candidate) => candidate.id === id);
+  if (tab === undefined) return;
+  const active = id === activeTabId;
+  const tabDirty = active ? dirty : tab.dirty;
+  const name = active ? fileName : tab.name;
+  if (tabDirty) {
+    const ok = await confirmPrompt.ask(
+      t('“{name}”有未保存的修改，关闭后这些修改会丢失。继续吗？', { name }),
+      t('关闭'),
+      t('关闭标签页'),
+    );
+    if (!ok) return;
+    if (!canSwitchTab()) return;
+  }
+
+  if (active) {
+    cancelHistorySnapshot();
+    captureHistoryForActive('auto');
+    cancelAutosave();
+  } else {
+    captureHistoryForTab(tab, 'auto');
+  }
+  const index = tabs.indexOf(tab);
+  tabs.splice(index, 1);
+  if (tabs.length === 0) {
+    const fresh = createTabRecord('未命名.md', '', null, null, false);
+    tabs.push(fresh);
+    await applyTab(fresh, true);
+    return;
+  }
+  if (!active) {
+    renderTabs();
+    scheduleSession();
+    return;
+  }
+  const next = tabs[Math.min(index, tabs.length - 1)]!;
+  await applyTab(next, false);
+}
+
+async function closeTabs(ids: readonly string[], preferredId?: string): Promise<void> {
+  if (!canSwitchTab()) return;
+  const idSet = new Set(ids);
+  const targets = tabs.filter((tab) => idSet.has(tab.id));
+  if (targets.length === 0) return;
+
+  const dirtyTargets = targets.filter((tab) => (tab.id === activeTabId ? dirty : tab.dirty));
+  if (dirtyTargets.length > 0) {
+    const first = dirtyTargets[0]!;
+    const message =
+      dirtyTargets.length > 1
+        ? t('有 {count} 个标签页有未保存的修改，关闭后会丢失。继续吗？', {
+            count: dirtyTargets.length,
+          })
+        : t('“{name}”有未保存的修改，关闭后这些修改会丢失。继续吗？', {
+            name: first.id === activeTabId ? fileName : first.name,
+          });
+    const ok = await confirmPrompt.ask(message, t('关闭'), t('关闭标签页'));
+    if (!ok || !canSwitchTab()) return;
+  }
+
+  const activeRemoved = idSet.has(activeTabId);
+  if (activeRemoved) cancelHistorySnapshot();
+  for (const tab of targets) {
+    if (tab.id === activeTabId) captureHistoryForActive('auto');
+    else captureHistoryForTab(tab, 'auto');
+  }
+  if (activeRemoved) cancelAutosave();
+  const remaining = tabs.filter((tab) => !idSet.has(tab.id));
+  if (remaining.length === 0) {
+    const fresh = createTabRecord('未命名.md', '', null, null, false);
+    tabs.push(fresh);
+    await applyTab(fresh, true);
+    return;
+  }
+  const activeIndex = tabs.findIndex((tab) => tab.id === activeTabId);
+  tabs = remaining;
+  if (!activeRemoved) {
+    renderTabs();
+    scheduleSession();
+    return;
+  }
+  const preferred =
+    preferredId === undefined ? undefined : tabs.find((tab) => tab.id === preferredId);
+  const next = preferred ?? tabs[Math.min(Math.max(activeIndex, 0), tabs.length - 1)]!;
+  await applyTab(next, false);
+}
+
+async function closeActiveTab(): Promise<void> {
+  await closeTab(activeTabId);
+}
+
+function anyDirtyTab(): boolean {
+  return dirty || tabs.some((tab) => tab.id !== activeTabId && tab.dirty);
+}
+
+async function newFile(): Promise<void> {
+  if (!requireLicense()) return;
+  closePopovers();
+  await showDocument('未命名.md', '', null, null);
+}
+
+async function loadSample(): Promise<void> {
+  if (!requireLicense()) return;
+  await showDocument('未命名.md', sampleDocument(), null, null);
+  toast(t('已载入示例文档'), 'success');
+}
+
+function openFilePicker():
+  | ((options?: {
+      multiple?: boolean;
+      types?: { description?: string; accept: Record<string, string[]> }[];
+    }) => Promise<FileSystemFileHandle[]>)
+  | null {
+  const picker = (
+    window as unknown as {
+      showOpenFilePicker?: (options?: {
+        multiple?: boolean;
+        types?: { description?: string; accept: Record<string, string[]> }[];
+      }) => Promise<FileSystemFileHandle[]>;
+    }
+  ).showOpenFilePicker;
+  return typeof picker === 'function' ? picker.bind(window) : null;
+}
+
+function saveFilePicker():
+  | ((options?: {
+      suggestedName?: string;
+      types?: { description?: string; accept: Record<string, string[]> }[];
+    }) => Promise<FileSystemFileHandle>)
+  | null {
+  const picker = (
+    window as unknown as {
+      showSaveFilePicker?: (options?: {
+        suggestedName?: string;
+        types?: { description?: string; accept: Record<string, string[]> }[];
+      }) => Promise<FileSystemFileHandle>;
+    }
+  ).showSaveFilePicker;
+  return typeof picker === 'function' ? picker.bind(window) : null;
+}
+
+async function writeHandle(handle: FileSystemFileHandle, contents: string): Promise<void> {
+  const writable = await handle.createWritable();
+  await writable.write(contents);
+  await writable.close();
+}
+
+async function openBrowserFile(): Promise<void> {
+  const picker = openFilePicker();
+  if (picker !== null) {
+    const handles = await picker({
+      multiple: false,
+      types: [
+        {
+          description: 'Markdown',
+          accept: {
+            'text/markdown': ['.md', '.markdown', '.mdx'],
+            'text/plain': ['.txt'],
+          },
+        },
+      ],
+    });
+    const handle = handles[0];
+    if (handle === undefined) return;
+    const file = await handle.getFile();
+    const contents = await file.text();
+    await showDocument(handle.name, contents, null, handle);
+    toast(t('已打开 {name}', { name: handle.name }), 'success');
+    return;
+  }
+
+  const input = document.createElement('input');
+  input.type = 'file';
+  input.accept = '.md,.markdown,.mdx,.txt,text/markdown,text/plain';
+  const file = await new Promise<File | null>((resolve) => {
+    input.addEventListener('change', () => resolve(input.files?.[0] ?? null), { once: true });
+    input.addEventListener('cancel', () => resolve(null), { once: true });
+    input.click();
+  });
+  input.remove();
+  if (file === null) return;
+  const contents = await file.text();
+  await showDocument(file.name, contents, null, null, true);
+  toast(t('已打开 {name}', { name: file.name }), 'success');
+}
+
+async function openDroppedFile(file: File): Promise<void> {
+  try {
+    const contents = await file.text();
+    await showDocument(file.name, contents, null, null, true);
+    toast(t('已打开 {name}', { name: file.name }), 'success');
+  } catch (error) {
+    toast(t('打开失败：{error}', { error: errorMessage(error) }), 'error', 4200);
+  }
+}
+
+async function openFile(): Promise<void> {
+  closePopovers();
+  try {
+    if (inDesktop()) {
+      const file = await desktopOpen();
+      if (file === null) return;
+      await showDocument(file.name, file.contents, file.path, null);
+      recentFiles = addRecent({ path: file.path, name: file.name });
+      renderRecentList(recentList, recentFiles, inDesktop());
+      toast(t('已打开 {name}', { name: file.name }), 'success');
+    } else {
+      await openBrowserFile();
+    }
+  } catch (error) {
+    if (isAbort(error)) return;
+    toast(t('打开失败：{error}', { error: errorMessage(error) }), 'error', 4200);
+  }
+}
+
+async function openPath(path: string): Promise<void> {
+  if (!inDesktop()) {
+    toast(t('浏览器模式无法按路径重新打开文件'), 'warning');
+    return;
+  }
+  try {
+    const file = await desktopRead(path);
+    await showDocument(file.name, file.contents, file.path, null);
+    workspaceController?.setActiveFile(file.path);
+    recentFiles = addRecent({ path: file.path, name: file.name });
+    renderRecentList(recentList, recentFiles, inDesktop());
+    toast(t('已打开 {name}', { name: file.name }), 'success');
+  } catch (error) {
+    toast(t('打开失败：{error}', { error: errorMessage(error) }), 'error', 4200);
+  }
+}
+
+function rememberRecent(path: string, name: string): void {
+  if (!inDesktop()) return;
+  recentFiles = addRecent({ path, name });
+  renderRecentList(recentList, recentFiles, inDesktop());
+}
+
+/* ---------------- 文件夹工作区 ---------------- */
+
+function jumpToLine(line: number): void {
+  const value = editor.getValue();
+  const lines = value.split('\n');
+  const requested = Number.isFinite(line) ? Math.trunc(line) : 1;
+  const target = Math.min(Math.max(requested, 1), lines.length);
+  let offset = 0;
+  for (let index = 0; index < target - 1; index += 1) {
+    offset += (lines[index]?.length ?? 0) + 1;
+  }
+  editor.setCursor(offset);
+  editor.scrollToOffset(offset);
+  editor.focus();
+}
+
+workspaceController = createWorkspaceController({
+  panel: workspacePanel,
+  title: workspaceTitle,
+  status: workspaceStatus,
+  tree: workspaceTree,
+  refresh: workspaceRefresh,
+  close: workspaceClose,
+  searchInput: workspaceSearchInput,
+  caseToggle: workspaceCaseToggle,
+  searchStatus: workspaceSearchStatus,
+  searchResults: workspaceSearchResults,
+  pickFolder: () => desktopPickFolder(),
+  listFiles: (root) => desktopListWorkspace(root),
+  openFile: async (path) => {
+    await openPath(path);
+    workspaceController?.setActiveFile(path);
+  },
+  searchWorkspace: (root, query, caseSensitive) =>
+    desktopSearchWorkspace(root, query, caseSensitive),
+  openFileAtLine: async (path, line) => {
+    await openPath(path);
+    workspaceController?.setActiveFile(path);
+    jumpToLine(line);
+  },
+  onFolderChange: (root) => {
+    settings.workspaceFolder = root ?? '';
+    saveSettings(settings);
+  },
+  notify: (message, kind) => toast(message, kind ?? 'info', kind === 'error' ? 4200 : 2400),
+});
+
+async function openWorkspaceFolder(): Promise<void> {
+  closePopovers();
+  if (!inDesktop()) {
+    toast(t('文件夹工作区仅在桌面端可用'), 'warning', 3200);
+    return;
+  }
+  const controller = workspaceController;
+  if (controller === null) return;
+  const opened = await controller.openPicker();
+  if (!opened) return;
+  const root = controller.root();
+  if (root === null) return;
+  if (!settings.outline) {
+    settings.outline = true;
+    saveSettings(settings);
+    applyOutlineSetting();
+    syncSettingsUI();
+    syncMenuChecks();
+  }
+  controller.setActiveFile(activeTab()?.path ?? null);
+  toast(
+    t('已打开工作区：{name}', { name: nameOf(root.replace(/[\\/]+$/u, '') || root) }),
+    'success',
+  );
+}
+
+function markSaved(savedContents: string, silent: boolean): void {
+  dirty = editor.getValue() !== savedContents;
+  if (!dirty) cancelAutosave();
+  persistedToFile = true;
+  syncActiveTabMeta();
+  statusBar.updateSaveState();
+  renderTabs();
+  scheduleSession();
+  if (!silent) captureHistoryForActive('save');
+  if (!silent) toast(t('已保存'), 'success');
+}
+
+async function saveAsInternal(contents: string, silent: boolean): Promise<boolean> {
+  if (inDesktop()) {
+    const target = await desktopSave(null, contents, fileName);
+    if (target === null) return false;
+    currentPath = target;
+    currentHandle = null;
+    fileName = nameOf(target);
+    updateFileName();
+    markSaved(contents, silent);
+    rememberRecent(target, fileName);
+    return true;
+  }
+
+  const picker = saveFilePicker();
+  if (picker !== null) {
+    const handle = await picker({
+      suggestedName: fileName,
+      types: [
+        {
+          description: 'Markdown',
+          accept: { 'text/markdown': ['.md', '.markdown', '.mdx'], 'text/plain': ['.txt'] },
+        },
+      ],
+    });
+    await writeHandle(handle, contents);
+    currentHandle = handle;
+    currentPath = null;
+    fileName = handle.name;
+    updateFileName();
+    markSaved(contents, silent);
+    return true;
+  }
+
+  downloadFile(fileName, contents, 'text/markdown');
+  markSaved(contents, silent);
+  if (!silent) toast(t('已下载 Markdown 文件'), 'success');
+  return true;
+}
+
+async function saveFile(silent = false): Promise<boolean> {
+  if (isLicenseLocked()) {
+    cancelAutosave();
+    if (!silent) showLicenseRequired();
+    return false;
+  }
+  if (saving) return false;
+  const contents = editor.getValue();
+
+  if (!inDesktop() && currentHandle === null && saveFilePicker() === null) {
+    downloadFile(fileName, contents, 'text/markdown');
+    markSaved(contents, silent);
+    if (!silent) toast(t('已下载 Markdown 文件'), 'success');
+    return true;
+  }
+
+  saving = true;
+  statusBar.updateSaveState();
+  try {
+    if (inDesktop()) {
+      const target = await desktopSave(currentPath, contents, fileName);
+      if (target === null) return false;
+      currentPath = target;
+      currentHandle = null;
+      fileName = nameOf(target);
+      updateFileName();
+      markSaved(contents, silent);
+      rememberRecent(target, fileName);
+      return true;
+    }
+    if (currentHandle !== null) {
+      await writeHandle(currentHandle, contents);
+      markSaved(contents, silent);
+      return true;
+    }
+    return await saveAsInternal(contents, silent);
+  } catch (error) {
+    toast(t('保存失败：{error}', { error: errorMessage(error) }), 'error', 4200);
+    return false;
+  } finally {
+    saving = false;
+    statusBar.updateSaveState();
+  }
+}
+
+async function saveAs(): Promise<boolean> {
+  if (!requireLicense()) return false;
+  if (saving) return false;
+  saving = true;
+  statusBar.updateSaveState();
+  const contents = editor.getValue();
+  try {
+    return await saveAsInternal(contents, false);
+  } catch (error) {
+    if (!isAbort(error))
+      toast(t('保存失败：{error}', { error: errorMessage(error) }), 'error', 4200);
+    return false;
+  } finally {
+    saving = false;
+    statusBar.updateSaveState();
+  }
+}
+
+function scheduleAutosave(delay = AUTOSAVE_DELAY_MS): void {
+  if (isLicenseLocked()) {
+    cancelAutosave();
+    return;
+  }
+  if (!settings.autosave || !dirty) return;
+  if (!autosaveTargetExists()) return;
+  if (autosaveTimer !== 0) clearTimeout(autosaveTimer);
+  autosaveTimer = window.setTimeout(() => {
+    autosaveTimer = 0;
+    if (isLicenseLocked()) return;
+    if (saving) {
+      scheduleAutosave(AUTOSAVE_RETRY_MS);
+      return;
+    }
+    void saveFile(true);
+  }, delay);
+}
+
+async function exportDocument(templateId: ExportTemplateId = 'default'): Promise<void> {
+  if (!requireLicense()) return;
+  const name = exportFileName(fileName);
+  const title = fileName.replace(/\.(md|markdown|mdx|txt)$/iu, '');
+  // 懒渲染下屏幕外的图表可能还没生成 SVG，导出前先补齐
+  await renderAllMermaid(previewEl, previewOptions());
+  const html = await standaloneHtml(
+    title === '' ? t('未命名') : title,
+    previewEl,
+    imageTools.resolveExportImage,
+    templateId,
+  );
+  try {
+    if (inDesktop()) {
+      const target = await desktopSave(null, html, name, HTML_FILTER);
+      if (target !== null) toast(t('已导出 {name}', { name: nameOf(target) }), 'success');
+    } else {
+      downloadFile(name, html, 'text/html');
+      toast(t('已导出 HTML'), 'success');
+    }
+  } catch (error) {
+    if (!isAbort(error))
+      toast(t('导出失败：{error}', { error: errorMessage(error) }), 'error', 4200);
+  }
+}
+
+async function exportBilingual(): Promise<void> {
+  if (!requireLicense()) return;
+  const current = previewTranslation.currentTranslation();
+  if (current === null) {
+    toast(t('请先在预览区切换到「译文」生成翻译后再导出'), 'info');
+    return;
+  }
+  try {
+    const originalHtml = renderMarkdownFragment(current.source);
+    const translatedHtml = renderMarkdownFragment(current.markdown);
+    const title = fileName.replace(/\.(md|markdown|mdx|txt)$/iu, '');
+    const html = buildBilingualHtml({
+      title: title === '' ? t('未命名') : title,
+      originalHtml,
+      translatedHtml,
+      originalLabel: t('原文'),
+      translatedLabel: t('译文 · {language}', { language: current.target }),
+    });
+    const name = bilingualFileName(fileName, current.target);
+    if (inDesktop()) {
+      const target = await desktopSave(null, html, name, HTML_FILTER);
+      if (target !== null) toast(t('已导出 {name}', { name: nameOf(target) }), 'success');
+    } else {
+      downloadFile(name, html, 'text/html');
+      toast(t('已导出双语对照 HTML'), 'success');
+    }
+  } catch (error) {
+    if (!isAbort(error))
+      toast(t('导出失败：{error}', { error: errorMessage(error) }), 'error', 4200);
+  }
+}
+
+async function requestQuit(): Promise<void> {
+  if (!anyDirtyTab()) {
+    await captureHistoryForExit();
+    await saveSession(sessionSnapshot(), sessionHandles());
+    speech.stop();
+    allowUnload = true;
+    await quitApp();
+    return;
+  }
+  const count = tabs.filter((tab) => (tab.id === activeTabId ? dirty : tab.dirty)).length;
+  const ok = await confirmPrompt.ask(
+    count > 1
+      ? t('还有 {count} 个标签页有未保存的修改，退出后会丢失。确定退出吗？', { count })
+      : t('有未保存的修改，退出后会丢失。确定退出吗？'),
+    t('退出'),
+    t('退出 Mdleaf'),
+  );
+  if (!ok) return;
+  await captureHistoryForExit();
+  await saveSession(sessionSnapshot(), sessionHandles());
+  speech.stop();
+  allowUnload = true;
+  await quitApp();
+}
+
+/** 关闭按钮在「关闭时最小化到托盘」开启时：保存现场后隐藏窗口，不退出应用 */
+async function hideToTray(): Promise<void> {
+  speech.stop();
+  cancelHistorySnapshot();
+  await captureHistoryForExit();
+  if (settings.autosave) await flushPendingAutosave();
+  await saveSession(sessionSnapshot(), sessionHandles());
+  try {
+    await desktopHideWindow();
+  } catch (error) {
+    toast(t('最小化到托盘失败：{error}', { error: errorMessage(error) }), 'error', 4200);
+  }
+}
+
+function handleWindowClose(): void {
+  if (inDesktop() && settings.closeToTray) {
+    void hideToTray();
+    return;
+  }
+  void requestQuit();
+}
+
+/* ---------------- 最近文件 ---------------- */
+
+function closeRecent(): void {
+  recentMenu.hidden = true;
+  docButton.setAttribute('aria-expanded', 'false');
+}
+
+function closeHeading(): void {
+  headingMenu.hidden = true;
+  headingTool.setAttribute('aria-expanded', 'false');
+}
+
+function closePopovers(): void {
+  closeRecent();
+  closeHeading();
+}
+
+/* ---------------- 事件绑定 ---------------- */
+
+hydrateIcons();
+// 控制器内部记住上次所在分类，关闭后再次打开设置时保持。
+settingsNav = createSettingsNav({
+  tabs: [...settingsDialog.querySelectorAll<HTMLButtonElement>('[data-settings-tab]')],
+  panels: [...settingsDialog.querySelectorAll<HTMLElement>('[data-settings-panel]')],
+});
+initLanguagePickers();
+initModelPicker();
+document.body.dataset.desktop = String(inDesktop());
+printPreview.applyOrientation();
+applyAllSettings();
+renderRecentList(recentList, recentFiles, inDesktop());
+updateFileName();
+translateStaticDom();
+applyLicenseState(licenseState);
+if (initialTab.cursor !== undefined) editor.setCursor(initialTab.cursor);
+renderNow();
+syncMenuChecks();
+syncTranslatePreviewMenu();
+statusBar.updateSaveState();
+
+if (
+  licenseState.status === 'licensed' &&
+  (typeof navigator === 'undefined' || navigator.onLine !== false)
+) {
+  void licenseController
+    .validate()
+    .then((next) => {
+      if (next.status !== licenseState.status) applyLicenseState(next);
+    })
+    .catch(() => undefined);
+}
+requestAnimationFrame(() => {
+  editor.view.scrollDOM.scrollTop = initialTab.scrollTop ?? 0;
+});
+
+if (restoredSession) {
+  toast(t('已恢复上次会话（{count} 个标签页）', { count: tabs.length }), 'info', 2600);
+}
+
+viewButtons.forEach((button) => {
+  button.addEventListener('click', () => {
+    const mode = button.dataset.view as ViewMode | undefined;
+    if (mode !== undefined) setView(mode);
+  });
+});
+
+document.querySelector('.view-switch')?.addEventListener('keydown', (event) => {
+  if (!(event instanceof KeyboardEvent)) return;
+  if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+  event.preventDefault();
+  const current = viewButtons.findIndex((button) => button.classList.contains('active'));
+  const last = viewButtons.length - 1;
+  const nextIndex =
+    event.key === 'Home'
+      ? 0
+      : event.key === 'End'
+        ? last
+        : Math.min(last, Math.max(0, current + (event.key === 'ArrowRight' ? 1 : -1)));
+  const next = viewButtons[nextIndex];
+  if (next === undefined) return;
+  const mode = next.dataset.view as ViewMode | undefined;
+  if (mode !== undefined) setView(mode);
+  next.focus();
+});
+
+tabbar.addEventListener('click', (event) => {
+  const target = event.target as Element;
+  const close = target.closest<HTMLButtonElement>('[data-close-tab]');
+  if (close !== null) {
+    event.stopPropagation();
+    const id = close.dataset.closeTab;
+    if (id !== undefined) void closeTab(id);
+    return;
+  }
+  if (target.closest('[data-new-tab]') !== null) {
+    void newFile();
+    return;
+  }
+  const tab = target.closest<HTMLElement>('.tab');
+  const id = tab?.dataset.tabId;
+  if (id !== undefined) void activateTab(id);
+});
+
+tabbar.addEventListener('auxclick', (event) => {
+  if (event.button !== 1) return;
+  const tab = (event.target as Element).closest<HTMLElement>('.tab');
+  const id = tab?.dataset.tabId;
+  if (id !== undefined) {
+    event.preventDefault();
+    void closeTab(id);
+  }
+});
+
+tabbar.addEventListener('keydown', (event) => {
+  const main = (event.target as Element).closest<HTMLElement>('.tab-main');
+  if (main === null) return;
+  if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+    event.preventDefault();
+    cycleTab(event.key === 'ArrowLeft' ? -1 : 1);
+    requestAnimationFrame(() => {
+      tabbar.querySelector<HTMLButtonElement>('.tab.active .tab-main')?.focus();
+    });
+  } else if (event.key === 'Home' || event.key === 'End') {
+    event.preventDefault();
+    activateTabAt(event.key === 'Home' ? 0 : tabs.length - 1);
+    requestAnimationFrame(() => {
+      tabbar.querySelector<HTMLButtonElement>('.tab.active .tab-main')?.focus();
+    });
+  }
+});
+
+outlineToggle.addEventListener('click', toggleOutlineDrawer);
+outlineBackdrop.addEventListener('click', closeOutlineDrawer);
+
+document.querySelectorAll<HTMLButtonElement>('[data-cmd]').forEach((button) => {
+  button.addEventListener('click', () => {
+    const command = button.dataset.cmd as EditorCommand | 'heading' | 'table' | undefined;
+    if (command === undefined) return;
+    if (!requireLicense()) return;
+    if (command === 'heading') {
+      const show = headingMenu.hidden;
+      closePopovers();
+      if (show) {
+        headingMenu.hidden = false;
+        headingTool.setAttribute('aria-expanded', 'true');
+      }
+      return;
+    }
+    if (command === 'table') {
+      tableEditor.open();
+      return;
+    }
+    editor.command(command);
+  });
+});
+
+headingMenu.addEventListener('click', (event) => {
+  const target = event.target as Element;
+  const button = target.closest<HTMLButtonElement>('[data-depth]');
+  if (button === null) return;
+  runHeading(Number(button.dataset.depth ?? 1));
+  closeHeading();
+});
+
+docButton.addEventListener('click', (event) => {
+  event.stopPropagation();
+  const willOpen = recentMenu.hidden;
+  closePopovers();
+  if (willOpen) {
+    renderRecentList(recentList, recentFiles, inDesktop());
+    recentMenu.hidden = false;
+    docButton.setAttribute('aria-expanded', 'true');
+  }
+});
+
+recentList.addEventListener('click', (event) => {
+  const target = event.target as Element;
+  if (target.closest('[data-clear-recent]') !== null) {
+    clearRecent();
+    recentFiles = [];
+    renderRecentList(recentList, recentFiles, inDesktop());
+    return;
+  }
+  const item = target.closest<HTMLButtonElement>('[data-recent-path]');
+  if (item === null) return;
+  const path = item.dataset.recentPath;
+  closePopovers();
+  if (path !== undefined) void openPath(path);
+});
+
+settingsButton.addEventListener('click', () => openSettings());
+shortcutsButton.addEventListener('click', () => {
+  if (!shortcutsDialog.open) shortcutsDialog.showModal();
+});
+searchButton.addEventListener('click', () => editor.openSearch());
+themeButton.addEventListener('click', toggleTone);
+focusExit.addEventListener('click', () => {
+  if (!settings.focusMode) return;
+  settings.focusMode = false;
+  saveSettings(settings);
+  applyFocusMode();
+  syncSettingsUI();
+  syncMenuChecks();
+});
+
+saveStateEl.addEventListener('click', () => void saveFile());
+gfmBadge.addEventListener('click', () => {
+  settings.gfm = !settings.gfm;
+  saveSettings(settings);
+  syncSettingsUI();
+  syncMenuChecks();
+  renderNow();
+});
+syncBadge.addEventListener('click', () => {
+  settings.syncScroll = !settings.syncScroll;
+  saveSettings(settings);
+  syncSettingsUI();
+  syncMenuChecks();
+});
+
+outlineEl.addEventListener('click', (event) => {
+  const target = event.target as Element;
+  const caret = target.closest<HTMLButtonElement>('[data-caret]');
+  if (caret !== null) {
+    const id = caret.dataset.caret;
+    if (id !== undefined) {
+      if (outlineView.collapsed.has(id)) outlineView.collapsed.delete(id);
+      else outlineView.collapsed.add(id);
+      outlineView.render(outlineResult);
+    }
+    return;
+  }
+  const link = target.closest<HTMLButtonElement>('.outline-item');
+  if (link === null) return;
+  const item = outlineResult.flat.find((entry) => entry.id === link.dataset.id);
+  if (item === undefined) return;
+  editor.scrollToOffset(item.offset);
+  editor.focus();
+  outlineView.updateActive(item.offset);
+  if (narrowLayout()) closeOutlineDrawer();
+});
+
+outlineEl.addEventListener('keydown', (event) => {
+  const link = (event.target as Element).closest<HTMLButtonElement>('.outline-item');
+  if (link === null) return;
+  const items = [...outlineEl.querySelectorAll<HTMLButtonElement>('.outline-item')];
+  const index = items.indexOf(link);
+  if (index < 0) return;
+
+  if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+    event.preventDefault();
+    items[index + (event.key === 'ArrowDown' ? 1 : -1)]?.focus();
+    return;
+  }
+  if (event.key === 'Home' || event.key === 'End') {
+    event.preventDefault();
+    (event.key === 'Home' ? items[0] : items[items.length - 1])?.focus();
+    return;
+  }
+  if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+
+  const caret = link
+    .closest('.outline-row')
+    ?.querySelector<HTMLButtonElement>('.outline-caret:not(.empty)');
+  if (caret === null || caret === undefined) return;
+  const expanded = caret.getAttribute('aria-expanded') === 'true';
+  const shouldToggle = event.key === 'ArrowRight' ? !expanded : expanded;
+  if (!shouldToggle) return;
+
+  event.preventDefault();
+  const id = link.dataset.id;
+  caret.click();
+  requestAnimationFrame(() => {
+    for (const item of outlineEl.querySelectorAll<HTMLButtonElement>('.outline-item')) {
+      if (item.dataset.id !== id) continue;
+      item.focus();
+      return;
+    }
+  });
+});
+
+outlineFilter.addEventListener('input', () => outlineView.render(outlineResult));
+
+settingsDialog.addEventListener('close', () => settingsButton.focus());
+shortcutsDialog.addEventListener('close', () => shortcutsButton.focus());
+
+for (const button of document.querySelectorAll<HTMLButtonElement>('[data-close]')) {
+  button.addEventListener('click', () =>
+    (button.closest('dialog') as HTMLDialogElement | null)?.close(),
+  );
+}
+
+settingInputs.forEach((input) => {
+  input.addEventListener('input', () => {
+    const key = input.dataset.setting as keyof Settings | undefined;
+    if (key === undefined) return;
+    // 安全边界开关要先确认，不能在这里直接落盘
+    if (key === 'allowHtml') {
+      if (input instanceof HTMLInputElement) void setAllowHtml(input.checked);
+      return;
+    }
+    if (input instanceof HTMLInputElement && input.type === 'checkbox') {
+      setSetting(key, input.checked);
+    } else if (key === 'customCss' || key === 'githubToken') {
+      setSetting(key, input.value);
+    } else if (key === 'writingGoal') {
+      setSetting(key, normalizeWritingGoal(Number(input.value)));
+    } else {
+      setSetting(key, Number(input.value));
+    }
+    const output = document.querySelector<HTMLOutputElement>(
+      `output[data-output-for="${input.id}"]`,
+    );
+    if (output !== null) output.textContent = settingDisplay(key, settings[key]);
+    if (input.type === 'range') applySettingChange(key);
+  });
+  input.addEventListener('change', () => {
+    const key = input.dataset.setting as keyof Settings | undefined;
+    if (key === undefined || key === 'allowHtml' || input.type === 'range') return;
+    applySettingChange(key);
+  });
+});
+
+customCssImport.addEventListener('click', () => {
+  customCssFile.click();
+});
+
+customCssFile.addEventListener('change', () => {
+  const file = customCssFile.files?.[0];
+  if (file === undefined) return;
+  void (async () => {
+    try {
+      const text = await file.text();
+      if (text.length > CUSTOM_THEME_MAX_LENGTH) {
+        toast(t('CSS 文件超过 64 KB 上限'), 'warning');
+        return;
+      }
+      settings.customCss = text;
+      customCssInput.value = text;
+      saveSettings(settings);
+      applyAppearance(settings);
+      refreshCustomCssStatus();
+      toast(t('已导入自定义样式'), 'success');
+    } catch (error) {
+      toast(t('读取 CSS 文件失败：{error}', { error: errorMessage(error) }), 'error', 4200);
+    } finally {
+      customCssFile.value = '';
+    }
+  })();
+});
+
+customCssClear.addEventListener('click', () => {
+  settings.customCss = '';
+  customCssInput.value = '';
+  saveSettings(settings);
+  applyAppearance(settings);
+  refreshCustomCssStatus();
+  toast(t('已清空自定义样式'), 'info');
+});
+
+themeChoices.forEach((button) => {
+  button.addEventListener('click', () => {
+    const choice = button.dataset.themeChoice as ThemeMode | undefined;
+    if (choice === undefined) return;
+    settings.theme = choice;
+    applySettingChange('theme');
+  });
+});
+
+translateSettingInputs.forEach((input) => {
+  input.addEventListener('input', () => {
+    const key = input.dataset.translateSetting;
+    if (!isTranslateSettingKey(key)) return;
+    settings[key] = input.value;
+    saveSettings(settings);
+    translateSettingsController?.refresh();
+  });
+  input.addEventListener('change', () => {
+    const key = input.dataset.translateSetting;
+    if (!isTranslateSettingKey(key)) return;
+    settings[key] = input.value.trim();
+    input.value = settings[key];
+    saveSettings(settings);
+    translateSettingsController?.refresh();
+    if (key === 'translateTarget') previewTranslation.syncTarget(currentTargetLanguage(), false);
+  });
+});
+
+for (const button of document.querySelectorAll<HTMLButtonElement>(
+  '#language-switch [data-language]',
+)) {
+  button.addEventListener('click', () => {
+    const choice = button.dataset.language as LanguagePreference | undefined;
+    if (choice === undefined) return;
+    settings.language = choice;
+    applySettingChange('language');
+  });
+}
+
+resetSettings.addEventListener('click', () => {
+  settings = { ...DEFAULT_SETTINGS };
+  saveSettings(settings);
+  applyAllSettings();
+  translateSettingsController?.reset();
+  void syncSystemTone();
+  previousSource = null;
+  renderNow();
+  toast(t('已恢复默认设置'), 'success');
+});
+
+noticeClose.addEventListener('click', () => {
+  notice.hidden = true;
+});
+
+noticeAction.addEventListener('click', () => {
+  const run = noticeActionHandler;
+  notice.hidden = true;
+  noticeAction.hidden = true;
+  noticeActionHandler = null;
+  run?.();
+});
+
+editor.view.contentDOM.addEventListener(
+  'paste',
+  (event) => {
+    if (isLicenseLocked()) {
+      event.preventDefault();
+      showLicenseRequired();
+      return;
+    }
+    const items = event.clipboardData?.items;
+    if (items === undefined) return;
+    for (const item of items) {
+      if (!item.type.startsWith('image/')) continue;
+      const file = item.getAsFile();
+      if (file !== null) {
+        event.preventDefault();
+        void imageTools.insertImageFile(file);
+      }
+      return;
+    }
+  },
+  true,
+);
+
+if (editorPane !== null) {
+  editorPane.addEventListener(
+    'dragover',
+    (event) => {
+      if (event.dataTransfer?.types.includes('Files') === true) event.preventDefault();
+    },
+    true,
+  );
+  editorPane.addEventListener(
+    'drop',
+    (event) => {
+      // 桌面端由 Tauri 原生 drag-drop 接管，避免同一文件被处理两次
+      if (inDesktop()) return;
+      const files = [...(event.dataTransfer?.files ?? [])];
+      const image = files.find((candidate) => candidate.type.startsWith('image/'));
+      if (image !== undefined) {
+        event.preventDefault();
+        if (!requireLicense()) return;
+        void imageTools.insertImageFile(image);
+        return;
+      }
+      const markdown = files.find(
+        (candidate) =>
+          /\.(md|markdown|mdx|txt)$/iu.test(candidate.name) ||
+          candidate.type === 'text/markdown' ||
+          candidate.type === 'text/plain',
+      );
+      if (markdown !== undefined) {
+        event.preventDefault();
+        void openDroppedFile(markdown);
+      }
+    },
+    true,
+  );
+}
+
+previewEl.addEventListener(
+  'click',
+  (event) => {
+    const target = event.target as Element;
+    const anchor = target.closest<HTMLAnchorElement>('a[href]');
+    if (anchor !== null) {
+      const href = anchor.getAttribute('href') ?? '';
+      if (anchor.classList.contains('heading-anchor')) {
+        event.preventDefault();
+        void copyTextToClipboard(headingAnchorMarkdown(anchor), t('已复制 Markdown 链接'));
+        return;
+      }
+      if (isExternalHref(href)) {
+        if (inDesktop()) {
+          event.preventDefault();
+          void openExternal(href).catch((error: unknown) => {
+            toast(t('无法打开链接：{error}', { error: errorMessage(error) }), 'error', 3200);
+          });
+        }
+        return;
+      }
+      return;
+    }
+    const image = target.closest<HTMLImageElement>('img.zoomable');
+    if (image !== null) imageTools.openLightbox(image.src, image.alt);
+  },
+  false,
+);
+
+previewPane.addEventListener(
+  'scroll',
+  () => {
+    if (settings.syncScroll) sync?.previewToEditor();
+  },
+  { passive: true },
+);
+
+emptySample.addEventListener('click', () => void loadSample());
+emptyOpen.addEventListener('click', () => void openFile());
+
+window.addEventListener('beforeunload', (event) => {
+  speech.stop();
+  cancelHistorySnapshot();
+  void captureHistoryForExit();
+  const snapshot = sessionSnapshot();
+  void saveSession(snapshot, sessionHandles());
+  if (!anyDirtyTab() || allowUnload) return;
+  event.preventDefault();
+  event.returnValue = '';
+});
+
+window.addEventListener('resize', () => {
+  if (!narrowLayout()) closeOutlineDrawer();
+});
+
+document.addEventListener('click', (event) => {
+  const target = event.target as Element;
+  if (target.closest('#recent-menu') === null && target.closest('#doc-button') === null)
+    closeRecent();
+  if (target.closest('#heading-menu') === null && target.closest('#heading-tool') === null)
+    closeHeading();
+});
+
+document.addEventListener('contextmenu', (event) => {
+  if (event.defaultPrevented) return;
+  const target = event.target instanceof Element ? event.target : null;
+  if (target === null) return;
+  if (target.closest('.language-menu') !== null) return;
+  if (
+    target.closest('dialog, input, textarea, select, [contenteditable="true"]:not(.cm-content)') !==
+    null
+  ) {
+    return;
+  }
+
+  const editorContent = target.closest('.cm-content');
+  if (editorContent !== null) {
+    event.preventDefault();
+    prepareEditorContext(event);
+    contextMenu.open(event.clientX, event.clientY, editorContextEntries());
+    return;
+  }
+  if (previewEl.contains(target)) {
+    event.preventDefault();
+    contextMenu.open(event.clientX, event.clientY, previewContextEntries(target));
+    return;
+  }
+  const tabElement = target.closest<HTMLElement>('.tab');
+  if (tabElement !== null && tabbar.contains(tabElement)) {
+    event.preventDefault();
+    contextMenu.open(event.clientX, event.clientY, tabContextEntries(tabElement));
+    return;
+  }
+  const outlineItemElement =
+    target.closest<HTMLElement>('.outline-item') ??
+    target.closest('.outline-row')?.querySelector<HTMLElement>('.outline-item') ??
+    null;
+  if (outlineItemElement !== null && outlineEl.contains(outlineItemElement)) {
+    event.preventDefault();
+    contextMenu.open(event.clientX, event.clientY, outlineContextEntries(outlineItemElement));
+    return;
+  }
+  event.preventDefault();
+  contextMenu.open(event.clientX, event.clientY, globalContextEntries());
+});
+
+bindEditorShortcuts(
+  {
+    cycleTab,
+    newFile: () => void newFile(),
+    closeActiveTab: () => void closeActiveTab(),
+    activateTabAt,
+    toggleFullscreen: () => void windowControls.toggleFullscreen(),
+    openPalette: () => commandPalette.open(),
+    toggleFocusMode,
+    openPrintPreview: () => openPrintPreview(),
+    save: () => void saveFile(),
+    saveAs: () => void saveAs(),
+    openFile: () => void openFile(),
+    openSettings,
+    openShortcuts: () => {
+      if (!shortcutsDialog.open) shortcutsDialog.showModal();
+    },
+    exportDocument: () => void exportDocument(),
+    openSearch: () => editor.openSearch(),
+    toggleTone,
+    setView,
+    requestQuit: () => void requestQuit(),
+    closeMenu: () => {
+      if (!menuController.isOpen()) return false;
+      menuController.close(true);
+      return true;
+    },
+    closePopovers,
+    isLightboxOpen: () => !lightbox.hidden,
+    closeLightbox: () => imageTools.closeLightbox(),
+  },
+  inDesktop,
+);
+
+window.addEventListener('keydown', (event) => {
+  if (event.defaultPrevented) return;
+  if (event.key !== 'F5') return;
+  if (event.ctrlKey || event.altKey || event.metaKey) return;
+  if (document.querySelector('dialog[open]') !== null) return;
+  if (presentation.isOpen()) return;
+  const target = event.target;
+  if (
+    target instanceof Element &&
+    target.closest('input, textarea, select, [contenteditable="true"]:not(.cm-content)') !== null
+  ) {
+    return;
+  }
+  event.preventDefault();
+  startPresentation();
+});
+
+const routeMenu = createMenuRouter({
+  onNew: () => void newFile(),
+  onOpen: () => void openFile(),
+  onOpenFolder: () => void openWorkspaceFolder(),
+  onCloseTab: () => void closeActiveTab(),
+  onSave: () => void saveFile(),
+  onSaveAs: () => void saveAs(),
+  onHistory: () => openHistoryDialog(),
+  onExport: () => exportDocument(),
+  onExportThemed: () => exportThemedDocument(),
+  onShareGist: () => openShareDialog(),
+  onExportBilingual: () => void exportBilingual(),
+  onPrint: () => openPrintPreview(),
+  onQuit: () => void requestQuit(),
+  onCut: () => void cutSelection(),
+  onCopy: () => void clipboardActions.copy(),
+  onPaste: () => void pasteClipboard(),
+  onFind: () => editor.openSearch(),
+  onReplace: () => editor.openSearch(),
+  onTranslate: openTranslateDialog,
+  onBatchTranslate: () => openBatchTranslateDialog(),
+  onCsvTable: () => openCsvDialog(),
+  onLint: () => lintDialogBox.open(),
+  onSpeak: () => toggleSpeech(),
+  onToggleTranslatePreview: togglePreviewTranslation,
+  onUndo: () => runEditorCommand('undo'),
+  onRedo: () => runEditorCommand('redo'),
+  onSelectAll: () => editor.command('selectAll'),
+  onBold: () => runEditorCommand('bold'),
+  onItalic: () => runEditorCommand('italic'),
+  onCode: () => runEditorCommand('code'),
+  onLink: () => openLinkDialog(),
+  onStrike: () => runEditorCommand('strike'),
+  onHeading: (depth) => runHeading(depth),
+  onUnordered: () => runEditorCommand('ul'),
+  onOrdered: () => runEditorCommand('ol'),
+  onQuote: () => runEditorCommand('quote'),
+  onToggleOutline: toggleOutlineDrawer,
+  onToggleSync: () => {
+    settings.syncScroll = !settings.syncScroll;
+    saveSettings(settings);
+    syncSettingsUI();
+    syncMenuChecks();
+  },
+  onToggleFocus: toggleFocusMode,
+  onToggleGfm: () => {
+    settings.gfm = !settings.gfm;
+    saveSettings(settings);
+    syncSettingsUI();
+    syncMenuChecks();
+    renderNow();
+  },
+  onToggleAllowHtml: () => {
+    void setAllowHtml(!settings.allowHtml);
+  },
+  onToggleMath: () => {
+    settings.math = !settings.math;
+    saveSettings(settings);
+    syncSettingsUI();
+    syncMenuChecks();
+    renderNow();
+  },
+  onToggleMermaid: () => {
+    settings.mermaid = !settings.mermaid;
+    saveSettings(settings);
+    syncSettingsUI();
+    syncMenuChecks();
+    renderNow();
+  },
+  onToggleTheme: toggleTone,
+  onToggleFullscreen: () => void windowControls.toggleFullscreen(),
+  onPresent: () => startPresentation(),
+  onSettings: openSettings,
+  onShortcuts: () => {
+    if (!shortcutsDialog.open) shortcutsDialog.showModal();
+  },
+  onCommands: () => commandPalette.open(),
+  onView: (mode) => setView(mode),
+});
+
+/* ---------------- 命令面板 ---------------- */
+
+function paletteCommands(): readonly PaletteCommand[] {
+  return [
+    { label: t('新建标签页'), hint: 'Ctrl N', keywords: 'new tab', run: () => routeMenu('new') },
+    { label: t('打开文件…'), hint: 'Ctrl O', keywords: 'open file', run: () => routeMenu('open') },
+    {
+      label: t('打开文件夹…'),
+      hint: '',
+      keywords: 'open folder workspace directory',
+      run: () => void openWorkspaceFolder(),
+    },
+    {
+      label: t('关闭工作区'),
+      hint: '',
+      keywords: 'close folder workspace',
+      run: () => {
+        if (workspaceController?.root() == null) return;
+        workspaceController.close();
+      },
+    },
+    {
+      label: t('关闭标签页'),
+      hint: 'Ctrl W',
+      keywords: 'close tab',
+      run: () => routeMenu('close-tab'),
+    },
+    { label: t('保存'), hint: 'Ctrl S', keywords: 'save', run: () => routeMenu('save') },
+    {
+      label: t('另存为…'),
+      hint: 'Ctrl Shift S',
+      keywords: 'save as',
+      run: () => routeMenu('save-as'),
+    },
+    {
+      label: t('历史版本…'),
+      hint: '',
+      keywords: 'history version snapshot restore',
+      run: () => openHistoryDialog(),
+    },
+    {
+      label: t('导出独立 HTML…'),
+      hint: 'Ctrl Shift E',
+      keywords: 'export html',
+      run: () => routeMenu('export'),
+    },
+    {
+      label: t('导出主题 HTML…'),
+      hint: '',
+      keywords: 'export theme html template',
+      run: () => routeMenu('export-themed'),
+    },
+    {
+      label: t('分享为 GitHub Gist…'),
+      hint: '',
+      keywords: 'share gist github publish',
+      run: () => routeMenu('share-gist'),
+    },
+    {
+      label: t('导出双语对照…'),
+      hint: '',
+      keywords: 'export bilingual translation',
+      run: () => routeMenu('export-bilingual'),
+    },
+    {
+      label: t('打印预览 / 保存为 PDF…'),
+      hint: 'Ctrl P',
+      keywords: 'print pdf',
+      run: () => routeMenu('print'),
+    },
+    { label: t('查找…'), hint: 'Ctrl F', keywords: 'find search', run: () => routeMenu('find') },
+    { label: t('替换…'), hint: 'Ctrl H', keywords: 'replace', run: () => routeMenu('replace') },
+    {
+      label: t('翻译…'),
+      hint: '',
+      keywords: 'translate translation language',
+      run: () => openTranslateDialog(),
+    },
+    {
+      label: t('批量翻译标签页…'),
+      hint: '',
+      keywords: 'batch translate tabs translation',
+      run: () => openBatchTranslateDialog(),
+    },
+    {
+      label: t('CSV 转表格…'),
+      hint: '',
+      keywords: 'csv table convert',
+      run: () => routeMenu('csv-table'),
+    },
+    {
+      label: t('检查 Markdown'),
+      hint: '',
+      keywords: 'lint check markdown diagnostics',
+      run: () => routeMenu('lint'),
+    },
+    {
+      label: t('朗读 / 停止朗读'),
+      hint: '',
+      keywords: 'speak read aloud tts speech',
+      run: () => toggleSpeech(),
+    },
+    {
+      label: t('暂停 / 继续朗读'),
+      hint: '',
+      keywords: 'pause resume speech tts',
+      run: () => speech.togglePause(),
+    },
+    {
+      label: t('停止朗读'),
+      hint: '',
+      keywords: 'stop speech tts',
+      run: () => speech.stop(),
+    },
+    {
+      label: t('切换预览译文'),
+      hint: '',
+      keywords: 'translate preview translation',
+      run: () => togglePreviewTranslation(),
+    },
+    {
+      label: t('AI 润色'),
+      hint: '',
+      keywords: 'ai polish writing',
+      run: () => runAiWriting('polish'),
+    },
+    {
+      label: t('AI 改写'),
+      hint: '',
+      keywords: 'ai rewrite writing',
+      run: () => runAiWriting('rewrite'),
+    },
+    {
+      label: t('AI 摘要'),
+      hint: '',
+      keywords: 'ai summarize summary writing',
+      run: () => runAiWriting('summarize'),
+    },
+    {
+      label: t('AI 校对'),
+      hint: '',
+      keywords: 'ai proofread proofreading writing',
+      run: () => runAiWriting('proofread'),
+    },
+    {
+      label: t('AI 续写'),
+      hint: '',
+      keywords: 'ai continue writing',
+      run: () => runAiWriting('continue'),
+    },
+    {
+      label: t('编辑模式'),
+      hint: 'Ctrl Shift 1',
+      keywords: 'view edit',
+      run: () => routeMenu('view-edit'),
+    },
+    {
+      label: t('分栏模式'),
+      hint: 'Ctrl Shift 2',
+      keywords: 'view split',
+      run: () => routeMenu('view-split'),
+    },
+    {
+      label: t('预览模式'),
+      hint: 'Ctrl Shift 3',
+      keywords: 'view preview',
+      run: () => routeMenu('view-preview'),
+    },
+    {
+      label: t('切换专注模式'),
+      hint: 'Ctrl Shift F',
+      keywords: 'focus zen',
+      run: () => toggleFocusMode(),
+    },
+    { label: t('切换深浅色'), hint: 'Ctrl Shift L', keywords: 'theme dark light', run: toggleTone },
+    {
+      label: t('开始演示'),
+      hint: 'F5',
+      keywords: 'present presentation slides slideshow',
+      run: () => startPresentation(),
+    },
+    { label: t('显示 / 隐藏大纲'), hint: '', keywords: 'outline', run: () => routeMenu('outline') },
+    { label: t('开关滚动同步'), hint: '', keywords: 'sync scroll', run: () => routeMenu('sync') },
+    { label: t('开关 GFM 扩展'), hint: '', keywords: 'gfm table', run: () => routeMenu('gfm') },
+    { label: t('开关数学公式'), hint: '', keywords: 'math katex', run: () => routeMenu('math') },
+    {
+      label: t('开关 Mermaid 图表'),
+      hint: '',
+      keywords: 'mermaid diagram',
+      run: () => routeMenu('mermaid'),
+    },
+    {
+      label: t('开关原始 HTML'),
+      hint: '',
+      keywords: 'html allow',
+      run: () => routeMenu('allow-html'),
+    },
+    {
+      label: t('设置…'),
+      hint: 'Ctrl ,',
+      keywords: 'settings preferences',
+      run: () => routeMenu('settings'),
+    },
+    {
+      label: t('快捷键…'),
+      hint: 'Ctrl /',
+      keywords: 'shortcuts keys',
+      run: () => routeMenu('shortcuts'),
+    },
+    { label: t('加粗'), hint: 'Ctrl B', keywords: 'bold', run: () => routeMenu('bold') },
+    { label: t('斜体'), hint: 'Ctrl I', keywords: 'italic', run: () => routeMenu('italic') },
+    { label: t('行内代码'), hint: 'Ctrl E', keywords: 'code', run: () => routeMenu('code') },
+    { label: t('插入链接…'), hint: 'Ctrl K', keywords: 'link', run: () => routeMenu('link') },
+    { label: t('标题 1'), hint: 'Alt 1', keywords: 'heading h1', run: () => routeMenu('h1') },
+    { label: t('标题 2'), hint: 'Alt 2', keywords: 'heading h2', run: () => routeMenu('h2') },
+    { label: t('标题 3'), hint: 'Alt 3', keywords: 'heading h3', run: () => routeMenu('h3') },
+    {
+      label: t('编辑表格…'),
+      hint: '',
+      keywords: 'table cell grid',
+      run: () => openTableEditor(),
+    },
+  ];
+}
+
+const commandPalette = createCommandPalette({
+  dialog: commandDialog,
+  input: commandInput,
+  list: commandList,
+  getCommands: paletteCommands,
+  onBeforeOpen: () => {
+    closePopovers();
+    menuController.close();
+  },
+  onAfterClose: () => editor.focus(),
+});
+
+/* ---------------- 菜单与窗口按钮事件 ---------------- */
+
+const menuController = createMenuController({
+  menubar,
+  groups: menuGroups,
+  triggers: menuTriggers,
+  rows: menuRows,
+  route: (id) => routeMenu(id),
+  onViewGroupOpen: () => void windowControls.refreshFullscreen(),
+});
+
+if (inDesktop()) {
+  windowControls.bindDesktop();
+  void syncSystemTone();
+  desktopOnFileDrop((paths) => {
+    const markdown = paths.find((path) => /\.(md|markdown|mdx|txt)$/iu.test(path));
+    if (markdown !== undefined) {
+      void openPath(markdown);
+      return;
+    }
+    const image = paths.find((path) => /\.(png|jpe?g|gif|webp|svg|bmp|avif)$/iu.test(path));
+    if (image !== undefined) {
+      if (!requireLicense()) return;
+      void imageTools.insertImageFromPath(image);
+      return;
+    }
+    toast(t('只支持拖入 Markdown 文档或图片'), 'warning', 3200);
+  });
+  // 单实例插件把第二次启动的路径发过来；首次启动则从命令行参数读取
+  desktopListen('open-file', (payload) => {
+    if (typeof payload === 'string' && payload !== '') void openPath(payload);
+  });
+  // 托盘菜单「退出」：Rust 已先显示窗口，这里走既有退出确认与 quit_app
+  desktopListen('tray-quit', () => void requestQuit());
+  void desktopInitialFile().then((path) => {
+    if (path !== null) void openPath(path);
+  });
+}
+
+/* 桌面端直接监听系统主题变化，避免 WebView2 媒体查询延迟或失准 */
+desktopOnThemeChanged((next) => {
+  if (settings.theme !== 'system') return;
+  theme = next;
+  applyTone(next);
+  renderThemeButton();
+  renderNow(true);
+});
+
+watchSystemTheme(() => {
+  if (settings.theme !== 'system') return;
+  theme = applyTheme('system');
+  updateThemeButton();
+  void syncSystemTone();
+  renderNow(true);
+});
+
+window.addEventListener('focus', () => {
+  if (settings.theme !== 'system') return;
+  const next = resolvedTheme('system');
+  if (next !== theme) {
+    theme = applyTheme('system');
+    updateThemeButton();
+    renderNow(true);
+  }
+  void syncSystemTone();
+});
+
+statusBar.updateCursor(editor.getCursor());
+
+if (inDesktop() && settings.workspaceFolder !== '' && workspaceController !== null) {
+  const storedFolder = settings.workspaceFolder;
+  const controller = workspaceController;
+  void controller.openFolder(storedFolder).then((opened) => {
+    if (!opened) {
+      // 启动恢复失败不打扰用户：静默忘掉这个工作区
+      if (settings.workspaceFolder === storedFolder) {
+        settings.workspaceFolder = '';
+        saveSettings(settings);
+      }
+      return;
+    }
+    controller.setActiveFile(activeTab()?.path ?? null);
+  });
+}

@@ -1,0 +1,236 @@
+import { t } from './i18n.js';
+import {
+  CUSTOM_PROVIDER_ID,
+  chatCompletionsUrl,
+  describeTranslationError,
+  findProviderByBaseUrl,
+  findProviderById,
+  type TranslationConfig,
+  type TranslationProvider,
+  translateMarkdown,
+} from './translation.js';
+
+interface TranslateSettingsElements {
+  presetButtons: HTMLButtonElement[];
+  baseUrlInput: HTMLInputElement;
+  modelInput: HTMLInputElement;
+  apiKeyInput: HTMLInputElement;
+  apiKeyToggle: HTMLButtonElement;
+  configStatus: HTMLElement;
+  testButton: HTMLButtonElement;
+  testStatus: HTMLElement;
+  dialog: HTMLDialogElement;
+}
+
+export interface TranslateTestOptions {
+  config: TranslationConfig;
+  targetLanguage: string;
+  text: string;
+  signal: AbortSignal;
+  timeoutMs: number;
+}
+
+export interface TranslateSettingsOptions {
+  elements: TranslateSettingsElements;
+  /** 把服务商预设写入设置并持久化；输入框已由控制器同步。 */
+  applyPreset: (provider: TranslationProvider) => void;
+  /** 持久化「自定义接口」选择（translateProvider='custom' 与当前地址/模型）。 */
+  applyCustom: (baseUrl: string, model: string) => void;
+  /** 读取设置中保存的预设 id（内置 provider id、'custom' 或空字符串）。 */
+  getProviderId: () => string;
+  /** 当前默认目标语言。 */
+  getTarget: () => string;
+  /** 当前服务商的推荐模型列表变化时回调（无匹配服务商时为空数组）。 */
+  onModelOptionsChange?: (models: readonly string[]) => void;
+  translate?: (options: TranslateTestOptions) => Promise<string>;
+}
+
+export interface TranslateSettingsController {
+  /** 重新同步预设激活态、API Key 显隐与配置状态。 */
+  refresh(): void;
+  /** 恢复默认设置时调用：中止测试、清空结果并还原 API Key 显隐。 */
+  reset(): void;
+}
+
+const TEST_TIMEOUT_MS = 20_000;
+
+function readConfig(elements: TranslateSettingsElements): TranslationConfig {
+  return {
+    baseUrl: elements.baseUrlInput.value,
+    apiKey: elements.apiKeyInput.value,
+    model: elements.modelInput.value,
+  };
+}
+
+function isHttpUrl(value: string): boolean {
+  try {
+    chatCompletionsUrl(value);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function createTranslateSettings(
+  options: TranslateSettingsOptions,
+): TranslateSettingsController {
+  const { elements } = options;
+  let testAborter: AbortController | null = null;
+  let testId = 0;
+  let testing = false;
+
+  const runTest =
+    options.translate ?? ((testOptions: TranslateTestOptions) => translateMarkdown(testOptions));
+
+  function syncPresets(): void {
+    const provider = findProviderByBaseUrl(elements.baseUrlInput.value);
+    const isCustom =
+      provider === undefined &&
+      (elements.baseUrlInput.value.trim() !== '' || options.getProviderId() === CUSTOM_PROVIDER_ID);
+    const activeId =
+      provider !== undefined ? provider.id : isCustom ? CUSTOM_PROVIDER_ID : undefined;
+    for (const button of elements.presetButtons) {
+      const active = activeId !== undefined && activeId === button.dataset.translatePreset;
+      button.classList.toggle('active', active);
+      button.setAttribute('aria-pressed', String(active));
+    }
+    elements.apiKeyInput.placeholder = t(provider?.keyPlaceholder ?? 'sk-…');
+    elements.modelInput.placeholder = provider?.defaultModel ?? t('输入模型 ID');
+    options.onModelOptionsChange?.(provider?.models ?? []);
+  }
+
+  function syncKeyToggle(): void {
+    const hidden = elements.apiKeyInput.type === 'password';
+    elements.apiKeyToggle.textContent = t(hidden ? '显示' : '隐藏');
+    elements.apiKeyToggle.setAttribute('aria-label', t(hidden ? '显示 API Key' : '隐藏 API Key'));
+    elements.apiKeyToggle.setAttribute('aria-pressed', String(!hidden));
+  }
+
+  function syncConfigStatus(): void {
+    const baseUrl = elements.baseUrlInput.value.trim();
+    const model = elements.modelInput.value.trim();
+    const missing: string[] = [];
+    if (baseUrl === '') missing.push(t('API 地址'));
+    if (model === '') missing.push(t('模型'));
+    if (missing.length > 0) {
+      elements.configStatus.textContent = t('未配置：缺少 {fields}', {
+        fields: missing.join(t('、')),
+      });
+      elements.configStatus.dataset.tone = 'warning';
+      return;
+    }
+    if (!isHttpUrl(baseUrl)) {
+      elements.configStatus.textContent = t('翻译 API 地址无效，仅支持 http:// 或 https://');
+      elements.configStatus.dataset.tone = 'warning';
+      return;
+    }
+    elements.configStatus.textContent = t('已配置');
+    elements.configStatus.dataset.tone = 'success';
+  }
+
+  function refresh(): void {
+    syncPresets();
+    syncKeyToggle();
+    syncConfigStatus();
+  }
+
+  function setTesting(next: boolean): void {
+    testing = next;
+    elements.testButton.disabled = next;
+    elements.testButton.textContent = t(next ? '测试中…' : '测试连接');
+  }
+
+  function setTestStatus(message: string, tone: 'info' | 'success' | 'error'): void {
+    elements.testStatus.textContent = message;
+    elements.testStatus.dataset.tone = tone;
+    elements.testStatus.hidden = message === '';
+  }
+
+  function cancelTest(): void {
+    testId += 1;
+    if (testAborter !== null) {
+      testAborter.abort();
+      testAborter = null;
+    }
+    if (testing) setTesting(false);
+  }
+
+  function runConnectionTest(): void {
+    cancelTest();
+    const id = testId;
+    const controller = new AbortController();
+    testAborter = controller;
+    setTesting(true);
+    setTestStatus(t('正在测试连接…'), 'info');
+
+    void runTest({
+      config: readConfig(elements),
+      targetLanguage: options.getTarget(),
+      text: 'Hello',
+      signal: controller.signal,
+      timeoutMs: TEST_TIMEOUT_MS,
+    }).then(
+      () => {
+        if (id !== testId) return;
+        testAborter = null;
+        setTesting(false);
+        setTestStatus(t('连接成功，翻译服务可用'), 'success');
+      },
+      (error: unknown) => {
+        if (id !== testId) return;
+        testAborter = null;
+        if (controller.signal.aborted) return;
+        setTesting(false);
+        setTestStatus(describeTranslationError(error), 'error');
+      },
+    );
+  }
+
+  for (const button of elements.presetButtons) {
+    button.addEventListener('click', () => {
+      const presetId = button.dataset.translatePreset ?? '';
+      const provider = findProviderById(presetId);
+      if (provider !== undefined) {
+        elements.baseUrlInput.value = provider.baseUrl;
+        elements.modelInput.value = provider.defaultModel;
+        options.applyPreset(provider);
+        refresh();
+        return;
+      }
+      if (presetId !== CUSTOM_PROVIDER_ID) return;
+      // 从内置预设切到自定义时清空预设地址与模型，避免误用内置端点
+      if (findProviderByBaseUrl(elements.baseUrlInput.value) !== undefined) {
+        elements.baseUrlInput.value = '';
+        elements.modelInput.value = '';
+      }
+      options.applyCustom(elements.baseUrlInput.value, elements.modelInput.value);
+      elements.baseUrlInput.focus();
+      refresh();
+    });
+  }
+
+  elements.apiKeyToggle.addEventListener('click', () => {
+    elements.apiKeyInput.type = elements.apiKeyInput.type === 'password' ? 'text' : 'password';
+    syncKeyToggle();
+  });
+
+  elements.testButton.addEventListener('click', () => {
+    runConnectionTest();
+  });
+
+  elements.dialog.addEventListener('close', () => {
+    cancelTest();
+    setTestStatus('', 'info');
+  });
+
+  return {
+    refresh,
+    reset(): void {
+      cancelTest();
+      setTestStatus('', 'info');
+      elements.apiKeyInput.type = 'password';
+      syncKeyToggle();
+      refresh();
+    },
+  };
+}

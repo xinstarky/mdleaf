@@ -1,0 +1,30 @@
+{
+  "name": "@mdleaf/editor",
+  "version": "1.0.0",
+  "description": "Split-pane Markdown editor with live preview built on the Mdleaf kernel",
+  "license": "UNLICENSED",
+  "author": "xinstarky",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "build": "node ../../tooling/copy-assets.mjs && tsdown && node ../../tooling/pack-editor.mjs && node ../../tooling/pack-portable.mjs",
+    "typecheck": "tsc --noEmit",
+    "dev": "node ../../tooling/serve.mjs"
+  },
+  "dependencies": {
+    "@codemirror/autocomplete": "6.20.4",
+    "@codemirror/commands": "^6.11.2",
+    "@codemirror/lang-markdown": "^6.5.3",
+    "@codemirror/language": "^6.13.1",
+    "@codemirror/lint": "6.9.8",
+    "@codemirror/search": "^6.7.3",
+    "@codemirror/state": "^6.7.6",
+    "@codemirror/view": "^6.44.3",
+    "@lezer/highlight": "^1.2.5",
+    "@mdleaf/core": "workspace:*",
+    "@mdleaf/plugins": "workspace:*",
+    "highlight.js": "^11.12.0",
+    "katex": "^0.19.1",
+    "mermaid": "12.4.1"
+  }
+}

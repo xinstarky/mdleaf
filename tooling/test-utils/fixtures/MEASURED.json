@@ -1,0 +1,45 @@
+{
+  "$comment": "GFM 语料实测记录。由 pnpm gfm:corpus:sync 生成，gfm-official.test.ts 断言本次实测与记录逐字段一致（takenAt 只校验格式）。改内核后不重新采样就会红——这是有意的：数字必须绑得住它测的是哪份代码。",
+  "records": [
+    {
+      "corpus": "gfm-spec.txt",
+      "corpusSha256": "7d8e5814befec287ac116786d81ff14e0adc9b13295b4494649e995408fd871c",
+      "kernelOrigin": "src",
+      "kernelEntry": "packages/core/src/render/html.ts",
+      "kernelFingerprint": "7ff79a61e4a3fe682f587942da9631c71f84b53f2c1f0042257610c604735eac",
+      "total": 670,
+      "passed": 661,
+      "failures": [
+        398,
+        426,
+        434,
+        435,
+        436,
+        473,
+        474,
+        475,
+        477
+      ],
+      "takenAt": "2026-12-15T14:46:16.136Z"
+    },
+    {
+      "corpus": "gfm-extensions.txt",
+      "corpusSha256": "a2a45e98be9fca95f564f927265a0f63beea6cae5369d1cf4bde44caa51b2a3a",
+      "kernelOrigin": "src",
+      "kernelEntry": "packages/core/src/render/html.ts",
+      "kernelFingerprint": "7ff79a61e4a3fe682f587942da9631c71f84b53f2c1f0042257610c604735eac",
+      "total": 30,
+      "passed": 23,
+      "failures": [
+        19,
+        23,
+        24,
+        25,
+        28,
+        29,
+        30
+      ],
+      "takenAt": "2026-12-15T14:46:16.148Z"
+    }
+  ]
+}

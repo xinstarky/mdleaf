@@ -1,0 +1,5 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  // copy-assets.mjs 通过 createRequire 从 apps/editor 读取这两个运行时资源
+  "ignoreDependencies": ["mermaid", "katex"]
+}

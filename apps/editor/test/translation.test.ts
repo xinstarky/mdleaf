@@ -1,0 +1,483 @@
+// @vitest-environment happy-dom
+import { describe, expect, it, vi } from 'vitest';
+import type { ProviderCategory } from '../src/translation.js';
+import {
+  buildTranslationMessages,
+  CUSTOM_PROVIDER_ID,
+  chatCompletion,
+  chatCompletionsUrl,
+  describeTranslationError,
+  effectiveTargetLanguage,
+  findProviderByBaseUrl,
+  findProviderById,
+  parseGlossary,
+  stripCodeFence,
+  TRANSLATION_PROVIDERS,
+  TranslationError,
+  translateMarkdown,
+  translationConfigured,
+} from '../src/translation.js';
+
+const config = { baseUrl: 'https://api.example.com/v1', apiKey: 'sk-test', model: 'test-model' };
+
+function jsonResponse(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': 'application/json' },
+  });
+}
+
+function chatResponse(content: string, finishReason = 'stop'): Response {
+  return jsonResponse({
+    choices: [{ message: { role: 'assistant', content }, finish_reason: finishReason }],
+  });
+}
+
+describe('translation config', () => {
+  it('未填地址或模型视为未配置', () => {
+    expect(translationConfigured({ baseUrl: '', apiKey: 'k', model: 'm' })).toBe(false);
+    expect(translationConfigured({ baseUrl: 'https://a', apiKey: 'k', model: '' })).toBe(false);
+    expect(translationConfigured({ baseUrl: ' https://a ', apiKey: '', model: 'm' })).toBe(true);
+  });
+
+  it('目标语言留空时按界面语言给默认值', () => {
+    expect(effectiveTargetLanguage('', 'zh')).toBe('English');
+    expect(effectiveTargetLanguage('', 'en')).toBe('中文');
+    expect(effectiveTargetLanguage(' 日本語 ', 'zh')).toBe('日本語');
+  });
+
+  it('补齐 /chat/completions，已带后缀时不重复拼接', () => {
+    expect(chatCompletionsUrl('https://api.example.com/v1')).toBe(
+      'https://api.example.com/v1/chat/completions',
+    );
+    expect(chatCompletionsUrl('https://api.example.com/v1/')).toBe(
+      'https://api.example.com/v1/chat/completions',
+    );
+    expect(chatCompletionsUrl('https://api.example.com/v1/chat/completions')).toBe(
+      'https://api.example.com/v1/chat/completions',
+    );
+    expect(chatCompletionsUrl('http://127.0.0.1:11434')).toBe(
+      'http://127.0.0.1:11434/chat/completions',
+    );
+  });
+
+  it('各内置服务商的 baseUrl 均拼接到正确的 /chat/completions', () => {
+    expect(chatCompletionsUrl('https://api.deepseek.com')).toBe(
+      'https://api.deepseek.com/chat/completions',
+    );
+    expect(chatCompletionsUrl('https://open.bigmodel.cn/api/paas/v4')).toBe(
+      'https://open.bigmodel.cn/api/paas/v4/chat/completions',
+    );
+    expect(chatCompletionsUrl('https://generativelanguage.googleapis.com/v1beta/openai/')).toBe(
+      'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions',
+    );
+    expect(chatCompletionsUrl('https://openrouter.ai/api/v1')).toBe(
+      'https://openrouter.ai/api/v1/chat/completions',
+    );
+    expect(chatCompletionsUrl('http://127.0.0.1:11434/v1')).toBe(
+      'http://127.0.0.1:11434/v1/chat/completions',
+    );
+    expect(chatCompletionsUrl('https://api.moonshot.cn/v1')).toBe(
+      'https://api.moonshot.cn/v1/chat/completions',
+    );
+  });
+
+  it('自定义接口标识不在内置服务商目录中', () => {
+    expect(CUSTOM_PROVIDER_ID).toBe('custom');
+    const ids: readonly string[] = TRANSLATION_PROVIDERS.map((provider) => provider.id);
+    expect(ids.includes(CUSTOM_PROVIDER_ID)).toBe(false);
+    expect(findProviderById(CUSTOM_PROVIDER_ID)).toBeUndefined();
+    expect(findProviderById('deepseek')?.id).toBe('deepseek');
+  });
+
+  it('服务商目录包含 8 家主流服务商且字段完整', () => {
+    expect(TRANSLATION_PROVIDERS).toHaveLength(8);
+    const ids = TRANSLATION_PROVIDERS.map((provider) => provider.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    const baseUrls = TRANSLATION_PROVIDERS.map((provider) => provider.baseUrl);
+    expect(new Set(baseUrls).size).toBe(baseUrls.length);
+    expect(ids).toEqual([
+      'deepseek',
+      'qwen',
+      'kimi',
+      'glm',
+      'openai',
+      'gemini',
+      'openrouter',
+      'ollama',
+    ]);
+    const expectedCategories: ProviderCategory[] = [
+      'cn',
+      'cn',
+      'cn',
+      'cn',
+      'global',
+      'global',
+      'global',
+      'local',
+    ];
+    expect(TRANSLATION_PROVIDERS.map((provider) => provider.category)).toEqual(expectedCategories);
+    const expected: Record<string, { label: string; baseUrl: string; defaultModel: string }> = {
+      deepseek: {
+        label: 'DeepSeek',
+        baseUrl: 'https://api.deepseek.com',
+        defaultModel: 'deepseek-flash',
+      },
+      qwen: {
+        label: '通义千问',
+        baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
+        defaultModel: 'qwen3.5-plus',
+      },
+      kimi: {
+        label: 'Kimi',
+        baseUrl: 'https://api.moonshot.cn/v1',
+        defaultModel: 'kimi-k3',
+      },
+      glm: {
+        label: '智谱 GLM',
+        baseUrl: 'https://open.bigmodel.cn/api/paas/v4',
+        defaultModel: 'glm-5.3-flash',
+      },
+      openai: {
+        label: 'OpenAI',
+        baseUrl: 'https://api.openai.com/v1',
+        defaultModel: 'gpt-6.2-sol',
+      },
+      gemini: {
+        label: 'Google Gemini',
+        baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai/',
+        defaultModel: 'gemini-3.8-flash',
+      },
+      openrouter: {
+        label: 'OpenRouter',
+        baseUrl: 'https://openrouter.ai/api/v1',
+        defaultModel: 'openrouter/auto',
+      },
+      ollama: {
+        label: 'Ollama',
+        baseUrl: 'http://127.0.0.1:11434/v1',
+        defaultModel: 'qwen3:8b',
+      },
+    };
+    for (const provider of TRANSLATION_PROVIDERS) {
+      expect(provider.label).toBe(expected[provider.id]?.label);
+      expect(provider.baseUrl).toBe(expected[provider.id]?.baseUrl);
+      expect(provider.defaultModel).toBe(expected[provider.id]?.defaultModel);
+      expect(provider.models).toContain(provider.defaultModel);
+      expect(provider.keyPlaceholder).not.toBe('');
+      expect(TRANSLATION_PROVIDERS.find((p) => p.baseUrl === provider.baseUrl)).toBe(provider);
+    }
+    expect(findProviderById('gemini')?.defaultModel).toBe('gemini-3.8-flash');
+    expect(findProviderById('unknown')).toBeUndefined();
+  });
+
+  it('按 baseUrl 匹配服务商：忽略大小写、尾部斜杠与 /chat/completions，自定义地址不匹配', () => {
+    expect(findProviderByBaseUrl('https://api.deepseek.com')?.id).toBe('deepseek');
+    expect(findProviderByBaseUrl('  https://API.DeepSeek.com/  ')?.id).toBe('deepseek');
+    expect(findProviderByBaseUrl('https://api.deepseek.com/chat/completions')?.id).toBe('deepseek');
+    expect(findProviderByBaseUrl('https://api.deepseek.com/v1')?.id).toBeUndefined();
+    expect(
+      findProviderByBaseUrl('https://generativelanguage.googleapis.com/v1beta/openai/')?.id,
+    ).toBe('gemini');
+    expect(
+      findProviderByBaseUrl('https://generativelanguage.googleapis.com/v1beta/openai')?.id,
+    ).toBe('gemini');
+    expect(
+      findProviderByBaseUrl(
+        'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions',
+      )?.id,
+    ).toBe('gemini');
+    expect(findProviderByBaseUrl('https://api.example.com/v1')).toBeUndefined();
+    expect(findProviderByBaseUrl('')).toBeUndefined();
+  });
+
+  it('拒绝非法地址和非 http(s) 协议', () => {
+    for (const bad of ['', 'not a url', 'file:///tmp/x', 'javascript:alert(1)']) {
+      expect(() => chatCompletionsUrl(bad)).toThrow(TranslationError);
+    }
+    try {
+      chatCompletionsUrl('file:///tmp/x');
+    } catch (error) {
+      expect((error as TranslationError).code).toBe('invalid-url');
+    }
+  });
+
+  it('提示词包含目标语言与 Markdown 保真要求', () => {
+    const messages = buildTranslationMessages('# Hi', '日本語');
+    expect(messages).toHaveLength(2);
+    expect(messages[0]?.role).toBe('system');
+    expect(messages[0]?.content).toContain('日本語');
+    expect(messages[0]?.content).toContain('Do not translate: code blocks');
+    expect(messages[1]).toEqual({ role: 'user', content: '# Hi' });
+  });
+
+  it('解析术语表：忽略空行、注释、无等号与空侧，重复原文后者覆盖', () => {
+    expect(parseGlossary(undefined)).toEqual([]);
+    expect(parseGlossary('')).toEqual([]);
+    expect(parseGlossary('\n  # 注释\n没有等号\n=空原文\n空译文=\n')).toEqual([]);
+    expect(
+      parseGlossary(
+        ' OpenAI = OpenAI \r\n\r\n提示块 = callout\n# 注释=忽略\nfoo=bar\n提示块=admonition\n',
+      ),
+    ).toEqual([
+      { source: 'OpenAI', target: 'OpenAI' },
+      { source: '提示块', target: 'admonition' },
+      { source: 'foo', target: 'bar' },
+    ]);
+    expect(parseGlossary('A=B\rC=D')).toEqual([
+      { source: 'A', target: 'B' },
+      { source: 'C', target: 'D' },
+    ]);
+  });
+
+  it('提示词按需追加术语表约束，不含术语表时保持原样', () => {
+    const plain = buildTranslationMessages('# Hi', 'English')[0]?.content ?? '';
+    const commented = buildTranslationMessages('# Hi', 'English', '# 注释\n\n')[0]?.content ?? '';
+    expect(commented).toBe(plain);
+    expect(plain).not.toContain('glossary translations');
+
+    const withTerms = buildTranslationMessages(
+      '# Hi',
+      'English',
+      '提示块=callout\nOpenAI=OpenAI',
+    )[0]?.content;
+    expect(withTerms).toContain(plain);
+    expect(withTerms).toContain('Always use these glossary translations for the specified terms:');
+    expect(withTerms).toContain('- 提示块 => callout');
+    expect(withTerms).toContain('- OpenAI => OpenAI');
+  });
+});
+
+describe('stripCodeFence', () => {
+  it('剥掉包住全文的 markdown 围栏', () => {
+    expect(stripCodeFence('```markdown\n# 标题\n\n正文\n```')).toBe('# 标题\n\n正文');
+    expect(stripCodeFence('```\nhello\n```')).toBe('hello');
+  });
+
+  it('保留正文里的代码块与首行缩进', () => {
+    const doc = '    缩进代码\n\n```ts\nconst x = 1;\n```';
+    expect(stripCodeFence(doc)).toBe(doc);
+    expect(stripCodeFence('\n\n# 标题\n')).toBe('# 标题');
+  });
+});
+
+describe('translateMarkdown', () => {
+  it('发送 OpenAI 兼容请求并返回译文', async () => {
+    const fetchImpl = vi.fn(async () => chatResponse('# Hello'));
+    const result = await translateMarkdown({
+      config,
+      targetLanguage: 'English',
+      text: '# 你好',
+      fetchImpl,
+    });
+    expect(result).toBe('# Hello');
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchImpl.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe('https://api.example.com/v1/chat/completions');
+    expect(init.method).toBe('POST');
+    expect((init.headers as Record<string, string>).Authorization).toBe('Bearer sk-test');
+    const body = JSON.parse(String(init.body)) as {
+      model: string;
+      stream: boolean;
+      temperature: number;
+      messages: { role: string; content: string }[];
+    };
+    expect(body.model).toBe('test-model');
+    expect(body.stream).toBe(false);
+    expect(body.temperature).toBe(0.2);
+    expect(body.messages[1]).toEqual({ role: 'user', content: '# 你好' });
+  });
+
+  it('配置术语表时请求体 system 包含术语约束', async () => {
+    const fetchImpl = vi.fn(async () => chatResponse('# Callout'));
+    await translateMarkdown({
+      config: { ...config, glossary: '提示块=callout' },
+      targetLanguage: 'English',
+      text: '# 提示块',
+      fetchImpl,
+    });
+    const [, init] = fetchImpl.mock.calls[0] as unknown as [string, RequestInit];
+    const body = JSON.parse(String(init.body)) as {
+      messages: { role: string; content: string }[];
+    };
+    expect(body.messages[0]?.role).toBe('system');
+    expect(body.messages[0]?.content).toContain('- 提示块 => callout');
+  });
+
+  it('API Key 为空时不发送 Authorization（本地服务）', async () => {
+    const fetchImpl = vi.fn(async () => chatResponse('ok'));
+    await translateMarkdown({
+      config: { baseUrl: 'http://127.0.0.1:11434/v1', apiKey: '', model: 'qwen' },
+      targetLanguage: 'English',
+      text: '你好',
+      fetchImpl,
+    });
+    const [, init] = fetchImpl.mock.calls[0] as unknown as [string, RequestInit];
+    expect((init.headers as Record<string, string>).Authorization).toBeUndefined();
+  });
+
+  it('缺少配置时不发请求', async () => {
+    const fetchImpl = vi.fn();
+    await expect(
+      translateMarkdown({
+        config: { baseUrl: '', apiKey: '', model: '' },
+        targetLanguage: 'English',
+        text: 'x',
+        fetchImpl,
+      }),
+    ).rejects.toMatchObject({ code: 'missing-config' });
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  it('剥掉整体围栏并保留正文', async () => {
+    const fetchImpl = vi.fn(async () => chatResponse('```markdown\n# Title\n```'));
+    await expect(
+      translateMarkdown({ config, targetLanguage: 'English', text: '# 标题', fetchImpl }),
+    ).resolves.toBe('# Title');
+  });
+
+  it('finish_reason=length 视为截断', async () => {
+    const fetchImpl = vi.fn(async () => chatResponse('# partial', 'length'));
+    await expect(
+      translateMarkdown({ config, targetLanguage: 'English', text: 'x', fetchImpl }),
+    ).rejects.toMatchObject({ code: 'truncated' });
+  });
+
+  it('空译文报错', async () => {
+    const fetchImpl = vi.fn(async () => chatResponse('   \n'));
+    await expect(
+      translateMarkdown({ config, targetLanguage: 'English', text: 'x', fetchImpl }),
+    ).rejects.toMatchObject({ code: 'empty' });
+  });
+
+  it('401/403 归为鉴权错误并带上服务端消息', async () => {
+    const fetchImpl = vi.fn(async () =>
+      jsonResponse({ error: { message: 'invalid api key' } }, 401),
+    );
+    await expect(
+      translateMarkdown({ config, targetLanguage: 'English', text: 'x', fetchImpl }),
+    ).rejects.toMatchObject({ code: 'auth', status: 401, detail: 'invalid api key' });
+  });
+
+  it('429 与其它 HTTP 错误分类', async () => {
+    const rate = vi.fn(async () => jsonResponse({ error: { message: 'slow down' } }, 429));
+    await expect(
+      translateMarkdown({ config, targetLanguage: 'English', text: 'x', fetchImpl: rate }),
+    ).rejects.toMatchObject({ code: 'rate-limit' });
+    const http = vi.fn(async () => new Response('bad gateway', { status: 502 }));
+    await expect(
+      translateMarkdown({ config, targetLanguage: 'English', text: 'x', fetchImpl: http }),
+    ).rejects.toMatchObject({ code: 'http', status: 502 });
+  });
+
+  it('非 JSON 或缺少 choices 的响应归为 invalid-response', async () => {
+    const badJson = vi.fn(async () => new Response('<html>oops</html>', { status: 200 }));
+    await expect(
+      translateMarkdown({ config, targetLanguage: 'English', text: 'x', fetchImpl: badJson }),
+    ).rejects.toMatchObject({ code: 'invalid-response' });
+    const noChoices = vi.fn(async () => jsonResponse({ choices: [] }));
+    await expect(
+      translateMarkdown({ config, targetLanguage: 'English', text: 'x', fetchImpl: noChoices }),
+    ).rejects.toMatchObject({ code: 'invalid-response' });
+  });
+
+  it('网络失败归为 network', async () => {
+    const fetchImpl = vi.fn(async () => {
+      throw new TypeError('Failed to fetch');
+    });
+    await expect(
+      translateMarkdown({ config, targetLanguage: 'English', text: 'x', fetchImpl }),
+    ).rejects.toMatchObject({ code: 'network' });
+  });
+
+  it('外部取消归为 aborted', async () => {
+    const controller = new AbortController();
+    const fetchImpl = vi.fn(
+      (_url: string, init?: RequestInit) =>
+        new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () => {
+            reject(new DOMException('Aborted', 'AbortError'));
+          });
+          controller.abort();
+        }),
+    );
+    await expect(
+      translateMarkdown({
+        config,
+        targetLanguage: 'English',
+        text: 'x',
+        fetchImpl,
+        signal: controller.signal,
+      }),
+    ).rejects.toMatchObject({ code: 'aborted' });
+  });
+
+  it('超时归为 timeout', async () => {
+    const fetchImpl = vi.fn(
+      (_url: string, init?: RequestInit) =>
+        new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () => {
+            reject(new DOMException('Aborted', 'AbortError'));
+          });
+        }),
+    );
+    await expect(
+      translateMarkdown({
+        config,
+        targetLanguage: 'English',
+        text: 'x',
+        fetchImpl,
+        timeoutMs: 10,
+      }),
+    ).rejects.toMatchObject({ code: 'timeout' });
+  });
+
+  it('错误文案按 code 映射为可读提示', () => {
+    expect(describeTranslationError(new TranslationError('auth', 'x'))).toContain('API Key');
+    expect(describeTranslationError(new TranslationError('rate-limit', 'x'))).toContain('频繁');
+    expect(
+      describeTranslationError(
+        new TranslationError('http', 'x', { status: 404, detail: 'no model' }),
+      ),
+    ).toBe('翻译服务返回错误（HTTP 404）：no model');
+    expect(describeTranslationError(new Error('boom'))).toBe('翻译失败：boom');
+  });
+});
+
+describe('chatCompletion', () => {
+  it('发送自定义消息与温度并剥离整体围栏', async () => {
+    const fetchImpl = vi.fn(async () => chatResponse('```md\n# 完成\n```'));
+    const messages = [
+      { role: 'system' as const, content: 'system prompt' },
+      { role: 'user' as const, content: '请润色' },
+    ];
+    await expect(chatCompletion({ config, messages, temperature: 0.3, fetchImpl })).resolves.toBe(
+      '# 完成',
+    );
+
+    const [url, init] = fetchImpl.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe('https://api.example.com/v1/chat/completions');
+    const body = JSON.parse(String(init.body)) as {
+      model: string;
+      stream: boolean;
+      temperature: number;
+      messages: { role: string; content: string }[];
+    };
+    expect(body.model).toBe('test-model');
+    expect(body.temperature).toBe(0.3);
+    expect(body.stream).toBe(false);
+    expect(body.messages).toEqual(messages);
+  });
+
+  it('缺少配置时不发请求', async () => {
+    const fetchImpl = vi.fn();
+    await expect(
+      chatCompletion({
+        config: { baseUrl: ' ', apiKey: '', model: 'm' },
+        messages: [{ role: 'user', content: 'x' }],
+        fetchImpl,
+      }),
+    ).rejects.toMatchObject({ code: 'missing-config' });
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+});

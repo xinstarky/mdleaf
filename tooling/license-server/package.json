@@ -1,0 +1,14 @@
+{
+  "name": "@mdleaf/license-server",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Mdleaf license server, issuing CLI and signing key tooling",
+  "license": "UNLICENSED",
+  "type": "module",
+  "scripts": {
+    "serve": "node src/server.ts",
+    "cli": "node src/cli.ts",
+    "generate-keys": "node scripts/generate-keys.mjs",
+    "typecheck": "tsc --noEmit"
+  }
+}

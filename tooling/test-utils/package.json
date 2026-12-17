@@ -1,0 +1,14 @@
+{
+  "name": "@mdleaf/test-utils",
+  "private": true,
+  "version": "1.0.0",
+  "license": "UNLICENSED",
+  "author": "xinstarky",
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@mdleaf/core": "workspace:*"
+  }
+}

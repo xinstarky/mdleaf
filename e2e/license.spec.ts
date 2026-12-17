@@ -1,0 +1,110 @@
+import { expect, type Page, test } from '@playwright/test';
+
+async function seedTrial(page: Page, daysAgo: number): Promise<void> {
+  await page.addInitScript((elapsedDays: number) => {
+    const now = Date.now();
+    localStorage.setItem(
+      'mdleaf.license.v1',
+      JSON.stringify({
+        firstRunAt: now - elapsedDays * 86_400_000,
+        lastSeenAt: now,
+        deviceId: 'e2e-device',
+      }),
+    );
+  }, daysAgo);
+}
+
+test('试用到期后显示只读横幅，拦截编辑、新建与保存，并在许可面板显示已结束', async ({ page }) => {
+  await seedTrial(page, 15);
+  await page.goto('/');
+  const editor = page.locator('.cm-content');
+  await expect(editor).toBeVisible();
+
+  await expect(page.locator('#license-banner')).toBeVisible();
+  await expect(page.locator('#license-banner-text')).toHaveText('试用已结束，当前为只读模式');
+  await expect(editor).toHaveAttribute('contenteditable', 'false');
+
+  const before = await editor.textContent();
+  await editor.click();
+  await page.keyboard.type('SHOULD-NOT-APPEAR');
+  await expect(editor).not.toContainText('SHOULD-NOT-APPEAR');
+  expect(await editor.textContent()).toBe(before);
+
+  const tabCount = await page.locator('#tabbar .tab').count();
+  await page.locator('[data-new-tab]').click();
+  await expect(page.locator('#toasts')).toContainText('试用已结束，请激活后继续使用');
+  await expect(page.locator('#tabbar .tab')).toHaveCount(tabCount);
+
+  await page.locator('#save-state').click();
+  await expect(page.locator('#toasts').last()).toContainText('试用已结束，请激活后继续使用');
+
+  await page.locator('#license-banner-activate').click();
+  const dialog = page.locator('#settings-dialog');
+  await expect(dialog).toBeVisible();
+  await expect(dialog.locator('[data-settings-panel="license"]')).toBeVisible();
+  await expect(dialog.locator('#license-status-text')).toHaveText('试用已结束');
+  await expect(dialog.locator('#license-activate')).toBeVisible();
+});
+
+test('试用期内不显示横幅，可正常编辑并在许可面板显示剩余天数', async ({ page }) => {
+  await seedTrial(page, 2);
+  await page.goto('/');
+  const editor = page.locator('.cm-content');
+  await expect(editor).toBeVisible();
+  await expect(page.locator('#license-banner')).toBeHidden();
+  await expect(editor).not.toHaveAttribute('contenteditable', 'false');
+
+  await editor.click();
+  await page.keyboard.press('Control+a');
+  await page.keyboard.insertText('# 试用中');
+  await expect(page.locator('#preview h1')).toContainText('试用中');
+
+  await page.keyboard.press('Control+,');
+  const dialog = page.locator('#settings-dialog');
+  await expect(dialog).toBeVisible();
+  await dialog.locator('[data-settings-tab="license"]').click();
+  await expect(dialog.locator('[data-settings-panel="license"]')).toBeVisible();
+  await expect(dialog.locator('#license-status-text')).toHaveText('试用中 · 剩余 12 天');
+});
+
+test('许可表单校验授权码格式，并显示服务端返回的错误码文案', async ({ page }) => {
+  await seedTrial(page, 1);
+  await page.goto('/');
+  await page.keyboard.press('Control+,');
+  const dialog = page.locator('#settings-dialog');
+  await expect(dialog).toBeVisible();
+  await dialog.locator('[data-settings-tab="license"]').click();
+
+  await dialog.locator('#license-email').fill('not-an-email');
+  await dialog.locator('#license-key').fill('mdlf-xxxx');
+  await dialog.locator('#license-activate').click();
+  await expect(dialog.locator('#license-message')).toHaveText('请输入正确的邮箱');
+
+  await page.route('**/api/license/activate', async (route) => {
+    if (route.request().method() === 'OPTIONS') {
+      await route.fulfill({
+        status: 204,
+        headers: {
+          'access-control-allow-origin': '*',
+          'access-control-allow-methods': 'POST, OPTIONS',
+          'access-control-allow-headers': 'content-type',
+        },
+      });
+      return;
+    }
+    await route.fulfill({
+      status: 403,
+      contentType: 'application/json',
+      headers: { 'access-control-allow-origin': '*' },
+      body: JSON.stringify({ code: 'invalid_license' }),
+    });
+  });
+
+  await dialog.locator('#license-email').fill('user@example.com');
+  await dialog.locator('#license-key').fill('mdlf-abcd-efgh-jklm-npqr');
+  await expect(dialog.locator('#license-key')).toHaveValue('MDLF-ABCD-EFGH-JKLM-NPQR');
+  await dialog.locator('#license-activate').click();
+  await expect(dialog.locator('#license-message')).toHaveText('授权码或邮箱不正确');
+  await expect(dialog.locator('#license-activate')).toBeEnabled();
+  await expect(dialog.locator('#license-status-text')).toHaveText('试用中 · 剩余 13 天');
+});

@@ -1,0 +1,45 @@
+# Dependencies
+node_modules/
+
+# Build outputs
+dist/
+target/
+*.tsbuildinfo
+
+# Standalone launcher
+/mdleaf.exe
+
+# 便携模式运行时数据（设置、草稿、WebView2 缓存）
+/mdleaf-data/
+
+# Generated editor assets (copied by tooling/copy-assets.mjs)
+apps/editor/vendor/
+
+# Tauri generated schemas
+apps/desktop/src-tauri/gen/schemas/
+
+# Playwright
+test-results/
+playwright-report/
+blob-report/
+playwright/.cache/
+
+# 本地工具残留（审计/评测中间产物，不入库也不参与自检）
+.qoder/
+
+# Logs and local files
+*.log
+*.local.md
+.env
+.env.*
+.DS_Store
+Thumbs.db
+
+# Editors
+.vscode/
+.idea/
+
+# 授权服务器：本地签名私钥与数据库（禁止入库）
+tooling/license-server/keys/
+license-data/
+*.pem

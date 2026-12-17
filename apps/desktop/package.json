@@ -1,0 +1,18 @@
+{
+  "name": "@mdleaf/desktop",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Tauri shell that wraps the Mdleaf editor web app into a desktop application",
+  "license": "UNLICENSED",
+  "author": "xinstarky",
+  "type": "module",
+  "scripts": {
+    "tauri": "tauri",
+    "dev": "tauri dev",
+    "bundle": "tauri build",
+    "icons": "tauri icon assets/icon.png"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.1.0"
+  }
+}
