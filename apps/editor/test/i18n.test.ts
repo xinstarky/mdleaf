@@ -94,6 +94,32 @@ describe('i18n', () => {
     );
   });
 
+  it('文档模板文案有英文映射', () => {
+    setUiLanguage('en');
+    expect(t('从模板新建…')).toBe('New from template…');
+    expect(t('从模板新建')).toBe('New from template');
+    expect(t('关闭从模板新建')).toBe('Close new from template');
+    expect(t('创建文档')).toBe('Create document');
+    expect(t('自定义文档模板')).toBe('Custom document templates');
+    expect(t('该模板没有变量，点击「创建文档」直接生成')).toBe(
+      'This template has no variables; click “Create document” to generate it directly',
+    );
+    expect(t('时间')).toBe('Time');
+    expect(t('日期时间')).toBe('Date & time');
+    expect(t('年份')).toBe('Year');
+    expect(t('月份')).toBe('Month');
+    expect(t('日')).toBe('Day');
+    expect(t('星期')).toBe('Weekday');
+    expect(t('已根据模板新建文档')).toBe('Created document from template');
+    expect(t('周报')).toBe('Weekly report');
+    expect(t('技术文档')).toBe('Technical document');
+    expect(t('读书笔记')).toBe('Reading notes');
+    expect(t('论文')).toBe('Paper');
+    expect(t('=== 会议记录 ===\n# {{title}}\n日期：{{date}}\n参会人：{{attendees}}')).toBe(
+      '=== Meeting notes ===\n# {{title}}\nDate: {{date}}\nAttendees: {{attendees}}',
+    );
+  });
+
   it('朗读与桌面窗口文案有英文映射', () => {
     setUiLanguage('en');
     expect(t('朗读')).toBe('Read aloud');

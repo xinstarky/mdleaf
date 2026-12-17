@@ -6062,6 +6062,26 @@ body.presenting {
   }
 }
 
+/* ---------- 文档模板对话框 ---------- */
+.doc-template-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 45vh;
+  overflow-y: auto;
+  margin: 4px 0;
+}
+
+.doc-template-fields .field {
+  margin: 0;
+}
+
+.doc-template-no-vars {
+  margin: 0;
+  color: var(--fg-subtle);
+  font-size: 11.5px;
+}
+
 /* ---------- 提示词模板对话框 ---------- */
 .prompt-template-preview {
   margin: 0;

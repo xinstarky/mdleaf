@@ -657,6 +657,31 @@ const EN: Record<string, string> = {
     'One “name=prompt” per line; matching names override built-in templates',
   '精简润色=请精简以下内容并保留原意':
     'Tighten=Condense the following content while keeping the original meaning',
+  // ---------- 文档模板 ----------
+  '从模板新建…': 'New from template…',
+  从模板新建: 'New from template',
+  关闭从模板新建: 'Close new from template',
+  '选择模板并填写变量，创建一份新的 Markdown 文档；可在设置「编辑 → 自定义文档模板」中添加自己的模板。':
+    'Choose a template and fill in the variables to create a new Markdown document; add your own templates in Settings → Editing → Custom document templates.',
+  创建文档: 'Create document',
+  自定义文档模板: 'Custom document templates',
+  '每个模板以「=== 模板名 ===」开头；支持变量 {{title}}、{{date}}、{{time}}、{{datetime}}、{{year}}、{{month}}、{{day}}、{{weekday}} 以及任意自定义变量':
+    'Each template starts with “=== Template name ===”; supports variables {{title}}, {{date}}, {{time}}, {{datetime}}, {{year}}, {{month}}, {{day}}, {{weekday}} and any custom variables',
+  '=== 会议记录 ===\n# {{title}}\n日期：{{date}}\n参会人：{{attendees}}':
+    '=== Meeting notes ===\n# {{title}}\nDate: {{date}}\nAttendees: {{attendees}}',
+  '该模板没有变量，点击「创建文档」直接生成':
+    'This template has no variables; click “Create document” to generate it directly',
+  时间: 'Time',
+  日期时间: 'Date & time',
+  年份: 'Year',
+  月份: 'Month',
+  日: 'Day',
+  星期: 'Weekday',
+  已根据模板新建文档: 'Created document from template',
+  周报: 'Weekly report',
+  技术文档: 'Technical document',
+  读书笔记: 'Reading notes',
+  论文: 'Paper',
   翻译服务: 'Translation',
   通义千问: 'Qwen',
   '智谱 GLM': 'Zhipu GLM',
@@ -1027,6 +1052,7 @@ const CHROME_SELECTORS = [
   '#ai-dialog',
   '#ai-chat-panel',
   '#prompt-template-dialog',
+  '#doc-template-dialog',
   '#history-dialog',
   '#lint-dialog',
   '#export-theme-dialog',

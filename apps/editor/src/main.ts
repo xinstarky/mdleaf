@@ -81,6 +81,8 @@ import { createCsvDialog } from './csv-dialog.js';
 import { csvToMarkdownTable } from './csv-table.js';
 import { CUSTOM_THEME_MAX_LENGTH, sanitizeCustomCss } from './custom-theme.js';
 import { editRange } from './diff.js';
+import { createDocTemplateDialog } from './doc-template-dialog.js';
+import { type DocTemplate, listDocTemplates } from './doc-templates.js';
 import { buildDocx } from './docx.js';
 import {
   aiApply,
@@ -152,6 +154,12 @@ import {
   dirtyDot,
   divider,
   docButton,
+  docTemplateCancel,
+  docTemplateClose,
+  docTemplateDialog,
+  docTemplateFields,
+  docTemplateRun,
+  docTemplateSelect,
   editorHost,
   editorPane,
   emptyEditor,
@@ -1116,6 +1124,13 @@ function runPromptTemplateFlow(): void {
   promptTemplateDialogBox.open(templates);
 }
 
+function newFromTemplateFlow(): void {
+  if (!requireLicense()) return;
+  closePopovers();
+  const templates = listDocTemplates(settings.docTemplates);
+  docTemplateDialogBox.open(templates);
+}
+
 function togglePreviewTranslation(): void {
   const next = !previewTranslation.isTranslated();
   if (next && !requireLicense()) return;
@@ -1718,6 +1733,20 @@ const promptTemplateDialogBox = createPromptTemplateDialog({
       return;
     }
     aiDialogBox.open({ template, text, scopeLabel, applyMode });
+  },
+});
+
+const docTemplateDialogBox = createDocTemplateDialog({
+  elements: {
+    dialog: docTemplateDialog,
+    closeButton: docTemplateClose,
+    select: docTemplateSelect,
+    fields: docTemplateFields,
+    cancelButton: docTemplateCancel,
+    runButton: docTemplateRun,
+  },
+  onRun: (template, content, title) => {
+    createDocumentFromTemplate(template, content, title);
   },
 });
 
@@ -3202,6 +3231,25 @@ async function newFile(): Promise<void> {
   await showDocument('未命名.md', '', null, null);
 }
 
+function templateDocumentBaseName(title: string, templateName: string): string {
+  const raw = title.trim() || templateName;
+  return (
+    raw
+      .trim()
+      .replace(/[\\/:*?"<>|\s]+/gu, '-')
+      .replace(/^-+|-+$/gu, '')
+      .slice(0, 60) || '未命名'
+  );
+}
+
+function createDocumentFromTemplate(template: DocTemplate, content: string, title: string): void {
+  if (!requireLicense()) return;
+  const fileName = `${templateDocumentBaseName(title, template.name)}.md`;
+  void showDocument(fileName, content, null, null, false).then(() => {
+    toast(t('已根据模板新建文档'), 'success');
+  });
+}
+
 async function loadSample(): Promise<void> {
   if (!requireLicense()) return;
   await showDocument('未命名.md', sampleDocument(), null, null);
@@ -4584,7 +4632,7 @@ settingInputs.forEach((input) => {
     }
     if (input instanceof HTMLInputElement && input.type === 'checkbox') {
       setSetting(key, input.checked);
-    } else if (key === 'customCss') {
+    } else if (key === 'customCss' || key === 'docTemplates') {
       setSetting(key, input.value);
     } else if (key === 'writingGoal') {
       setSetting(key, normalizeWritingGoal(Number(input.value)));
@@ -5004,6 +5052,10 @@ const baseRouteMenu = createMenuRouter({
 });
 
 function routeMenu(id: string): boolean {
+  if (id === 'new-from-template') {
+    newFromTemplateFlow();
+    return true;
+  }
   if (id === 'export-docx') {
     void exportWord();
     return true;
@@ -5044,6 +5096,12 @@ function routeMenu(id: string): boolean {
 function paletteCommands(): readonly PaletteCommand[] {
   return [
     { label: t('新建标签页'), hint: 'Ctrl N', keywords: 'new tab', run: () => routeMenu('new') },
+    {
+      label: t('从模板新建…'),
+      hint: '',
+      keywords: 'template new document weekly tech reading paper',
+      run: () => routeMenu('new-from-template'),
+    },
     { label: t('打开文件…'), hint: 'Ctrl O', keywords: 'open file', run: () => routeMenu('open') },
     {
       label: t('打开文件夹…'),

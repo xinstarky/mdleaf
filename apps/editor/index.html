@@ -32,6 +32,7 @@
         <button type="button" class="menu-trigger" aria-haspopup="menu" aria-expanded="false">文件</button>
         <div class="menu-popover popover" role="menu" aria-label="文件" hidden>
           <button type="button" class="menu-row" role="menuitem" data-menu-id="new"><span class="menu-check"></span><span class="menu-label">新建</span><span class="menu-accel">Ctrl N</span></button>
+          <button type="button" class="menu-row" role="menuitem" data-menu-id="new-from-template"><span class="menu-check"></span><span class="menu-label">从模板新建…</span></button>
           <button type="button" class="menu-row" role="menuitem" data-menu-id="open"><span class="menu-check"></span><span class="menu-label">打开…</span><span class="menu-accel">Ctrl O</span></button>
           <button type="button" class="menu-row desktop-only" role="menuitem" data-menu-id="open-folder"><span class="menu-check"></span><span class="menu-label">打开文件夹…</span></button>
           <button type="button" class="menu-row" role="menuitem" data-menu-id="close-tab"><span class="menu-check"></span><span class="menu-label">关闭标签页</span><span class="menu-accel">Ctrl W</span></button>
@@ -596,6 +597,13 @@
                 </div>
                 <input id="writing-goal" class="setting-input setting-input-number" type="number" min="0" max="1000000" step="50" data-setting="writingGoal" />
               </div>
+              <div class="setting-row setting-row-stack">
+                <div class="setting-label">
+                  <p>自定义文档模板</p>
+                  <small>每个模板以「=== 模板名 ===」开头；支持变量 {{title}}、{{date}}、{{time}}、{{datetime}}、{{year}}、{{month}}、{{day}}、{{weekday}} 以及任意自定义变量</small>
+                </div>
+                <textarea id="doc-templates" class="setting-input custom-css-input" data-setting="docTemplates" rows="5" placeholder="=== 会议记录 ===&#10;# {{title}}&#10;日期：{{date}}&#10;参会人：{{attendees}}" spellcheck="false"></textarea>
+              </div>
             </section>
           </section>
 
@@ -1088,6 +1096,20 @@
   </aside>
 
   
+  <dialog id="doc-template-dialog" class="dialog doc-template-dialog" aria-label="从模板新建">
+    <header class="dialog-head">
+      <h2>从模板新建</h2>
+      <button type="button" id="doc-template-close" class="icon-button" aria-label="关闭从模板新建"><span data-icon="x"></span></button>
+    </header>
+    <p class="export-theme-hint">选择模板并填写变量，创建一份新的 Markdown 文档；可在设置「编辑 → 自定义文档模板」中添加自己的模板。</p>
+    <div class="field"><label for="doc-template-select">模板</label><select id="doc-template-select" class="setting-input"></select></div>
+    <div id="doc-template-fields" class="doc-template-fields"></div>
+    <div class="dialog-actions">
+      <button type="button" id="doc-template-cancel" class="btn ghost">取消</button>
+      <button type="button" id="doc-template-run" class="btn primary">创建文档</button>
+    </div>
+  </dialog>
+
   <dialog id="export-theme-dialog" class="dialog export-theme-dialog" aria-label="导出主题 HTML">
     <header class="dialog-head">
       <h2>导出主题 HTML</h2>

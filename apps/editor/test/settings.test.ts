@@ -111,6 +111,23 @@ describe('settings', () => {
     expect(loadSettings().aiPrompts).toBe('');
   });
 
+  it('自定义文档模板缺省为空字符串，读取字符串并保留多行内容', () => {
+    expect(DEFAULT_SETTINGS.docTemplates).toBe('');
+    expect(loadSettings().docTemplates).toBe('');
+    localStorage.setItem(
+      'mdleaf.settings.v2',
+      JSON.stringify({
+        docTemplates: '  === 会议记录 ===\n# {{title}}\n日期：{{date}}\n参会人：{{attendees}}  ',
+      }),
+    );
+    expect(loadSettings().docTemplates).toBe(
+      '=== 会议记录 ===\n# {{title}}\n日期：{{date}}\n参会人：{{attendees}}',
+    );
+
+    localStorage.setItem('mdleaf.settings.v2', JSON.stringify({ docTemplates: 42 }));
+    expect(loadSettings().docTemplates).toBe('');
+  });
+
   it('工作区目录缺省为空字符串，非字符串回退默认并去除首尾空白', () => {
     expect(loadSettings().workspaceFolder).toBe('');
     localStorage.setItem(

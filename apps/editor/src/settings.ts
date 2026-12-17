@@ -74,6 +74,7 @@ export interface Settings {
   translateTarget: string;
   translateGlossary: string;
   aiPrompts: string;
+  docTemplates: string;
   workspaceFolder: string;
 }
 
@@ -110,6 +111,7 @@ export const DEFAULT_SETTINGS: Settings = {
   translateTarget: '',
   translateGlossary: '',
   aiPrompts: '',
+  docTemplates: '',
   workspaceFolder: '',
 };
 
@@ -181,6 +183,7 @@ function normalize(raw: unknown): Settings {
     translateTarget: asString(value.translateTarget, DEFAULT_SETTINGS.translateTarget),
     translateGlossary: asString(value.translateGlossary, DEFAULT_SETTINGS.translateGlossary),
     aiPrompts: asString(value.aiPrompts, DEFAULT_SETTINGS.aiPrompts),
+    docTemplates: typeof value.docTemplates === 'string' ? value.docTemplates.trim() : '',
     workspaceFolder: asString(value.workspaceFolder, DEFAULT_SETTINGS.workspaceFolder),
   };
 }

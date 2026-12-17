@@ -307,6 +307,7 @@ describe('设置弹窗结构', () => {
       'lintHints',
       'autosave',
       'writingGoal',
+      'docTemplates',
     ]);
 
     const general = document.querySelector('[data-settings-panel="general"]');

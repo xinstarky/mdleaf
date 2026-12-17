@@ -181,6 +181,12 @@ export const translateApiKeyInput: HTMLInputElement = byId<HTMLInputElement>('tr
 export const translateApiKeyToggle: HTMLButtonElement = byId<HTMLButtonElement>(
   'translate-api-key-toggle',
 );
+export const docTemplateDialog: HTMLDialogElement = byId<HTMLDialogElement>('doc-template-dialog');
+export const docTemplateClose: HTMLButtonElement = byId<HTMLButtonElement>('doc-template-close');
+export const docTemplateSelect: HTMLSelectElement = byId<HTMLSelectElement>('doc-template-select');
+export const docTemplateFields: HTMLElement = byId<HTMLElement>('doc-template-fields');
+export const docTemplateCancel: HTMLButtonElement = byId<HTMLButtonElement>('doc-template-cancel');
+export const docTemplateRun: HTMLButtonElement = byId<HTMLButtonElement>('doc-template-run');
 export const exportThemeDialog: HTMLDialogElement = byId<HTMLDialogElement>('export-theme-dialog');
 export const exportThemeClose: HTMLButtonElement = byId<HTMLButtonElement>('export-theme-close');
 export const exportThemeSelect: HTMLSelectElement = byId<HTMLSelectElement>('export-theme-select');
