@@ -1,6 +1,6 @@
 {
   "name": "@mdleaf/license-server",
-  "version": "1.1.0",
+  "version": "1.0.1",
   "private": true,
   "description": "Mdleaf license server, issuing CLI and signing key tooling",
   "license": "UNLICENSED",
