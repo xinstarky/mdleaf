@@ -55,8 +55,9 @@ const scriptHash = (body) => `sha256-${createHash('sha256').update(body, 'utf8')
 /**
  * default-src 'none' 让 object / frame / worker 等未列出的指令全部落到最严一档。
  * style 必须放 'unsafe-inline'：内联 <style> 与文档渲染出的 style 属性都依赖它。
- * connect-src 放行用户配置的翻译 / AI API（https 与本地 HTTP 服务，如 Ollama；
- * 草稿与会话走 IndexedDB，不受 CSP 约束），
+ * connect-src 放行用户配置的翻译 / AI API（https 与本地 HTTP 服务，如 Ollama），
+ * 以及授权服务 http://189.105.68.114:8787；
+ * 草稿与会话走 IndexedDB，不受 CSP 约束。
  * 翻译请求只在用户明确触发时发出。
  */
 const csp = [
@@ -65,7 +66,7 @@ const csp = [
   "style-src 'unsafe-inline'",
   "img-src 'self' data: blob: https:",
   "font-src 'self' data:",
-  "connect-src 'self' data: blob: https: http://localhost:* http://127.0.0.1:*",
+  "connect-src 'self' data: blob: https: http://localhost:* http://127.0.0.1:* http://189.105.68.114:8787",
   "base-uri 'none'",
   "form-action 'none'",
 ].join('; ');
