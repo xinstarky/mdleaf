@@ -1,4 +1,5 @@
-import { nameOf, type WorkspaceSearchMatch } from './bridge.js';
+import { joinPath, nameOf, type WorkspaceSearchMatch } from './bridge.js';
+import type { ContextMenuEntry } from './context-menu.js';
 import { errorMessage } from './errors.js';
 import { t } from './i18n.js';
 
@@ -10,6 +11,8 @@ export interface WorkspaceNode {
 }
 
 type WorkspaceNotifyKind = 'info' | 'success' | 'warning' | 'error';
+
+const DRAG_MIME = 'application/x-mdleaf-workspace-path';
 
 interface WorkspaceElements {
   panel: HTMLElement;
@@ -24,9 +27,24 @@ interface WorkspaceElements {
   searchResults: HTMLElement;
 }
 
+export interface WorkspacePromptOptions {
+  title: string;
+  label: string;
+  initial: string;
+  confirmLabel: string;
+}
+
 export interface WorkspaceControllerOptions extends WorkspaceElements {
   pickFolder: () => Promise<string | null>;
   listFiles: (root: string) => Promise<string[]>;
+  listDirs?: (root: string) => Promise<string[]>;
+  createFile?: (root: string, path: string) => Promise<void>;
+  createDir?: (root: string, path: string) => Promise<void>;
+  renameEntry?: (root: string, from: string, to: string) => Promise<void>;
+  deleteEntry?: (root: string, path: string) => Promise<void>;
+  promptText?: (options: WorkspacePromptOptions) => Promise<string | null>;
+  confirmAction?: (message: string, okText?: string, title?: string) => Promise<boolean>;
+  openMenu?: (x: number, y: number, entries: readonly ContextMenuEntry[]) => void;
   openFile: (path: string) => Promise<void> | void;
   searchWorkspace?: (
     root: string,
@@ -42,6 +60,7 @@ export interface WorkspaceController {
   openPicker(): Promise<boolean>;
   openFolder(root: string): Promise<boolean>;
   refresh(): Promise<void>;
+  refreshIfChanged(): Promise<boolean>;
   close(): void;
   setActiveFile(path: string | null): void;
   root(): string | null;
@@ -83,11 +102,85 @@ export function relativeToRoot(root: string, path: string): string | null {
   return segments.join('/');
 }
 
+/** 返回 child 相对 parent 的 `/` 分隔路径；不在 parent 内返回 null，等于 parent 时返回空串。 */
+function relativeUnder(parent: string, child: string): string | null {
+  if (parent.trim() === '' || child.trim() === '') return null;
+  const windows = isWindowsPath(parent) || isWindowsPath(child);
+  const parentNormalized = normalizePath(parent);
+  const childNormalized = normalizePath(child);
+  const parentKey = windows ? parentNormalized.toLowerCase() : parentNormalized;
+  const childKey = windows ? childNormalized.toLowerCase() : childNormalized;
+  if (childKey === parentKey) return '';
+  const prefix = parentNormalized.endsWith('/') ? parentNormalized : `${parentNormalized}/`;
+  const prefixKey = windows ? prefix.toLowerCase() : prefix;
+  if (!childKey.startsWith(prefixKey)) return null;
+  return childNormalized.slice(prefix.length);
+}
+
+function replacePathPrefix(path: string, from: string, to: string): string | null {
+  const remainder = relativeUnder(from, path);
+  if (remainder === null) return null;
+  if (remainder === '') return to;
+  return joinPath(to, remainder);
+}
+
 function joinUnderRoot(root: string, segments: readonly string[]): string {
   const separator = root.includes('\\') && !root.includes('/') ? '\\' : '/';
   const trimmed = root.replace(/[\\/]+$/u, '');
   if (trimmed === '') return `${separator}${segments.join(separator)}`;
   return [trimmed, ...segments].join(separator);
+}
+
+/** 去掉路径最后一段；根目录等无父级的情况返回空串 / 原样。 */
+export function parentOfPath(path: string): string {
+  const trimmed = path.replace(/[\\/]+$/u, '');
+  if (trimmed === '') return '';
+  const index = Math.max(trimmed.lastIndexOf('/'), trimmed.lastIndexOf('\\'));
+  if (index < 0) return '';
+  if (index === 0) return trimmed.slice(0, 1);
+  if (index === 2 && /^[A-Za-z]:[\\/]/u.test(trimmed)) return trimmed.slice(0, 3);
+  return trimmed.slice(0, index);
+}
+
+function extensionOfName(name: string): string {
+  const dot = name.lastIndexOf('.');
+  if (dot <= 0 || dot === name.length - 1) return '';
+  return name.slice(dot);
+}
+
+/**
+ * 校验并规范化工作区条目名称：
+ * - 空名、`.` / `..`、路径分隔符、控制字符与 Windows 非法字符均拒绝；
+ * - 去掉末尾的点与空格（仅由这些组成视为无效）；
+ * - 文件无扩展名时补 fallbackExtension（默认 `.md`），扩展名须在白名单内；
+ * - 文件夹不强制扩展名。
+ */
+export function validateWorkspaceEntryName(
+  input: string,
+  kind: 'file' | 'dir',
+  fallbackExtension = '.md',
+): string | null {
+  let name = input.trim().replace(/[. ]+$/u, '');
+  if (name === '' || name === '.' || name === '..') return null;
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: 控制字符本来就要拒绝
+  if (/[\\/:*?"<>|\u0000-\u001f\u007f]/u.test(name)) return null;
+  if (kind === 'dir') return name;
+
+  const lastDot = name.lastIndexOf('.');
+  const hasExtension = lastDot > 0 && lastDot < name.length - 1;
+  let extension: string;
+  if (!hasExtension) {
+    const rawFallback = fallbackExtension.trim();
+    const fallback =
+      rawFallback === '' ? '.md' : rawFallback.startsWith('.') ? rawFallback : `.${rawFallback}`;
+    name = `${name}${fallback}`;
+    extension = fallback.slice(1);
+  } else {
+    extension = name.slice(lastDot + 1);
+  }
+  const lower = extension.toLowerCase();
+  if (lower !== 'md' && lower !== 'markdown' && lower !== 'mdx' && lower !== 'txt') return null;
+  return name;
 }
 
 function sortNodes(nodes: WorkspaceNode[]): void {
@@ -107,9 +200,14 @@ interface DirNode extends WorkspaceNode {
 
 /**
  * 把工作区文件列表整理成按目录嵌套的树。
- * 只接受位于 root 内的文件；中间目录自动补全；同层目录在前、文件在后，按名称排序。
+ * 只接受位于 root 内的文件与目录；中间目录自动补全；空目录由 dirs 显式补充；
+ * 同层目录在前、文件在后，按名称排序。
  */
-export function buildWorkspaceTree(root: string, files: readonly string[]): WorkspaceNode[] {
+export function buildWorkspaceTree(
+  root: string,
+  files: readonly string[],
+  dirs: readonly string[] = [],
+): WorkspaceNode[] {
   const rootChildren: WorkspaceNode[] = [];
   const dirNodes = new Map<string, DirNode>();
   const seenFiles = new Set<string>();
@@ -134,6 +232,14 @@ export function buildWorkspaceTree(root: string, files: readonly string[]): Work
     }
     return children;
   };
+
+  for (const dir of dirs) {
+    const relative = relativeToRoot(root, dir);
+    if (relative === null) continue;
+    const segments = relative.split('/');
+    if (segments.some((segment) => segment === '' || segment === '.' || segment === '..')) continue;
+    ensureDirs(segments);
+  }
 
   for (const file of files) {
     const relative = relativeToRoot(root, file);
@@ -188,6 +294,39 @@ function findAncestors(
   return null;
 }
 
+function findNodeKind(nodes: readonly WorkspaceNode[], target: string): 'dir' | 'file' | null {
+  for (const node of nodes) {
+    if (samePath(node.path, target)) return node.kind;
+    if (node.children !== undefined) {
+      const found = findNodeKind(node.children, target);
+      if (found !== null) return found;
+    }
+  }
+  return null;
+}
+
+function collectTreePaths(nodes: readonly WorkspaceNode[]): string[] {
+  const paths: string[] = [];
+  const walk = (items: readonly WorkspaceNode[]): void => {
+    for (const node of items) {
+      paths.push(node.path);
+      if (node.children !== undefined) walk(node.children);
+    }
+  };
+  walk(nodes);
+  return paths.sort();
+}
+
+function sameTreePaths(left: readonly WorkspaceNode[], right: readonly WorkspaceNode[]): boolean {
+  const a = collectTreePaths(left);
+  const b = collectTreePaths(right);
+  if (a.length !== b.length) return false;
+  for (let index = 0; index < a.length; index += 1) {
+    if (a[index] !== b[index]) return false;
+  }
+  return true;
+}
+
 /** 侧栏工作区面板的渲染与交互；所有路径只通过 textContent 写入 DOM。 */
 export function createWorkspaceController(
   options: WorkspaceControllerOptions,
@@ -234,6 +373,10 @@ export function createWorkspaceController(
     searchStatus.hidden = message === '';
     if (tone === 'error') searchStatus.dataset.tone = 'error';
     else delete searchStatus.dataset.tone;
+  }
+
+  function notifyFailure(error: unknown): void {
+    options.notify?.(t('操作失败：{error}', { error: errorMessage(error) }), 'error');
   }
 
   function searchViewShown(): boolean {
@@ -372,6 +515,39 @@ export function createWorkspaceController(
     focusRow(path);
   }
 
+  function clearDropHighlight(): void {
+    tree.classList.remove('workspace-drop-target');
+    for (const element of tree.querySelectorAll<HTMLElement>('.workspace-drop-target')) {
+      element.classList.remove('workspace-drop-target');
+    }
+  }
+
+  function clearDragging(): void {
+    for (const element of tree.querySelectorAll<HTMLElement>('.dragging')) {
+      element.classList.remove('dragging');
+    }
+  }
+
+  function bindRowDrag(button: HTMLButtonElement, node: WorkspaceNode): void {
+    if (options.renameEntry === undefined) return;
+    button.draggable = true;
+    button.addEventListener('dragstart', (event) => {
+      const drag = event as DragEvent;
+      const dataTransfer = drag.dataTransfer;
+      if (dataTransfer === null || dataTransfer === undefined) return;
+      const relative =
+        rootPath === null ? node.name : (relativeToRoot(rootPath, node.path) ?? node.name);
+      dataTransfer.setData(DRAG_MIME, node.path);
+      dataTransfer.setData('text/plain', relative);
+      dataTransfer.effectAllowed = 'move';
+      button.classList.add('dragging');
+    });
+    button.addEventListener('dragend', () => {
+      button.classList.remove('dragging');
+      clearDropHighlight();
+    });
+  }
+
   function makeDirItem(node: WorkspaceNode, level: number): HTMLLIElement {
     const expanded = !collapsed.has(node.path);
     const item = document.createElement('li');
@@ -399,6 +575,7 @@ export function createWorkspaceController(
     button.title = relative ?? node.path;
     button.append(caret, label);
     button.addEventListener('click', () => toggleDirectory(node.path));
+    bindRowDrag(button, node);
     item.append(button);
 
     if (expanded && node.children !== undefined && node.children.length > 0) {
@@ -433,6 +610,7 @@ export function createWorkspaceController(
         /* 打开失败由调用方提示，这里只避免未处理的 Promise 拒绝 */
       });
     });
+    bindRowDrag(button, node);
     item.append(button);
     return item;
   }
@@ -448,6 +626,7 @@ export function createWorkspaceController(
   }
 
   function render(): void {
+    clearDropHighlight();
     tree.replaceChildren();
     if (rootPath === null) return;
     if (nodes.length === 0) {
@@ -460,14 +639,23 @@ export function createWorkspaceController(
     tree.append(makeList(nodes, 1));
   }
 
+  function listWorkspace(root: string): Promise<{ files: string[]; dirs: string[] }> {
+    const dirsPromise: Promise<string[]> =
+      options.listDirs === undefined ? Promise.resolve([]) : options.listDirs(root);
+    return Promise.all([options.listFiles(root), dirsPromise]).then(([files, dirs]) => ({
+      files,
+      dirs,
+    }));
+  }
+
   async function loadFolder(nextRoot: string): Promise<boolean> {
     const request = ++loadToken;
     try {
-      const files = await options.listFiles(nextRoot);
+      const { files, dirs } = await listWorkspace(nextRoot);
       if (request !== loadToken) return false;
       const changedRoot = rootPath !== nextRoot;
       rootPath = nextRoot;
-      nodes = buildWorkspaceTree(nextRoot, files);
+      nodes = buildWorkspaceTree(nextRoot, files, dirs);
       if (changedRoot) {
         collapsed.clear();
         if (activeFile !== null && relativeToRoot(nextRoot, activeFile) === null) {
@@ -520,9 +708,9 @@ export function createWorkspaceController(
     if (current === null) return;
     const request = ++loadToken;
     try {
-      const files = await options.listFiles(current);
+      const { files, dirs } = await listWorkspace(current);
       if (request !== loadToken || rootPath !== current) return;
-      nodes = buildWorkspaceTree(current, files);
+      nodes = buildWorkspaceTree(current, files, dirs);
       fileCount = countFiles(nodes);
       render();
       updateCountStatus();
@@ -531,6 +719,302 @@ export function createWorkspaceController(
       if (request !== loadToken || rootPath !== current) return;
       setStatus(t('刷新工作区失败：{error}', { error: errorMessage(error) }), 'error');
     }
+  }
+
+  async function refreshIfChanged(): Promise<boolean> {
+    const current = rootPath;
+    if (current === null) return false;
+    const request = loadToken;
+    try {
+      const { files, dirs } = await listWorkspace(current);
+      if (request !== loadToken || rootPath !== current) return false;
+      const nextNodes = buildWorkspaceTree(current, files, dirs);
+      if (sameTreePaths(nodes, nextNodes)) return false;
+      nodes = nextNodes;
+      fileCount = countFiles(nodes);
+      render();
+      updateCountStatus();
+      if (searchInput.value.trim() !== '') await runSearch();
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  async function createMarkdownFile(targetDir: string): Promise<void> {
+    const root = rootPath;
+    if (root === null || options.promptText === undefined || options.createFile === undefined) {
+      return;
+    }
+    let input: string | null;
+    try {
+      input = await options.promptText({
+        title: t('新建 Markdown 文件'),
+        label: t('文件名'),
+        initial: t('未命名.md'),
+        confirmLabel: t('创建'),
+      });
+    } catch (error) {
+      notifyFailure(error);
+      return;
+    }
+    if (input === null) return;
+    const name = validateWorkspaceEntryName(input, 'file', '.md');
+    if (name === null) {
+      options.notify?.(t('文件名无效：请使用 .md / .markdown / .mdx / .txt 结尾'), 'error');
+      return;
+    }
+    const targetPath = joinPath(targetDir, name);
+    try {
+      await options.createFile(root, targetPath);
+      await refresh();
+      try {
+        await Promise.resolve(options.openFile(targetPath));
+      } catch {
+        /* 打开失败由调用方提示 */
+      }
+    } catch (error) {
+      notifyFailure(error);
+    }
+  }
+
+  async function createFolder(targetDir: string): Promise<void> {
+    const root = rootPath;
+    if (root === null || options.promptText === undefined || options.createDir === undefined) {
+      return;
+    }
+    let input: string | null;
+    try {
+      input = await options.promptText({
+        title: t('新建文件夹'),
+        label: t('文件夹名'),
+        initial: t('新建文件夹'),
+        confirmLabel: t('创建'),
+      });
+    } catch (error) {
+      notifyFailure(error);
+      return;
+    }
+    if (input === null) return;
+    const name = validateWorkspaceEntryName(input, 'dir');
+    if (name === null) {
+      options.notify?.(t('文件名无效：请使用 .md / .markdown / .mdx / .txt 结尾'), 'error');
+      return;
+    }
+    const targetPath = joinPath(targetDir, name);
+    try {
+      await options.createDir(root, targetPath);
+      await refresh();
+    } catch (error) {
+      notifyFailure(error);
+    }
+  }
+
+  async function renameNode(kind: 'dir' | 'file', path: string): Promise<void> {
+    const root = rootPath;
+    if (root === null || options.promptText === undefined || options.renameEntry === undefined) {
+      return;
+    }
+    const oldName = nameOf(path);
+    const originalExtension = extensionOfName(oldName);
+    let input: string | null;
+    try {
+      input = await options.promptText({
+        title: t('重命名'),
+        label: t('新名称'),
+        initial: oldName,
+        confirmLabel: t('重命名'),
+      });
+    } catch (error) {
+      notifyFailure(error);
+      return;
+    }
+    if (input === null) return;
+    const name = validateWorkspaceEntryName(
+      input,
+      kind,
+      originalExtension === '' ? '.md' : originalExtension,
+    );
+    if (name === null) {
+      options.notify?.(t('文件名无效：请使用 .md / .markdown / .mdx / .txt 结尾'), 'error');
+      return;
+    }
+    if (name === oldName) return;
+    const parent = parentOfPath(path);
+    const newPath = joinPath(parent, name);
+    if (newPath === path) return;
+    try {
+      await options.renameEntry(root, path, newPath);
+      updateActiveAfterRename(path, newPath);
+      updateCollapsedAfterRename(path, newPath);
+      await refresh();
+    } catch (error) {
+      notifyFailure(error);
+    }
+  }
+
+  function updateActiveAfterRename(from: string, to: string): void {
+    if (activeFile === null) return;
+    const next = replacePathPrefix(activeFile, from, to);
+    if (next !== null) activeFile = next;
+  }
+
+  function updateCollapsedAfterRename(from: string, to: string): void {
+    const changes: Array<[string, string]> = [];
+    for (const dir of collapsed) {
+      const next = replacePathPrefix(dir, from, to);
+      if (next !== null && next !== dir) changes.push([dir, next]);
+    }
+    for (const [oldPath, newPath] of changes) {
+      collapsed.delete(oldPath);
+      collapsed.add(newPath);
+    }
+  }
+
+  async function deleteNode(kind: 'dir' | 'file', path: string): Promise<void> {
+    const root = rootPath;
+    if (root === null || options.confirmAction === undefined || options.deleteEntry === undefined) {
+      return;
+    }
+    const name = nameOf(path);
+    const message =
+      kind === 'file'
+        ? t('确定删除文件「{name}」吗？此操作不可恢复。', { name })
+        : t('确定删除文件夹「{name}」及其中的所有内容吗？此操作不可恢复。', { name });
+    let confirmed = false;
+    try {
+      confirmed = await options.confirmAction(message, t('删除'), t('删除'));
+    } catch (error) {
+      notifyFailure(error);
+      return;
+    }
+    if (!confirmed) return;
+    try {
+      await options.deleteEntry(root, path);
+      if (activeFile !== null && relativeUnder(path, activeFile) !== null) {
+        activeFile = null;
+      }
+      for (const dir of [...collapsed]) {
+        if (relativeUnder(path, dir) !== null) collapsed.delete(dir);
+      }
+      await refresh();
+    } catch (error) {
+      notifyFailure(error);
+    }
+  }
+
+  function expandTargetDirectory(targetDir: string): void {
+    for (const dir of [...collapsed]) {
+      if (relativeUnder(dir, targetDir) !== null) collapsed.delete(dir);
+    }
+  }
+
+  async function moveEntry(sourcePath: string, targetDir: string): Promise<void> {
+    const root = rootPath;
+    if (root === null || options.renameEntry === undefined) return;
+    if (relativeToRoot(root, sourcePath) === null) return;
+    if (!samePath(root, targetDir) && relativeToRoot(root, targetDir) === null) return;
+    const sourceParent = parentOfPath(sourcePath);
+    if (samePath(sourceParent, targetDir)) return;
+    const sourceKind = findNodeKind(nodes, sourcePath);
+    if (
+      sourceKind === 'dir' &&
+      (samePath(targetDir, sourcePath) || relativeUnder(sourcePath, targetDir) !== null)
+    ) {
+      return;
+    }
+    const name = nameOf(sourcePath);
+    const newPath = joinPath(targetDir, name);
+    if (samePath(newPath, sourcePath)) return;
+    try {
+      await options.renameEntry(root, sourcePath, newPath);
+      updateActiveAfterRename(sourcePath, newPath);
+      updateCollapsedAfterRename(sourcePath, newPath);
+      expandTargetDirectory(targetDir);
+      clearDropHighlight();
+      clearDragging();
+      await refresh();
+    } catch (error) {
+      clearDropHighlight();
+      clearDragging();
+      notifyFailure(error);
+    }
+  }
+
+  function directoryMenu(path: string): ContextMenuEntry[] {
+    return [
+      { label: t('新建 Markdown 文件…'), run: () => createMarkdownFile(path) },
+      { label: t('新建文件夹…'), run: () => createFolder(path) },
+      { label: t('重命名…'), run: () => renameNode('dir', path) },
+      { label: t('删除文件夹'), danger: true, run: () => deleteNode('dir', path) },
+      { label: t('刷新'), run: () => refresh() },
+    ];
+  }
+
+  function fileMenu(path: string): ContextMenuEntry[] {
+    return [
+      {
+        label: t('打开'),
+        run: () => {
+          try {
+            return Promise.resolve(options.openFile(path)).catch(() => {
+              /* 打开失败由调用方提示 */
+            });
+          } catch {
+            /* 同步抛错同样交给调用方提示 */
+            return undefined;
+          }
+        },
+      },
+      { label: t('重命名…'), run: () => renameNode('file', path) },
+      { label: t('删除文件'), danger: true, run: () => deleteNode('file', path) },
+    ];
+  }
+
+  function rootMenu(): ContextMenuEntry[] {
+    const root = rootPath;
+    return [
+      {
+        label: t('新建 Markdown 文件…'),
+        run: () => (root === null ? undefined : createMarkdownFile(root)),
+      },
+      {
+        label: t('新建文件夹…'),
+        run: () => (root === null ? undefined : createFolder(root)),
+      },
+      { label: t('刷新'), run: () => refresh() },
+    ];
+  }
+
+  function contextTarget(target: EventTarget | null): {
+    kind: 'dir' | 'file' | 'root';
+    path: string | null;
+  } {
+    if (!(target instanceof Element)) return { kind: 'root', path: null };
+    const row = target.closest<HTMLButtonElement>('button.workspace-row');
+    if (row === null) return { kind: 'root', path: null };
+    const dir = row.dataset.workspaceDir;
+    if (dir !== undefined) return { kind: 'dir', path: dir };
+    const file = row.dataset.workspaceFile;
+    if (file !== undefined) return { kind: 'file', path: file };
+    return { kind: 'root', path: null };
+  }
+
+  function dragHasWorkspaceData(event: DragEvent): boolean {
+    const dataTransfer = event.dataTransfer;
+    if (dataTransfer === null || dataTransfer === undefined) return false;
+    const types = dataTransfer.types;
+    if (types === undefined || types === null) return false;
+    try {
+      return Array.from(types).includes(DRAG_MIME);
+    } catch {
+      return false;
+    }
+  }
+
+  function dropRow(target: EventTarget | null): HTMLButtonElement | null {
+    if (!(target instanceof Element)) return null;
+    return target.closest<HTMLButtonElement>('button.workspace-row');
   }
 
   function setActiveFile(path: string | null): void {
@@ -552,6 +1036,8 @@ export function createWorkspaceController(
     activeFile = null;
     fileCount = 0;
     collapsed.clear();
+    clearDropHighlight();
+    clearDragging();
     clearSearch(true);
     tree.replaceChildren();
     panel.hidden = true;
@@ -580,10 +1066,64 @@ export function createWorkspaceController(
   refreshButton.addEventListener('click', () => void refresh());
   closeButton.addEventListener('click', () => close());
 
+  tree.addEventListener('contextmenu', (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    if (rootPath === null) return;
+    const target = contextTarget(event.target);
+    const entries =
+      target.kind === 'dir' && target.path !== null
+        ? directoryMenu(target.path)
+        : target.kind === 'file' && target.path !== null
+          ? fileMenu(target.path)
+          : rootMenu();
+    options.openMenu?.(event.clientX, event.clientY, entries);
+  });
+
+  tree.addEventListener('dragover', (event) => {
+    if (!dragHasWorkspaceData(event)) return;
+    const row = dropRow(event.target);
+    if (row !== null && row.dataset.workspaceDir === undefined) {
+      clearDropHighlight();
+      return;
+    }
+    event.preventDefault();
+    if (event.dataTransfer !== null) event.dataTransfer.dropEffect = 'move';
+    clearDropHighlight();
+    if (row !== null) row.classList.add('workspace-drop-target');
+    else tree.classList.add('workspace-drop-target');
+  });
+
+  tree.addEventListener('dragleave', (event) => {
+    const related = event.relatedTarget;
+    if (related instanceof Node && tree.contains(related)) return;
+    clearDropHighlight();
+  });
+
+  tree.addEventListener('drop', (event) => {
+    if (!dragHasWorkspaceData(event)) return;
+    event.preventDefault();
+    const row = dropRow(event.target);
+    const droppingOnFile = row !== null && row.dataset.workspaceDir === undefined;
+    const targetDir = droppingOnFile ? null : (row?.dataset.workspaceDir ?? rootPath);
+    const dataTransfer = event.dataTransfer;
+    clearDropHighlight();
+    clearDragging();
+    if (droppingOnFile || targetDir === null || targetDir === '' || rootPath === null) return;
+    let sourcePath = dataTransfer?.getData(DRAG_MIME) ?? '';
+    if (sourcePath === '') {
+      const relative = dataTransfer?.getData('text/plain') ?? '';
+      if (relative !== '') sourcePath = joinPath(rootPath, relative);
+    }
+    if (sourcePath === '') return;
+    void moveEntry(sourcePath, targetDir);
+  });
+
   return {
     openPicker,
     openFolder,
     refresh,
+    refreshIfChanged,
     close,
     setActiveFile,
     root: () => rootPath,

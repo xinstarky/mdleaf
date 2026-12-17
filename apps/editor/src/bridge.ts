@@ -110,6 +110,68 @@ export async function desktopListWorkspace(root: string): Promise<string[]> {
   return listed.filter((entry): entry is string => typeof entry === 'string');
 }
 
+export async function desktopListWorkspaceDirs(root: string): Promise<string[]> {
+  const call = invoke();
+  if (call === null) throw new Error(t('当前不是桌面环境'));
+  const listed = await call<unknown>('list_workspace_dirs', { root });
+  if (!Array.isArray(listed)) return [];
+  return listed.filter((entry): entry is string => typeof entry === 'string');
+}
+
+export async function desktopCreateWorkspaceFile(
+  root: string,
+  path: string,
+  contents = '',
+): Promise<void> {
+  const call = invoke();
+  if (call === null) throw new Error(t('当前不是桌面环境'));
+  await call('workspace_create_file', { root, path, contents });
+}
+
+export async function desktopCreateWorkspaceDir(root: string, path: string): Promise<void> {
+  const call = invoke();
+  if (call === null) throw new Error(t('当前不是桌面环境'));
+  await call('workspace_create_dir', { root, path });
+}
+
+export async function desktopRenameWorkspaceEntry(
+  root: string,
+  from: string,
+  to: string,
+): Promise<void> {
+  const call = invoke();
+  if (call === null) throw new Error(t('当前不是桌面环境'));
+  await call('workspace_rename_entry', { root, from, to });
+}
+
+export async function desktopDeleteWorkspaceEntry(root: string, path: string): Promise<void> {
+  const call = invoke();
+  if (call === null) throw new Error(t('当前不是桌面环境'));
+  await call('workspace_delete_entry', { root, path });
+}
+
+export interface FileStamp {
+  modifiedMs: number;
+  size: number;
+}
+
+export async function desktopFileStamp(path: string): Promise<FileStamp | null> {
+  const call = invoke();
+  if (call === null) return null;
+  try {
+    const stamp = await call<unknown>('file_stamp', { path });
+    if (typeof stamp !== 'object' || stamp === null) return null;
+    const record = stamp as Record<string, unknown>;
+    const rawModified = record.modified_ms ?? record.modifiedMs;
+    const size = record.size;
+    if (typeof rawModified !== 'number' || !Number.isFinite(rawModified)) return null;
+    if (typeof size !== 'number' || !Number.isFinite(size)) return null;
+    return { modifiedMs: rawModified, size };
+  } catch {
+    return null;
+  }
+}
+
 export interface WorkspaceSearchMatch {
   path: string;
   line: number;

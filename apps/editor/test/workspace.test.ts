@@ -1,12 +1,16 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { WorkspaceSearchMatch } from '../src/bridge.js';
+import type { ContextMenuEntry } from '../src/context-menu.js';
 import { setUiLanguage } from '../src/i18n.js';
 import {
   buildWorkspaceTree,
   createWorkspaceController,
+  parentOfPath,
   relativeToRoot,
+  validateWorkspaceEntryName,
   type WorkspaceNode,
+  type WorkspacePromptOptions,
 } from '../src/workspace.js';
 
 afterEach(() => {
@@ -109,6 +113,20 @@ function setup(withOpenAtLine = true) {
   const openFileAtLine = vi.fn((_path: string, _line: number): void => {});
   const onFolderChange = vi.fn((_root: string | null): void => {});
   const notify = vi.fn((_message: string, _kind?: string): void => {});
+  const listDirs = vi.fn(async (_root: string): Promise<string[]> => []);
+  const createFile = vi.fn(async (_root: string, _path: string): Promise<void> => {});
+  const createDir = vi.fn(async (_root: string, _path: string): Promise<void> => {});
+  const renameEntry = vi.fn(async (_root: string, _from: string, _to: string): Promise<void> => {});
+  const deleteEntry = vi.fn(async (_root: string, _path: string): Promise<void> => {});
+  const promptText = vi.fn(
+    async (_options: WorkspacePromptOptions): Promise<string | null> => null,
+  );
+  const confirmAction = vi.fn(
+    async (_message: string, _okText?: string, _title?: string): Promise<boolean> => false,
+  );
+  const openMenu = vi.fn(
+    (_x: number, _y: number, _entries: readonly ContextMenuEntry[]): void => {},
+  );
   const controller = createWorkspaceController({
     panel,
     title,
@@ -122,6 +140,14 @@ function setup(withOpenAtLine = true) {
     searchResults,
     pickFolder,
     listFiles,
+    listDirs,
+    createFile,
+    createDir,
+    renameEntry,
+    deleteEntry,
+    promptText,
+    confirmAction,
+    openMenu,
     openFile,
     searchWorkspace,
     ...(withOpenAtLine ? { openFileAtLine } : {}),
@@ -141,6 +167,14 @@ function setup(withOpenAtLine = true) {
     searchResults,
     pickFolder,
     listFiles,
+    listDirs,
+    createFile,
+    createDir,
+    renameEntry,
+    deleteEntry,
+    promptText,
+    confirmAction,
+    openMenu,
     openFile,
     searchWorkspace,
     openFileAtLine,
@@ -576,5 +610,502 @@ describe('workspace search', () => {
     expect(ctx.searchWorkspace).not.toHaveBeenCalled();
     expect(ctx.tree.hidden).toBe(false);
     expect(ctx.searchResults.hidden).toBe(true);
+  });
+});
+
+describe('buildWorkspaceTree 显式目录列表', () => {
+  it('包含空目录、嵌套目录并忽略 root 外与重复目录', () => {
+    const tree = buildWorkspaceTree(
+      '/docs',
+      ['/docs/a.md'],
+      ['/docs/empty', '/docs/notes/deep', '/docs/empty', '/other/out', '/docs/../bad', '/docs'],
+    );
+    expect(names(tree)).toEqual(['dir:empty', 'dir:notes', 'file:a.md']);
+    const empty = tree[0]!;
+    expect(empty.path).toBe('/docs/empty');
+    expect(empty.children).toEqual([]);
+    const notes = tree[1]!;
+    expect(notes.path).toBe('/docs/notes');
+    expect(names(notes.children ?? [])).toEqual(['dir:deep']);
+    expect(notes.children?.[0]?.path).toBe('/docs/notes/deep');
+    expect(notes.children?.[0]?.children).toEqual([]);
+  });
+});
+
+describe('validateWorkspaceEntryName 与 parentOfPath', () => {
+  it('拒绝空值、非法字符、路径分隔符与点号', () => {
+    expect(validateWorkspaceEntryName('', 'file')).toBeNull();
+    expect(validateWorkspaceEntryName('   ', 'file')).toBeNull();
+    expect(validateWorkspaceEntryName('.', 'file')).toBeNull();
+    expect(validateWorkspaceEntryName('..', 'dir')).toBeNull();
+    expect(validateWorkspaceEntryName('a/b', 'file')).toBeNull();
+    expect(validateWorkspaceEntryName('a\\b', 'file')).toBeNull();
+    expect(validateWorkspaceEntryName('a<b>.md', 'file')).toBeNull();
+    expect(validateWorkspaceEntryName('a:b.md', 'file')).toBeNull();
+    expect(validateWorkspaceEntryName('a|b.md', 'file')).toBeNull();
+    expect(validateWorkspaceEntryName('a\u0001.md', 'file')).toBeNull();
+    expect(validateWorkspaceEntryName('...', 'file')).toBeNull();
+    expect(validateWorkspaceEntryName('folder/', 'dir')).toBeNull();
+  });
+
+  it('文件补全默认扩展名并校验白名单，保留已有合法扩展名', () => {
+    expect(validateWorkspaceEntryName('笔记', 'file')).toBe('笔记.md');
+    expect(validateWorkspaceEntryName('笔记', 'file', '.markdown')).toBe('笔记.markdown');
+    expect(validateWorkspaceEntryName('笔记', 'file', 'mdx')).toBe('笔记.mdx');
+    expect(validateWorkspaceEntryName('notes.MD', 'file')).toBe('notes.MD');
+    expect(validateWorkspaceEntryName('notes.txt', 'file')).toBe('notes.txt');
+    expect(validateWorkspaceEntryName('notes.markdown', 'file')).toBe('notes.markdown');
+    expect(validateWorkspaceEntryName('notes.exe', 'file')).toBeNull();
+    expect(validateWorkspaceEntryName('notes.', 'file')).toBe('notes.md');
+    expect(validateWorkspaceEntryName('notes.  ', 'file')).toBe('notes.md');
+  });
+
+  it('目录不强制扩展名', () => {
+    expect(validateWorkspaceEntryName('我的文件夹', 'dir')).toBe('我的文件夹');
+    expect(validateWorkspaceEntryName('folder.name', 'dir')).toBe('folder.name');
+    expect(validateWorkspaceEntryName('folder. ', 'dir')).toBe('folder');
+  });
+
+  it('parentOfPath 支持 / 与 \\', () => {
+    expect(parentOfPath('/docs/notes/a.md')).toBe('/docs/notes');
+    expect(parentOfPath('/docs')).toBe('/');
+    expect(parentOfPath('C:\\Notes\\a.md')).toBe('C:\\Notes');
+    expect(parentOfPath('a.md')).toBe('');
+  });
+});
+
+type MenuItem = Extract<ContextMenuEntry, { label: string }>;
+
+function menuItems(entries: readonly ContextMenuEntry[]): MenuItem[] {
+  return entries.filter((entry): entry is MenuItem => 'label' in entry);
+}
+
+function menuLabels(entries: readonly ContextMenuEntry[]): string[] {
+  return menuItems(entries).map((entry) => entry.label);
+}
+
+async function runMenu(entries: readonly ContextMenuEntry[], label: string): Promise<void> {
+  const item = menuItems(entries).find((entry) => entry.label === label);
+  expect(item).toBeDefined();
+  await item?.run();
+}
+
+function contextMenuAt(
+  ctx: ReturnType<typeof setup>,
+  target: Element,
+): readonly ContextMenuEntry[] {
+  const event = new MouseEvent('contextmenu', {
+    bubbles: true,
+    cancelable: true,
+    clientX: 12,
+    clientY: 34,
+  });
+  target.dispatchEvent(event);
+  expect(event.defaultPrevented).toBe(true);
+  const call = ctx.openMenu.mock.calls.at(-1);
+  expect(call?.[0]).toBe(12);
+  expect(call?.[1]).toBe(34);
+  return call?.[2] ?? [];
+}
+
+interface FakeDataTransfer {
+  readonly types: string[];
+  effectAllowed: string;
+  dropEffect: string;
+  setData(type: string, value: string): void;
+  getData(type: string): string;
+}
+
+function fakeDataTransfer(): FakeDataTransfer {
+  const store = new Map<string, string>();
+  return {
+    get types(): string[] {
+      return [...store.keys()];
+    },
+    effectAllowed: 'none',
+    dropEffect: 'none',
+    setData(type: string, value: string): void {
+      store.set(type, value);
+    },
+    getData(type: string): string {
+      return store.get(type) ?? '';
+    },
+  };
+}
+
+function dragEvent(type: string, dataTransfer: FakeDataTransfer): Event {
+  const event = new Event(type, { bubbles: true, cancelable: true });
+  Object.defineProperty(event, 'dataTransfer', { value: dataTransfer, configurable: true });
+  return event;
+}
+
+function dirButton(ctx: ReturnType<typeof setup>, path: string): HTMLButtonElement {
+  const button = ctx.tree.querySelector<HTMLButtonElement>(
+    `button.workspace-row[data-workspace-dir="${path}"]`,
+  );
+  expect(button).not.toBeNull();
+  return button!;
+}
+
+function fileButton(ctx: ReturnType<typeof setup>, path: string): HTMLButtonElement {
+  const button = ctx.tree.querySelector<HTMLButtonElement>(
+    `button.workspace-row[data-workspace-file="${path}"]`,
+  );
+  expect(button).not.toBeNull();
+  return button!;
+}
+
+describe('workspace 右键菜单', () => {
+  it('目录、文件与空白区域展示各自的菜单项', async () => {
+    const ctx = setup();
+    ctx.listFiles.mockResolvedValue(['/docs/notes/a.md', '/docs/zeta.md']);
+    ctx.listDirs.mockResolvedValue(['/docs/notes', '/docs/empty']);
+    await ctx.controller.openFolder('/docs');
+
+    const dirEntries = contextMenuAt(ctx, dirButton(ctx, '/docs/notes'));
+    expect(menuLabels(dirEntries)).toEqual([
+      '新建 Markdown 文件…',
+      '新建文件夹…',
+      '重命名…',
+      '删除文件夹',
+      '刷新',
+    ]);
+    expect(menuItems(dirEntries).find((entry) => entry.label === '删除文件夹')?.danger).toBe(true);
+
+    const fileEntries = contextMenuAt(ctx, fileButton(ctx, '/docs/zeta.md'));
+    expect(menuLabels(fileEntries)).toEqual(['打开', '重命名…', '删除文件']);
+    expect(menuItems(fileEntries).find((entry) => entry.label === '删除文件')?.danger).toBe(true);
+
+    const rootEntries = contextMenuAt(ctx, ctx.tree);
+    expect(menuLabels(rootEntries)).toEqual(['新建 Markdown 文件…', '新建文件夹…', '刷新']);
+  });
+});
+
+describe('workspace 文件管理操作', () => {
+  it('新建 Markdown 文件：补全 .md、调用后端、刷新并打开', async () => {
+    const ctx = setup();
+    ctx.listFiles.mockResolvedValue(['/docs/notes/a.md']);
+    ctx.listDirs.mockResolvedValue(['/docs/notes', '/docs/empty']);
+    ctx.promptText.mockResolvedValue('笔记');
+    await ctx.controller.openFolder('/docs');
+    const callsBefore = ctx.listFiles.mock.calls.length;
+
+    const entries = contextMenuAt(ctx, dirButton(ctx, '/docs/notes'));
+    await runMenu(entries, '新建 Markdown 文件…');
+
+    expect(ctx.promptText).toHaveBeenCalledWith({
+      title: '新建 Markdown 文件',
+      label: '文件名',
+      initial: '未命名.md',
+      confirmLabel: '创建',
+    });
+    expect(ctx.createFile).toHaveBeenCalledWith('/docs', '/docs/notes/笔记.md');
+    expect(ctx.listFiles.mock.calls.length).toBeGreaterThan(callsBefore);
+    expect(ctx.openFile).toHaveBeenCalledWith('/docs/notes/笔记.md');
+  });
+
+  it('新建 Markdown 文件：非法名称不调用后端并提示错误', async () => {
+    const ctx = setup();
+    ctx.listFiles.mockResolvedValue(['/docs/a.md']);
+    ctx.promptText.mockResolvedValue('bad.exe');
+    await ctx.controller.openFolder('/docs');
+
+    const entries = contextMenuAt(ctx, ctx.tree);
+    await runMenu(entries, '新建 Markdown 文件…');
+
+    expect(ctx.createFile).not.toHaveBeenCalled();
+    expect(ctx.notify).toHaveBeenCalledWith(
+      '文件名无效：请使用 .md / .markdown / .mdx / .txt 结尾',
+      'error',
+    );
+  });
+
+  it('新建 Markdown 文件：取消提示不操作', async () => {
+    const ctx = setup();
+    ctx.listFiles.mockResolvedValue(['/docs/a.md']);
+    ctx.promptText.mockResolvedValue(null);
+    await ctx.controller.openFolder('/docs');
+
+    await runMenu(contextMenuAt(ctx, ctx.tree), '新建 Markdown 文件…');
+    expect(ctx.createFile).not.toHaveBeenCalled();
+  });
+
+  it('新建文件夹：调用 createDir 并刷新列表', async () => {
+    const ctx = setup();
+    ctx.listFiles.mockResolvedValue(['/docs/a.md']);
+    ctx.listDirs.mockResolvedValue([]);
+    ctx.promptText.mockResolvedValue('子目录');
+    await ctx.controller.openFolder('/docs');
+    const callsBefore = ctx.listDirs.mock.calls.length;
+
+    await runMenu(contextMenuAt(ctx, ctx.tree), '新建文件夹…');
+
+    expect(ctx.promptText).toHaveBeenCalledWith({
+      title: '新建文件夹',
+      label: '文件夹名',
+      initial: '新建文件夹',
+      confirmLabel: '创建',
+    });
+    expect(ctx.createDir).toHaveBeenCalledWith('/docs', '/docs/子目录');
+    expect(ctx.listDirs.mock.calls.length).toBeGreaterThan(callsBefore);
+  });
+
+  it('重命名文件：无扩展名自动补原扩展名并更新 activeFile 前缀', async () => {
+    const ctx = setup();
+    ctx.listFiles.mockResolvedValue(['/docs/notes/a.md', '/docs/zeta.md']);
+    ctx.listDirs.mockResolvedValue(['/docs/notes']);
+    await ctx.controller.openFolder('/docs');
+    ctx.controller.setActiveFile('/docs/notes/a.md');
+    ctx.promptText.mockResolvedValue('renamed');
+    ctx.listFiles.mockResolvedValue(['/docs/notes/renamed.md', '/docs/zeta.md']);
+
+    const entries = contextMenuAt(ctx, fileButton(ctx, '/docs/notes/a.md'));
+    await runMenu(entries, '重命名…');
+
+    expect(ctx.promptText).toHaveBeenCalledWith({
+      title: '重命名',
+      label: '新名称',
+      initial: 'a.md',
+      confirmLabel: '重命名',
+    });
+    expect(ctx.renameEntry).toHaveBeenCalledWith(
+      '/docs',
+      '/docs/notes/a.md',
+      '/docs/notes/renamed.md',
+    );
+    const active = ctx.tree.querySelector<HTMLButtonElement>('.workspace-file.active');
+    expect(active?.dataset.workspaceFile).toBe('/docs/notes/renamed.md');
+  });
+
+  it('重命名目录：更新 activeFile 与折叠前缀', async () => {
+    const ctx = setup();
+    ctx.listFiles.mockResolvedValue(['/docs/notes/a.md']);
+    ctx.listDirs.mockResolvedValue(['/docs/notes']);
+    await ctx.controller.openFolder('/docs');
+    ctx.controller.setActiveFile('/docs/notes/a.md');
+    // 折叠 notes 目录，重命名后仍保持折叠
+    dirButton(ctx, '/docs/notes').click();
+    expect(dirButton(ctx, '/docs/notes').getAttribute('aria-expanded')).toBe('false');
+    ctx.promptText.mockResolvedValue('renamed');
+    ctx.listFiles.mockResolvedValue(['/docs/renamed/a.md']);
+    ctx.listDirs.mockResolvedValue(['/docs/renamed']);
+
+    const entries = contextMenuAt(ctx, dirButton(ctx, '/docs/notes'));
+    await runMenu(entries, '重命名…');
+
+    expect(ctx.renameEntry).toHaveBeenCalledWith('/docs', '/docs/notes', '/docs/renamed');
+    expect(dirButton(ctx, '/docs/renamed').getAttribute('aria-expanded')).toBe('false');
+    // 展开后可见且 active 状态保留
+    dirButton(ctx, '/docs/renamed').click();
+    const active = ctx.tree.querySelector<HTMLButtonElement>('.workspace-file.active');
+    expect(active?.dataset.workspaceFile).toBe('/docs/renamed/a.md');
+  });
+
+  it('重命名输入未变化时不调用后端', async () => {
+    const ctx = setup();
+    ctx.listFiles.mockResolvedValue(['/docs/a.md']);
+    ctx.promptText.mockResolvedValue('a.md');
+    await ctx.controller.openFolder('/docs');
+
+    await runMenu(contextMenuAt(ctx, fileButton(ctx, '/docs/a.md')), '重命名…');
+    expect(ctx.renameEntry).not.toHaveBeenCalled();
+  });
+
+  it('删除文件：取消不操作，确认后删除、刷新并清除 activeFile', async () => {
+    const ctx = setup();
+    ctx.listFiles.mockResolvedValue(['/docs/a.md', '/docs/zeta.md']);
+    await ctx.controller.openFolder('/docs');
+    ctx.controller.setActiveFile('/docs/a.md');
+
+    ctx.confirmAction.mockResolvedValueOnce(false);
+    await runMenu(contextMenuAt(ctx, fileButton(ctx, '/docs/a.md')), '删除文件');
+    expect(ctx.deleteEntry).not.toHaveBeenCalled();
+    expect(ctx.confirmAction).toHaveBeenLastCalledWith(
+      '确定删除文件「a.md」吗？此操作不可恢复。',
+      '删除',
+      '删除',
+    );
+
+    ctx.confirmAction.mockResolvedValueOnce(true);
+    ctx.listFiles.mockResolvedValue(['/docs/zeta.md']);
+    await runMenu(contextMenuAt(ctx, fileButton(ctx, '/docs/a.md')), '删除文件');
+    expect(ctx.deleteEntry).toHaveBeenCalledWith('/docs', '/docs/a.md');
+    expect(ctx.tree.querySelector('.workspace-file.active')).toBeNull();
+  });
+
+  it('删除文件夹：确认文案包含目录名并调用 deleteEntry', async () => {
+    const ctx = setup();
+    ctx.listFiles.mockResolvedValue(['/docs/notes/a.md']);
+    ctx.listDirs.mockResolvedValue(['/docs/notes']);
+    await ctx.controller.openFolder('/docs');
+    ctx.confirmAction.mockResolvedValueOnce(true);
+    ctx.listFiles.mockResolvedValue([]);
+    ctx.listDirs.mockResolvedValue([]);
+
+    await runMenu(contextMenuAt(ctx, dirButton(ctx, '/docs/notes')), '删除文件夹');
+
+    expect(ctx.confirmAction).toHaveBeenCalledWith(
+      '确定删除文件夹「notes」及其中的所有内容吗？此操作不可恢复。',
+      '删除',
+      '删除',
+    );
+    expect(ctx.deleteEntry).toHaveBeenCalledWith('/docs', '/docs/notes');
+  });
+
+  it('操作失败时通知错误而不抛出', async () => {
+    const ctx = setup();
+    ctx.listFiles.mockResolvedValue(['/docs/a.md']);
+    ctx.promptText.mockResolvedValue('b');
+    ctx.createFile.mockRejectedValueOnce(new Error('boom'));
+    await ctx.controller.openFolder('/docs');
+
+    await runMenu(contextMenuAt(ctx, ctx.tree), '新建 Markdown 文件…');
+    expect(ctx.notify).toHaveBeenCalledWith('操作失败：boom', 'error');
+  });
+});
+
+describe('workspace 拖拽移动', () => {
+  it('把文件拖到目录调用 renameEntry 并刷新', async () => {
+    const ctx = setup();
+    ctx.listFiles.mockResolvedValue(['/docs/a.md', '/docs/notes/b.md']);
+    ctx.listDirs.mockResolvedValue(['/docs/notes', '/docs/empty']);
+    await ctx.controller.openFolder('/docs');
+    const source = fileButton(ctx, '/docs/a.md');
+    const target = dirButton(ctx, '/docs/notes');
+    expect(source.draggable).toBe(true);
+    expect(target.draggable).toBe(true);
+
+    const dataTransfer = fakeDataTransfer();
+    source.dispatchEvent(dragEvent('dragstart', dataTransfer));
+    expect(dataTransfer.getData('application/x-mdleaf-workspace-path')).toBe('/docs/a.md');
+    expect(dataTransfer.getData('text/plain')).toBe('a.md');
+    expect(dataTransfer.effectAllowed).toBe('move');
+    expect(source.classList.contains('dragging')).toBe(true);
+
+    const over = dragEvent('dragover', dataTransfer);
+    target.dispatchEvent(over);
+    expect(over.defaultPrevented).toBe(true);
+    expect(dataTransfer.dropEffect).toBe('move');
+    expect(target.classList.contains('workspace-drop-target')).toBe(true);
+
+    ctx.listFiles.mockResolvedValue(['/docs/notes/a.md', '/docs/notes/b.md']);
+    const drop = dragEvent('drop', dataTransfer);
+    target.dispatchEvent(drop);
+    expect(drop.defaultPrevented).toBe(true);
+    await vi.waitFor(() => {
+      expect(ctx.renameEntry).toHaveBeenCalledWith('/docs', '/docs/a.md', '/docs/notes/a.md');
+    });
+    await vi.waitFor(() => {
+      expect(ctx.listFiles.mock.calls.length).toBeGreaterThanOrEqual(2);
+    });
+    expect(ctx.tree.querySelector('.workspace-drop-target')).toBeNull();
+  });
+
+  it('拖到空白区域移动到 root', async () => {
+    const ctx = setup();
+    ctx.listFiles.mockResolvedValue(['/docs/notes/b.md']);
+    ctx.listDirs.mockResolvedValue(['/docs/notes']);
+    await ctx.controller.openFolder('/docs');
+    const source = fileButton(ctx, '/docs/notes/b.md');
+    const dataTransfer = fakeDataTransfer();
+    source.dispatchEvent(dragEvent('dragstart', dataTransfer));
+
+    const over = dragEvent('dragover', dataTransfer);
+    ctx.tree.dispatchEvent(over);
+    expect(over.defaultPrevented).toBe(true);
+    expect(ctx.tree.classList.contains('workspace-drop-target')).toBe(true);
+
+    ctx.tree.dispatchEvent(dragEvent('drop', dataTransfer));
+    await vi.waitFor(() => {
+      expect(ctx.renameEntry).toHaveBeenCalledWith('/docs', '/docs/notes/b.md', '/docs/b.md');
+    });
+  });
+
+  it('拖到原目录或文件行不触发移动', async () => {
+    const ctx = setup();
+    ctx.listFiles.mockResolvedValue(['/docs/a.md']);
+    await ctx.controller.openFolder('/docs');
+    const source = fileButton(ctx, '/docs/a.md');
+    const dataTransfer = fakeDataTransfer();
+    source.dispatchEvent(dragEvent('dragstart', dataTransfer));
+
+    const overRoot = dragEvent('dragover', dataTransfer);
+    ctx.tree.dispatchEvent(overRoot);
+    ctx.tree.dispatchEvent(dragEvent('drop', dataTransfer));
+    await Promise.resolve();
+    expect(ctx.renameEntry).not.toHaveBeenCalled();
+
+    const overFile = dragEvent('dragover', dataTransfer);
+    source.dispatchEvent(overFile);
+    expect(overFile.defaultPrevented).toBe(false);
+  });
+
+  it('拖目录进自身或子孙目录被忽略', async () => {
+    const ctx = setup();
+    ctx.listFiles.mockResolvedValue(['/docs/notes/b.md']);
+    ctx.listDirs.mockResolvedValue(['/docs/notes', '/docs/notes/deep']);
+    await ctx.controller.openFolder('/docs');
+    const notes = dirButton(ctx, '/docs/notes');
+    const deep = dirButton(ctx, '/docs/notes/deep');
+    const dataTransfer = fakeDataTransfer();
+    notes.dispatchEvent(dragEvent('dragstart', dataTransfer));
+
+    notes.dispatchEvent(dragEvent('dragover', dataTransfer));
+    notes.dispatchEvent(dragEvent('drop', dataTransfer));
+    deep.dispatchEvent(dragEvent('dragover', dataTransfer));
+    deep.dispatchEvent(dragEvent('drop', dataTransfer));
+    await Promise.resolve();
+    expect(ctx.renameEntry).not.toHaveBeenCalled();
+  });
+});
+
+describe('workspace 外部刷新与目录列表', () => {
+  it('loadFolder 与 refresh 共用 listDirs 并渲染空目录', async () => {
+    const ctx = setup();
+    ctx.listFiles.mockResolvedValue([]);
+    ctx.listDirs.mockResolvedValue(['/docs/empty']);
+    await ctx.controller.openFolder('/docs');
+
+    expect(ctx.listDirs).toHaveBeenCalledWith('/docs');
+    const dir = dirButton(ctx, '/docs/empty');
+    expect(dir.querySelector('.workspace-label')?.textContent).toBe('empty');
+    expect(dir.title).toBe('empty');
+    expect(ctx.tree.querySelector('.workspace-empty')).toBeNull();
+    expect(ctx.status.hidden).toBe(true);
+
+    await ctx.controller.refresh();
+    expect(ctx.listDirs).toHaveBeenCalledTimes(2);
+  });
+
+  it('refreshIfChanged 在列表不变时返回 false 且不重绘，变化时更新树', async () => {
+    const ctx = setup();
+    ctx.listFiles.mockResolvedValue(['/docs/a.md']);
+    ctx.listDirs.mockResolvedValue([]);
+    await ctx.controller.openFolder('/docs');
+    const firstButton = fileButton(ctx, '/docs/a.md');
+
+    await expect(ctx.controller.refreshIfChanged()).resolves.toBe(false);
+    expect(fileButton(ctx, '/docs/a.md')).toBe(firstButton);
+
+    ctx.listFiles.mockResolvedValue(['/docs/a.md', '/docs/b.md']);
+    await expect(ctx.controller.refreshIfChanged()).resolves.toBe(true);
+    expect(ctx.tree.querySelectorAll('.workspace-file').length).toBe(2);
+    expect(ctx.status.textContent).toBe('2 个文件');
+
+    ctx.listDirs.mockResolvedValue(['/docs/empty']);
+    await expect(ctx.controller.refreshIfChanged()).resolves.toBe(true);
+    expect(dirButton(ctx, '/docs/empty')).not.toBeNull();
+
+    ctx.listFiles.mockResolvedValue(['/docs/b.md']);
+    ctx.listDirs.mockResolvedValue([]);
+    await expect(ctx.controller.refreshIfChanged()).resolves.toBe(true);
+    expect(ctx.tree.querySelectorAll('.workspace-file').length).toBe(1);
+    expect(ctx.tree.querySelector('.workspace-dir')).toBeNull();
+  });
+
+  it('没有工作区时 refreshIfChanged 返回 false', async () => {
+    const ctx = setup();
+    await expect(ctx.controller.refreshIfChanged()).resolves.toBe(false);
+    expect(ctx.listFiles).not.toHaveBeenCalled();
   });
 });

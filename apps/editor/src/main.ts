@@ -19,15 +19,21 @@ import { type BlockAnchor, blockAnchors, blockAnchorsOf } from './anchors.js';
 import { createBatchTranslateDialog } from './batch-translate-dialog.js';
 import { bilingualFileName, buildBilingualHtml } from './bilingual-export.js';
 import {
+  desktopCreateWorkspaceDir,
+  desktopCreateWorkspaceFile,
+  desktopDeleteWorkspaceEntry,
+  desktopFileStamp,
   desktopHideWindow,
   desktopInitialFile,
   desktopListen,
   desktopListWorkspace,
+  desktopListWorkspaceDirs,
   desktopOnFileDrop,
   desktopOnThemeChanged,
   desktopOpen,
   desktopPickFolder,
   desktopRead,
+  desktopRenameWorkspaceEntry,
   desktopSave,
   desktopSearchWorkspace,
   desktopSetAlwaysOnTop,
@@ -205,6 +211,15 @@ import {
   printOrientationButtons,
   printSheet,
   printTitle,
+  promptCancel,
+  promptClose,
+  promptConfirm,
+  promptDialog,
+  promptError,
+  promptForm,
+  promptInput,
+  promptLabel,
+  promptTitle,
   recentList,
   recentMenu,
   resetSettings,
@@ -300,6 +315,7 @@ import { errorMessage } from './errors.js';
 import { downloadFile, exportFileName, standaloneHtml } from './export.js';
 import type { ExportTemplateId } from './export-templates.js';
 import { createExportThemeDialog } from './export-theme-dialog.js';
+import { createExternalFileWatch, type ExternalFileWatch } from './external-file-watch.js';
 import {
   addHistorySnapshot,
   clearHistorySnapshots,
@@ -340,6 +356,7 @@ import {
 import { patchPreview, replacePreview } from './preview-patch.js';
 import { createPreviewTranslation } from './preview-translation.js';
 import { createPrintPreview } from './print-preview.js';
+import { createPromptDialog } from './prompt-dialog.js';
 import { renderRecentList } from './recent-view.js';
 import {
   applyAppearance,
@@ -462,6 +479,7 @@ let autosaveTimer = 0;
 let historyTimer = 0;
 let recentFiles: RecentFile[] = loadRecent();
 let workspaceController: WorkspaceController | null = null;
+let externalWatch: ExternalFileWatch | null = null;
 
 const AUTOSAVE_DELAY_MS = 1400;
 const AUTOSAVE_RETRY_MS = 200;
@@ -1385,6 +1403,18 @@ const imageRenameDialogBox = createImageRenameDialog({
   error: imageRenameError,
   closeButton: imageRenameClose,
   cancelButton: imageRenameCancel,
+});
+
+const promptDialogBox = createPromptDialog({
+  dialog: promptDialog,
+  form: promptForm,
+  title: promptTitle,
+  label: promptLabel,
+  input: promptInput,
+  error: promptError,
+  closeButton: promptClose,
+  cancelButton: promptCancel,
+  confirmButton: promptConfirm,
 });
 
 function exportThemedDocument(): void {
@@ -2739,6 +2769,7 @@ async function showDocument(
   const existing = path === null ? undefined : tabs.find((tab) => tab.path === path);
   if (existing !== undefined) {
     await activateTab(existing.id);
+    if (inDesktop() && currentPath !== null) void externalWatch?.noteSaved(currentPath);
     return;
   }
 
@@ -2760,6 +2791,7 @@ async function showDocument(
     current.scrollTop = 0;
     current.editorState = undefined;
     await applyTab(current, true);
+    if (inDesktop() && currentPath !== null) void externalWatch?.noteSaved(currentPath);
     return;
   }
 
@@ -2767,6 +2799,7 @@ async function showDocument(
   tabs.push(tab);
   snapshotActiveTab();
   await applyTab(tab, true);
+  if (inDesktop() && currentPath !== null) void externalWatch?.noteSaved(currentPath);
 }
 
 async function closeTab(id: string): Promise<void> {
@@ -2994,6 +3027,7 @@ async function openPath(path: string): Promise<void> {
   try {
     const file = await desktopRead(path);
     await showDocument(file.name, file.contents, file.path, null);
+    if (inDesktop() && currentPath !== null) void externalWatch?.noteSaved(currentPath);
     workspaceController?.setActiveFile(file.path);
     recentFiles = addRecent({ path: file.path, name: file.name });
     renderRecentList(recentList, recentFiles, inDesktop());
@@ -3025,6 +3059,132 @@ function jumpToLine(line: number): void {
   editor.focus();
 }
 
+function normalizeFsPath(path: string): string {
+  const slashes = path.replace(/\\/gu, '/');
+  const unc = slashes.startsWith('//');
+  let normalized = slashes.replace(/\/{2,}/gu, '/');
+  if (unc) normalized = `/${normalized}`;
+  if (normalized.length > 1 && normalized.endsWith('/')) {
+    normalized = normalized.replace(/\/+$/u, '');
+  }
+  return normalized;
+}
+
+/** 路径比较按 Windows 风格大小写不敏感，且忽略分隔符差异。 */
+function isPathSameOrInside(child: string, parent: string): boolean {
+  const childKey = normalizeFsPath(child).toLowerCase();
+  const parentKey = normalizeFsPath(parent).toLowerCase();
+  if (childKey === parentKey) return true;
+  const prefix = parentKey.endsWith('/') ? parentKey : `${parentKey}/`;
+  return childKey.startsWith(prefix);
+}
+
+function renamePathPrefix(path: string, from: string, to: string): string {
+  if (!isPathSameOrInside(path, from)) return path;
+  const pathNormalized = normalizeFsPath(path);
+  const fromNormalized = normalizeFsPath(from);
+  if (pathNormalized.toLowerCase() === fromNormalized.toLowerCase()) return to;
+  const prefixLength = fromNormalized.endsWith('/')
+    ? fromNormalized.length
+    : fromNormalized.length + 1;
+  const remainder = pathNormalized.slice(prefixLength);
+  const separator = to.includes('\\') && !to.includes('/') ? '\\' : '/';
+  const trimmedTo = to.replace(/[\\/]+$/u, '');
+  const joinedRemainder = remainder
+    .split('/')
+    .filter((segment) => segment !== '')
+    .join(separator);
+  return `${trimmedTo}${separator}${joinedRemainder}`;
+}
+
+function handleWorkspacePathRename(from: string, to: string): void {
+  for (const tab of tabs) {
+    if (tab.path === null || !isPathSameOrInside(tab.path, from)) continue;
+    const nextPath = renamePathPrefix(tab.path, from, to);
+    tab.path = nextPath;
+    tab.name = nameOf(nextPath);
+  }
+  if (currentPath !== null && isPathSameOrInside(currentPath, from)) {
+    currentPath = renamePathPrefix(currentPath, from, to);
+    fileName = nameOf(currentPath);
+    updateFileName();
+  } else {
+    syncActiveTabMeta();
+    renderTabs();
+  }
+  scheduleSession();
+  workspaceController?.setActiveFile(currentPath);
+  externalWatch?.forget(from);
+  if (currentPath !== null) void externalWatch?.noteSaved(currentPath);
+  let recentChanged = false;
+  recentFiles = recentFiles.map((file) => {
+    if (!isPathSameOrInside(file.path, from)) return file;
+    const nextPath = renamePathPrefix(file.path, from, to);
+    recentChanged = true;
+    return { ...file, path: nextPath, name: nameOf(nextPath) };
+  });
+  if (recentChanged) renderRecentList(recentList, recentFiles, inDesktop());
+}
+
+async function handleWorkspacePathDelete(deletedPath: string): Promise<void> {
+  const affected = tabs.filter(
+    (tab) => tab.path !== null && isPathSameOrInside(tab.path, deletedPath),
+  );
+  externalWatch?.forget(deletedPath);
+  for (const tab of affected) {
+    if (tab.path !== null) externalWatch?.forget(tab.path);
+  }
+  if (affected.length === 0) {
+    renderTabs();
+    scheduleSession();
+    return;
+  }
+  const activeIndex = tabs.findIndex((tab) => tab.id === activeTabId);
+  for (const tab of affected) {
+    const isActive = tab.id === activeTabId;
+    const tabDirty = isActive ? dirty : tab.dirty;
+    if (tabDirty) {
+      if (isActive) {
+        cancelAutosave();
+        currentPath = null;
+        currentHandle = null;
+        persistedToFile = false;
+        updateFileName();
+        statusBar.updateSaveState();
+      } else {
+        tab.path = null;
+        tab.handle = null;
+        tab.persisted = false;
+      }
+      continue;
+    }
+    const index = tabs.indexOf(tab);
+    if (index >= 0) tabs.splice(index, 1);
+  }
+  const activeStillExists = tabs.some((tab) => tab.id === activeTabId);
+  if (activeStillExists) {
+    renderTabs();
+    scheduleSession();
+  } else {
+    const next = tabs[Math.min(activeIndex, tabs.length - 1)];
+    if (next === undefined) {
+      const fresh = createTabRecord('未命名.md', '', null, null, false);
+      tabs.push(fresh);
+      await applyTab(fresh, true);
+    } else {
+      await applyTab(next, false);
+    }
+  }
+  if (currentPath !== null) {
+    const root = workspaceController?.root() ?? null;
+    if (root !== null && isPathSameOrInside(currentPath, root)) {
+      workspaceController?.setActiveFile(currentPath);
+    }
+  } else {
+    workspaceController?.setActiveFile(null);
+  }
+}
+
 workspaceController = createWorkspaceController({
   panel: workspacePanel,
   title: workspaceTitle,
@@ -3038,6 +3198,25 @@ workspaceController = createWorkspaceController({
   searchResults: workspaceSearchResults,
   pickFolder: () => desktopPickFolder(),
   listFiles: (root) => desktopListWorkspace(root),
+  listDirs: (root) => desktopListWorkspaceDirs(root),
+  createFile: async (root, path) => {
+    await desktopCreateWorkspaceFile(root, path, '');
+  },
+  createDir: async (root, path) => {
+    await desktopCreateWorkspaceDir(root, path);
+  },
+  renameEntry: async (root, from, to) => {
+    await desktopRenameWorkspaceEntry(root, from, to);
+    handleWorkspacePathRename(from, to);
+  },
+  deleteEntry: async (root, path) => {
+    await desktopDeleteWorkspaceEntry(root, path);
+    await handleWorkspacePathDelete(path);
+  },
+  promptText: (promptOptions) => promptDialogBox.open(promptOptions),
+  confirmAction: (message, okText, title) =>
+    confirmPrompt.ask(message, okText ?? t('确定'), title ?? t('确认')),
+  openMenu: (x, y, entries) => contextMenu.open(x, y, entries),
   openFile: async (path) => {
     await openPath(path);
     workspaceController?.setActiveFile(path);
@@ -3090,6 +3269,7 @@ function markSaved(savedContents: string, silent: boolean): void {
   statusBar.updateSaveState();
   renderTabs();
   scheduleSession();
+  if (inDesktop() && currentPath !== null) void externalWatch?.noteSaved(currentPath);
   if (!silent) captureHistoryForActive('save');
   if (!silent) toast(t('已保存'), 'success');
 }
@@ -4282,6 +4462,35 @@ const menuController = createMenuController({
 if (inDesktop()) {
   windowControls.bindDesktop();
   void syncSystemTone();
+  externalWatch = createExternalFileWatch({
+    getActiveFile: () => (currentPath === null ? null : { path: currentPath, dirty }),
+    readStamp: (path) => desktopFileStamp(path),
+    readContents: async (path) => (await desktopRead(path)).contents,
+    onReload: (path, contents) => {
+      const tab = activeTab();
+      if (tab === undefined || tab.path !== path) return;
+      cancelTimers();
+      editor.setDoc(contents);
+      dirty = false;
+      persistedToFile = true;
+      previousSource = null;
+      tab.contents = contents;
+      tab.dirty = false;
+      tab.editorState = undefined;
+      updateFileName();
+      renderNow();
+      statusBar.updateSaveState();
+      renderTabs();
+      scheduleSession();
+    },
+    notify: (message, kind) => toast(message, kind ?? 'info', kind === 'warning' ? 4200 : 2600),
+    isPaused: () => document.hidden,
+  });
+  externalWatch.start();
+  window.addEventListener('focus', () => void workspaceController?.refreshIfChanged());
+  window.setInterval(() => {
+    if (!document.hidden) void workspaceController?.refreshIfChanged();
+  }, 5000);
   desktopOnFileDrop((paths) => {
     const markdown = paths.find((path) => /\.(md|markdown|mdx|txt)$/iu.test(path));
     if (markdown !== undefined) {

@@ -1721,6 +1721,17 @@ html[data-outline="off"] .outline-panel {
   outline-offset: -1px;
 }
 
+.workspace-row.dragging {
+  opacity: 0.55;
+}
+
+.workspace-dir.workspace-drop-target,
+.workspace-tree.workspace-drop-target {
+  outline: 1px dashed var(--accent);
+  outline-offset: -1px;
+  background: var(--accent-soft);
+}
+
 .workspace-dir {
   color: var(--fg-muted);
   font-weight: 550;

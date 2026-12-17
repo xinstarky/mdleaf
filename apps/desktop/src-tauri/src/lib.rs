@@ -727,6 +727,125 @@ fn search_workspace_files(
     matches
 }
 
+/// 解析工作区根目录：必须真实存在、是文件夹，并经过调用方指定的授权检查。
+fn canonical_workspace_root(root: &str) -> Result<PathBuf, String> {
+    let raw = PathBuf::from(root);
+    let canonical = raw
+        .canonicalize()
+        .map_err(|error| format!("{}: {error}", raw.display()))?;
+    if !canonical.is_dir() {
+        return Err(format!("{}: 不是文件夹", canonical.display()));
+    }
+    Ok(canonical)
+}
+
+/// 前端传来的路径相对 root 展开为绝对路径，并拒绝包含 `..` 的写法。
+fn workspace_target_path(root: &Path, path: &str) -> Result<PathBuf, String> {
+    if path.trim().is_empty() {
+        return Err("路径为空".to_string());
+    }
+    let raw = PathBuf::from(path);
+    let target = if raw.is_absolute() {
+        raw
+    } else {
+        root.join(raw)
+    };
+    if target
+        .components()
+        .any(|component| matches!(component, std::path::Component::ParentDir))
+    {
+        return Err(format!("{}: 路径不能包含 ..", target.display()));
+    }
+    Ok(target)
+}
+
+/// candidate 是否等于 root 或位于 root 子树内（Windows 大小写不敏感，统一分隔符）。
+fn is_within_root(root: &Path, candidate: &Path) -> bool {
+    let root_key = comparable(root);
+    let candidate_key = comparable(candidate);
+    if candidate_key == root_key {
+        return true;
+    }
+    let prefix = if root_key.ends_with('/') {
+        root_key
+    } else {
+        format!("{root_key}/")
+    };
+    candidate_key.starts_with(&prefix)
+}
+
+/// child 是否等于 parent 或严格位于 parent 内部。
+fn is_inside_path(parent: &Path, child: &Path) -> bool {
+    let parent_key = comparable(parent);
+    let child_key = comparable(child);
+    if child_key == parent_key {
+        return true;
+    }
+    let prefix = if parent_key.ends_with('/') {
+        parent_key
+    } else {
+        format!("{parent_key}/")
+    };
+    child_key.starts_with(&prefix)
+}
+
+/// 对尚不存在的目标路径做「最近存在祖先 canonical + 剩余相对段」解析。
+/// 父目录不存在时不会创建任何东西，供授权预检用。
+fn resolve_workspace_target(root: &Path, target: &Path) -> Result<PathBuf, String> {
+    let mut tail: Vec<OsString> = Vec::new();
+    let mut cursor = target.to_path_buf();
+    loop {
+        if cursor.symlink_metadata().is_ok() {
+            let canonical_ancestor = cursor
+                .canonicalize()
+                .map_err(|error| format!("{}: {error}", cursor.display()))?;
+            if !tail.is_empty() && !canonical_ancestor.is_dir() {
+                return Err(format!("{}: 父路径不是文件夹", cursor.display()));
+            }
+            let mut resolved = canonical_ancestor;
+            for segment in tail.iter().rev() {
+                resolved.push(segment);
+            }
+            return Ok(resolved);
+        }
+        let Some(name) = cursor.file_name() else {
+            return Err(format!("{}: 找不到已存在的父目录", target.display()));
+        };
+        tail.push(name.to_os_string());
+        let Some(parent) = cursor.parent() else {
+            return Err(format!("{}: 找不到已存在的父目录", target.display()));
+        };
+        cursor = parent.to_path_buf();
+        if !is_within_root(root, &cursor) {
+            return Err(format!("{}: 路径不在工作区内", target.display()));
+        }
+    }
+}
+
+/// 预检通过后创建父目录，并按 canonical 父目录复核最终路径仍在 root 内且已授权。
+fn create_workspace_parent(
+    root: &Path,
+    resolved: &Path,
+    grants: &Grants,
+) -> Result<PathBuf, String> {
+    let Some(parent) = resolved.parent() else {
+        return Err(format!("{}: 无法解析父目录", resolved.display()));
+    };
+    let Some(name) = resolved.file_name() else {
+        return Err(format!("{}: 没有名称", resolved.display()));
+    };
+    fs::create_dir_all(parent).map_err(|error| format!("{}: {error}", parent.display()))?;
+    let canonical_parent = parent
+        .canonicalize()
+        .map_err(|error| format!("{}: {error}", parent.display()))?;
+    let final_path = canonical_parent.join(name);
+    if !is_within_root(root, &final_path) {
+        return Err(format!("{}: 路径不在工作区内", final_path.display()));
+    }
+    grants.ensure_allowed(&final_path)?;
+    Ok(final_path)
+}
+
 fn ensure_file(path: &Path, max_bytes: u64) -> Result<PathBuf, String> {
     // canonicalize 会解析符号链接，避免用 .md 链接指向任意文件
     let target = path
@@ -863,6 +982,290 @@ fn list_workspace_markdown(
         .into_iter()
         .map(|path| path.to_string_lossy().into_owned())
         .collect())
+}
+
+fn is_workspace_skipped_dir(name: &str) -> bool {
+    name.eq_ignore_ascii_case("node_modules")
+        || name.eq_ignore_ascii_case("target")
+        || name.eq_ignore_ascii_case("dist")
+}
+
+fn collect_workspace_dirs(root: &Path) -> Vec<PathBuf> {
+    collect_workspace_dirs_with_limits(root, WORKSPACE_MAX_DEPTH, WORKSPACE_MAX_FILES)
+}
+
+/// 递归收集工作区目录（相对路径排序，大小写不敏感）；跳过隐藏条目、符号链接与噪声目录。
+fn collect_workspace_dirs_with_limits(
+    root: &Path,
+    max_depth: usize,
+    max_dirs: usize,
+) -> Vec<PathBuf> {
+    let mut dirs: Vec<PathBuf> = Vec::new();
+    if max_dirs == 0 {
+        return dirs;
+    }
+    let mut stack: Vec<(PathBuf, usize)> = vec![(root.to_path_buf(), 0)];
+    while let Some((dir, depth)) = stack.pop() {
+        if depth >= max_depth || dirs.len() >= max_dirs {
+            continue;
+        }
+        let Ok(entries) = fs::read_dir(&dir) else {
+            continue;
+        };
+        let mut entries: Vec<_> = entries.filter_map(Result::ok).collect();
+        entries.sort_by_key(|entry| entry.file_name());
+        for entry in entries {
+            if dirs.len() >= max_dirs {
+                break;
+            }
+            let name = entry.file_name();
+            let name_text = name.to_string_lossy();
+            if name_text.starts_with('.') {
+                continue;
+            }
+            let path = entry.path();
+            let Ok(metadata) = fs::symlink_metadata(&path) else {
+                continue;
+            };
+            let file_type = metadata.file_type();
+            if file_type.is_symlink() {
+                continue;
+            }
+            if file_type.is_dir() {
+                if is_workspace_skipped_dir(&name_text) {
+                    continue;
+                }
+                dirs.push(path.clone());
+                stack.push((path, depth + 1));
+            }
+        }
+    }
+    dirs.sort_by(|left, right| {
+        workspace_sort_key(root, left)
+            .cmp(&workspace_sort_key(root, right))
+            .then_with(|| left.cmp(right))
+    });
+    dirs
+}
+
+/// 列出工作区内所有目录（含空目录），用于工作区文件树；只允许遍历已授权目录。
+#[tauri::command]
+fn list_workspace_dirs(
+    root: String,
+    grants: tauri::State<'_, Grants>,
+) -> Result<Vec<String>, String> {
+    let canonical = canonical_workspace_root(&root)?;
+    grants.ensure_readable_dir(&canonical)?;
+    Ok(collect_workspace_dirs(&canonical)
+        .into_iter()
+        .map(|path| path.to_string_lossy().into_owned())
+        .collect())
+}
+
+/// 在工作区内新建 Markdown 文件。
+#[tauri::command]
+fn workspace_create_file(
+    root: String,
+    path: String,
+    contents: String,
+    grants: tauri::State<'_, Grants>,
+) -> Result<(), String> {
+    let canonical_root = canonical_workspace_root(&root)?;
+    grants.ensure_allowed(&canonical_root)?;
+    if contents.len() as u64 > MAX_TEXT_BYTES {
+        return Err("文本超过 32 MB 上限".to_string());
+    }
+    let target = workspace_target_path(&canonical_root, &path)?;
+    if !is_within_root(&canonical_root, &target) {
+        return Err(format!("{}: 路径不在工作区内", target.display()));
+    }
+    ensure_extension(&target, &MARKDOWN_EXTENSIONS)?;
+    let resolved = resolve_workspace_target(&canonical_root, &target)?;
+    if !is_within_root(&canonical_root, &resolved) {
+        return Err(format!("{}: 路径不在工作区内", target.display()));
+    }
+    grants.ensure_allowed(&resolved)?;
+    if resolved.symlink_metadata().is_ok() {
+        return Err("文件已存在".to_string());
+    }
+    let final_path = create_workspace_parent(&canonical_root, &resolved, &grants)?;
+    if final_path.symlink_metadata().is_ok() {
+        return Err("文件已存在".to_string());
+    }
+    ensure_extension(&final_path, &MARKDOWN_EXTENSIONS)?;
+    fs::write(&final_path, contents).map_err(|error| format!("{}: {error}", final_path.display()))
+}
+
+/// 在工作区内新建文件夹（含缺失的父目录）。
+#[tauri::command]
+fn workspace_create_dir(
+    root: String,
+    path: String,
+    grants: tauri::State<'_, Grants>,
+) -> Result<(), String> {
+    let canonical_root = canonical_workspace_root(&root)?;
+    grants.ensure_allowed(&canonical_root)?;
+    let target = workspace_target_path(&canonical_root, &path)?;
+    if !is_within_root(&canonical_root, &target) {
+        return Err(format!("{}: 路径不在工作区内", target.display()));
+    }
+    let resolved = resolve_workspace_target(&canonical_root, &target)?;
+    if !is_within_root(&canonical_root, &resolved) {
+        return Err(format!("{}: 路径不在工作区内", target.display()));
+    }
+    grants.ensure_allowed(&resolved)?;
+    if resolved.symlink_metadata().is_ok() {
+        return Err("文件夹已存在".to_string());
+    }
+    let final_path = create_workspace_parent(&canonical_root, &resolved, &grants)?;
+    if final_path.symlink_metadata().is_ok() {
+        return Err("文件夹已存在".to_string());
+    }
+    fs::create_dir(&final_path).map_err(|error| format!("{}: {error}", final_path.display()))?;
+    let canonical_created = final_path
+        .canonicalize()
+        .map_err(|error| format!("{}: {error}", final_path.display()))?;
+    if !is_within_root(&canonical_root, &canonical_created) {
+        return Err(format!("{}: 路径不在工作区内", final_path.display()));
+    }
+    grants.ensure_allowed(&canonical_created)?;
+    Ok(())
+}
+
+/// 在工作区内重命名或移动文件 / 目录。
+#[tauri::command]
+fn workspace_rename_entry(
+    root: String,
+    from: String,
+    to: String,
+    grants: tauri::State<'_, Grants>,
+) -> Result<(), String> {
+    let canonical_root = canonical_workspace_root(&root)?;
+    grants.ensure_allowed(&canonical_root)?;
+    let from_target = workspace_target_path(&canonical_root, &from)?;
+    if !is_within_root(&canonical_root, &from_target) {
+        return Err(format!("{}: 路径不在工作区内", from_target.display()));
+    }
+    let from_meta = from_target
+        .symlink_metadata()
+        .map_err(|error| format!("{}: {error}", from_target.display()))?;
+    if from_meta.file_type().is_symlink() {
+        return Err(format!("{}: 不能重命名符号链接", from_target.display()));
+    }
+    let source = from_target
+        .canonicalize()
+        .map_err(|error| format!("{}: {error}", from_target.display()))?;
+    if !is_within_root(&canonical_root, &source) {
+        return Err(format!("{}: 路径不在工作区内", from_target.display()));
+    }
+    grants.ensure_allowed(&source)?;
+    let source_is_dir = source.is_dir();
+    let target = workspace_target_path(&canonical_root, &to)?;
+    if !is_within_root(&canonical_root, &target) {
+        return Err(format!("{}: 路径不在工作区内", target.display()));
+    }
+    if !source_is_dir {
+        ensure_extension(&source, &MARKDOWN_EXTENSIONS)?;
+        ensure_extension(&target, &MARKDOWN_EXTENSIONS)?;
+    }
+    let resolved = resolve_workspace_target(&canonical_root, &target)?;
+    if !is_within_root(&canonical_root, &resolved) {
+        return Err(format!("{}: 路径不在工作区内", target.display()));
+    }
+    if comparable(&resolved) == comparable(&source) {
+        return Ok(());
+    }
+    if source_is_dir && is_inside_path(&source, &resolved) {
+        return Err("不能把文件夹移动到自身内部".to_string());
+    }
+    grants.ensure_allowed(&resolved)?;
+    if resolved.symlink_metadata().is_ok() {
+        return Err("目标已存在".to_string());
+    }
+    let final_path = create_workspace_parent(&canonical_root, &resolved, &grants)?;
+    if comparable(&final_path) == comparable(&source) {
+        return Ok(());
+    }
+    if source_is_dir && is_inside_path(&source, &final_path) {
+        return Err("不能把文件夹移动到自身内部".to_string());
+    }
+    if final_path.symlink_metadata().is_ok() {
+        return Err("目标已存在".to_string());
+    }
+    if !source_is_dir {
+        ensure_extension(&final_path, &MARKDOWN_EXTENSIONS)?;
+    }
+    fs::rename(&source, &final_path).map_err(|error| format!("{}: {error}", source.display()))
+}
+
+/// 删除工作区内的文件或目录（拒绝符号链接与工作区根目录）。
+#[tauri::command]
+fn workspace_delete_entry(
+    root: String,
+    path: String,
+    grants: tauri::State<'_, Grants>,
+) -> Result<(), String> {
+    let canonical_root = canonical_workspace_root(&root)?;
+    grants.ensure_allowed(&canonical_root)?;
+    let target = workspace_target_path(&canonical_root, &path)?;
+    if comparable(&target) == comparable(&canonical_root) {
+        return Err("不能删除工作区根目录".to_string());
+    }
+    if !is_within_root(&canonical_root, &target) {
+        return Err(format!("{}: 路径不在工作区内", target.display()));
+    }
+    let meta = target
+        .symlink_metadata()
+        .map_err(|error| format!("{}: {error}", target.display()))?;
+    if meta.file_type().is_symlink() {
+        return Err(format!("{}: 不能删除符号链接", target.display()));
+    }
+    let resolved = target
+        .canonicalize()
+        .map_err(|error| format!("{}: {error}", target.display()))?;
+    if comparable(&resolved) == comparable(&canonical_root) {
+        return Err("不能删除工作区根目录".to_string());
+    }
+    if !is_within_root(&canonical_root, &resolved) {
+        return Err(format!("{}: 路径不在工作区内", target.display()));
+    }
+    grants.ensure_allowed(&resolved)?;
+    if resolved.is_dir() {
+        fs::remove_dir_all(&resolved).map_err(|error| format!("{}: {error}", resolved.display()))
+    } else if resolved.is_file() {
+        fs::remove_file(&resolved).map_err(|error| format!("{}: {error}", resolved.display()))
+    } else {
+        Err(format!("{}: 不支持删除该类型", resolved.display()))
+    }
+}
+
+/// 文件戳：用于外部修改检测的修改时间（Unix 毫秒）与大小。
+#[derive(Debug, Clone, serde::Serialize)]
+struct WorkspaceStamp {
+    modified_ms: u64,
+    size: u64,
+}
+
+#[tauri::command]
+fn file_stamp(path: String, grants: tauri::State<'_, Grants>) -> Result<WorkspaceStamp, String> {
+    let raw = PathBuf::from(&path);
+    ensure_extension(&raw, &MARKDOWN_EXTENSIONS)?;
+    let target = ensure_file(&raw, MAX_TEXT_BYTES)?;
+    ensure_extension(&target, &MARKDOWN_EXTENSIONS)?;
+    grants.ensure_readable(&target)?;
+    let metadata =
+        fs::metadata(&target).map_err(|error| format!("{}: {error}", target.display()))?;
+    let modified = metadata
+        .modified()
+        .map_err(|error| format!("{}: {error}", target.display()))?;
+    let modified_ms = modified
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_err(|error| format!("{}: {error}", target.display()))?
+        .as_millis() as u64;
+    Ok(WorkspaceStamp {
+        modified_ms,
+        size: metadata.len(),
+    })
 }
 
 /// 在工作区内全文搜索 Markdown 文件；只允许搜索已授权目录。
@@ -1532,6 +1935,12 @@ pub fn run() {
             pick_folder_path,
             pick_save_path,
             list_workspace_markdown,
+            list_workspace_dirs,
+            workspace_create_file,
+            workspace_create_dir,
+            workspace_rename_entry,
+            workspace_delete_entry,
+            file_stamp,
             search_workspace,
             read_text,
             read_binary,
@@ -2491,6 +2900,62 @@ mod tests {
         }
         fs::write(&path, contents).unwrap();
         path
+    }
+
+    #[test]
+    fn workspace_path_validation_stays_under_root() {
+        assert!(is_within_root(
+            Path::new("/tmp/docs"),
+            Path::new("/tmp/docs/a.md")
+        ));
+        assert!(!is_within_root(
+            Path::new("/tmp/docs"),
+            Path::new("/tmp/docs-other/a.md")
+        ));
+        assert!(is_inside_path(
+            Path::new("/tmp/docs/sub"),
+            Path::new("/tmp/docs/sub/a/b.md")
+        ));
+        assert!(!is_inside_path(
+            Path::new("/tmp/docs/sub"),
+            Path::new("/tmp/docs/sub-other")
+        ));
+
+        let root = temp_tree("workspace-paths");
+        let docs = root.join("docs");
+        fs::create_dir_all(&docs).unwrap();
+        let canonical_root = root.canonicalize().unwrap();
+        let nested = canonical_root.join("docs").join("fresh").join("note.md");
+        let parent_escape = docs.join("..").join("x.md");
+        assert!(
+            workspace_target_path(&canonical_root, &parent_escape.to_string_lossy()).is_err(),
+            "带 .. 的路径必须被拒"
+        );
+        let resolved = resolve_workspace_target(&canonical_root, &nested).unwrap();
+        assert_eq!(
+            comparable(&resolved),
+            comparable(&canonical_root.join("docs").join("fresh").join("note.md"))
+        );
+        // 预检不得创建任何目录
+        assert!(!canonical_root.join("docs").join("fresh").exists());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn workspace_dir_collection_skips_hidden_and_noise() {
+        let root = temp_tree("workspace-dirs");
+        fs::create_dir_all(root.join("docs").join("empty")).unwrap();
+        fs::create_dir_all(root.join("node_modules").join("pkg")).unwrap();
+        fs::create_dir_all(root.join(".hidden")).unwrap();
+        fs::write(root.join("note.md"), "x").unwrap();
+        let canonical = root.canonicalize().unwrap();
+        let dirs = collect_workspace_dirs(&canonical);
+        let relative: Vec<String> = dirs
+            .iter()
+            .map(|path| workspace_sort_key(&canonical, path))
+            .collect();
+        assert_eq!(relative, vec!["docs".to_string(), "docs/empty".to_string()]);
+        let _ = fs::remove_dir_all(&root);
     }
 
     #[test]

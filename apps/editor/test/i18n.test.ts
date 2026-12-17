@@ -506,4 +506,58 @@ describe('i18n', () => {
     expect(document.querySelector('#image-rename-dialog label')?.textContent).toBe('File name');
     expect(document.getElementById('image-rename-confirm')?.textContent).toBe('Rename');
   });
+
+  it('工作区文件管理与外部修改检测文案有英文映射', () => {
+    setUiLanguage('en');
+    expect(t('新建 Markdown 文件…')).toBe('New Markdown file…');
+    expect(t('新建 Markdown 文件')).toBe('New Markdown file');
+    expect(t('新建文件夹…')).toBe('New folder…');
+    expect(t('新建文件夹')).toBe('New folder');
+    expect(t('重命名…')).toBe('Rename…');
+    expect(t('删除文件')).toBe('Delete file');
+    expect(t('删除文件夹')).toBe('Delete folder');
+    expect(t('打开')).toBe('Open');
+    expect(t('刷新')).toBe('Refresh');
+    expect(t('文件名')).toBe('File name');
+    expect(t('文件夹名')).toBe('Folder name');
+    expect(t('新名称')).toBe('New name');
+    expect(t('创建')).toBe('Create');
+    expect(t('确定')).toBe('OK');
+    expect(t('确认')).toBe('Confirm');
+    expect(t('删除')).toBe('Delete');
+    expect(t('请输入内容')).toBe('Enter some text');
+    expect(t('文件名无效：请使用 .md / .markdown / .mdx / .txt 结尾')).toBe(
+      'Invalid file name: use .md / .markdown / .mdx / .txt',
+    );
+    expect(t('操作失败：{error}', { error: 'boom' })).toBe('Operation failed: boom');
+    expect(t('确定删除文件「{name}」吗？此操作不可恢复。', { name: 'a.md' })).toBe(
+      'Delete file “a.md”? This cannot be undone.',
+    );
+    expect(
+      t('确定删除文件夹「{name}」及其中的所有内容吗？此操作不可恢复。', { name: 'notes' }),
+    ).toBe('Delete folder “notes” and everything in it? This cannot be undone.');
+    expect(t('检测到文件外部修改，已自动重新载入')).toBe(
+      'File changed externally; reloaded automatically',
+    );
+    expect(t('文件已在外部被修改，当前有未保存的修改')).toBe(
+      'File changed externally while you have unsaved changes',
+    );
+    expect(t('当前文件已在外部被删除或移动')).toBe(
+      'The current file was deleted or moved externally',
+    );
+    expect(t('未命名.md')).toBe('Untitled.md');
+  });
+
+  it('输入对话框静态文案会翻译', () => {
+    const body = /<body[^>]*>([\s\S]*)<\/body>/iu.exec(indexHtml)?.[1] ?? '';
+    document.body.innerHTML = body.replace(/<(link|script)\b[^>]*>/giu, '');
+
+    setUiLanguage('en');
+    translateStaticDom();
+
+    expect(document.getElementById('prompt-dialog')?.getAttribute('aria-label')).toBe('Input');
+    expect(document.getElementById('prompt-close')?.getAttribute('aria-label')).toBe('Close');
+    expect(document.getElementById('prompt-cancel')?.textContent).toBe('Cancel');
+    expect(document.getElementById('prompt-confirm')?.textContent).toBe('OK');
+  });
 });

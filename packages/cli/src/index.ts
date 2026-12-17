@@ -13,7 +13,7 @@ export interface CliIo {
   watch?(paths: readonly string[], onChange: () => void): () => void;
 }
 
-export const VERSION = '1.0.3';
+export const VERSION = '1.0.4';
 
 export const USAGE = `mdleaf — 轻量 Markdown 编译器
 

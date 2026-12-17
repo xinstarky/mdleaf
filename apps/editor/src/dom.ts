@@ -181,6 +181,15 @@ export const imageRenameError: HTMLParagraphElement =
   byId<HTMLParagraphElement>('image-rename-error');
 export const imageRenameClose: HTMLButtonElement = byId<HTMLButtonElement>('image-rename-close');
 export const imageRenameCancel: HTMLButtonElement = byId<HTMLButtonElement>('image-rename-cancel');
+export const promptDialog: HTMLDialogElement = byId<HTMLDialogElement>('prompt-dialog');
+export const promptForm: HTMLFormElement = byId<HTMLFormElement>('prompt-form');
+export const promptTitle: HTMLElement = byId<HTMLElement>('prompt-title');
+export const promptLabel: HTMLElement = byId<HTMLElement>('prompt-label');
+export const promptInput: HTMLInputElement = byId<HTMLInputElement>('prompt-input');
+export const promptError: HTMLElement = byId<HTMLElement>('prompt-error');
+export const promptClose: HTMLButtonElement = byId<HTMLButtonElement>('prompt-close');
+export const promptCancel: HTMLButtonElement = byId<HTMLButtonElement>('prompt-cancel');
+export const promptConfirm: HTMLButtonElement = byId<HTMLButtonElement>('prompt-confirm');
 export const translateConfigStatus: HTMLParagraphElement =
   byId<HTMLParagraphElement>('translate-config-status');
 export const translateTestButton: HTMLButtonElement =

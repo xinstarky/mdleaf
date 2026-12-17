@@ -1068,6 +1068,26 @@
     </form>
   </dialog>
 
+  <dialog id="prompt-dialog" class="dialog prompt-dialog" aria-label="输入">
+    <form id="prompt-form">
+      <header class="dialog-head">
+        <h2 id="prompt-title"></h2>
+        <button type="button" id="prompt-close" class="icon-button" aria-label="关闭">
+          <span data-icon="x"></span>
+        </button>
+      </header>
+      <div class="field">
+        <label id="prompt-label" for="prompt-input"></label>
+        <input id="prompt-input" class="setting-input" type="text" autocomplete="off" spellcheck="false" />
+      </div>
+      <p id="prompt-error" class="translate-error" role="alert" hidden></p>
+      <div class="dialog-actions">
+        <button type="button" id="prompt-cancel" class="btn ghost">取消</button>
+        <button type="submit" id="prompt-confirm" class="btn primary">确定</button>
+      </div>
+    </form>
+  </dialog>
+
   <dialog id="trial-dialog" class="dialog trial-dialog" aria-label="欢迎使用 Mdleaf">
     <h2 id="trial-dialog-title">欢迎使用 Mdleaf</h2>
     <p id="trial-dialog-text" class="trial-dialog-text"></p>
