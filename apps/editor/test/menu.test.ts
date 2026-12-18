@@ -53,7 +53,6 @@ function spyHandlers(): { handlers: MenuHandlers; calls: string[] } {
       onCsvTable: record('csv-table'),
       onLint: record('lint'),
       onSpeak: record('speak'),
-      onToggleTranslatePreview: record('translate-preview'),
       onUndo: record('undo'),
       onRedo: record('redo'),
       onSelectAll: record('select-all'),

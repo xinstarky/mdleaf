@@ -314,7 +314,6 @@ import {
   settingInputs,
   settingsButton,
   settingsDialog,
-  shortcutsButton,
   shortcutsDialog,
   staticSiteCancel,
   staticSiteClose,
@@ -958,16 +957,6 @@ function ensureTranslationConfigured(): boolean {
   return false;
 }
 
-function syncTranslatePreviewMenu(): void {
-  const checked = String(previewTranslation.isTranslated());
-  for (const row of menubar.querySelectorAll<HTMLElement>(
-    '[data-menu-check="translate-preview"]',
-  )) {
-    row.dataset.checked = checked;
-    row.setAttribute('aria-checked', checked);
-  }
-}
-
 function renderTranslatedPreview(markdown: string): void {
   const engine = ensureTranslatedProcessor();
   try {
@@ -1146,12 +1135,6 @@ function newFromTemplateFlow(): void {
   docTemplateDialogBox.open(templates);
 }
 
-function togglePreviewTranslation(): void {
-  const next = !previewTranslation.isTranslated();
-  if (next && !requireLicense()) return;
-  previewTranslation.setMode(next);
-}
-
 const translateModelOptions: string[] = [];
 let modelPicker: LanguageCombobox | null = null;
 
@@ -1205,7 +1188,6 @@ const previewTranslationRaw = createPreviewTranslation({
     }),
   renderTranslated: renderTranslatedPreview,
   renderOriginal: renderOriginalPreview,
-  onModeChange: () => syncTranslatePreviewMenu(),
   notify: (message, kind) => toast(message, kind ?? 'info', kind === 'error' ? 4200 : 2400),
   getCachedTranslation: (source, target) =>
     getCachedTranslation(source, target, translationCacheSignature(translationConfig())),
@@ -2640,13 +2622,9 @@ function renderTabs(): void {
 function updateBadges(): void {
   gfmBadge.textContent = settings.gfm ? 'GFM' : 'CommonMark';
   gfmBadge.dataset.on = String(settings.gfm);
-  gfmBadge.title = settings.gfm
-    ? t('已启用 GFM 扩展（点击关闭）')
-    : t('仅 CommonMark（点击启用 GFM）');
+  gfmBadge.title = settings.gfm ? t('已启用 GFM 扩展') : t('仅 CommonMark');
   syncBadge.dataset.on = String(settings.syncScroll);
-  syncBadge.title = settings.syncScroll
-    ? t('滚动同步已开启（点击关闭）')
-    : t('滚动同步已关闭（点击开启）');
+  syncBadge.title = settings.syncScroll ? t('滚动同步已开启') : t('滚动同步已关闭');
 }
 
 /* ---------------- 大纲 ---------------- */
@@ -4397,7 +4375,6 @@ applyLicenseState(licenseState);
 if (initialTab.cursor !== undefined) editor.setCursor(initialTab.cursor);
 renderNow();
 syncMenuChecks();
-syncTranslatePreviewMenu();
 statusBar.updateSaveState();
 
 if (
@@ -4551,9 +4528,6 @@ recentList.addEventListener('click', (event) => {
 });
 
 settingsButton.addEventListener('click', () => openSettings());
-shortcutsButton.addEventListener('click', () => {
-  if (!shortcutsDialog.open) shortcutsDialog.showModal();
-});
 searchButton.addEventListener('click', () => editor.openSearch());
 themeButton.addEventListener('click', toggleTone);
 focusExit.addEventListener('click', () => {
@@ -4566,19 +4540,6 @@ focusExit.addEventListener('click', () => {
 });
 
 saveStateEl.addEventListener('click', () => void saveFile());
-gfmBadge.addEventListener('click', () => {
-  settings.gfm = !settings.gfm;
-  saveSettings(settings);
-  syncSettingsUI();
-  syncMenuChecks();
-  renderNow();
-});
-syncBadge.addEventListener('click', () => {
-  settings.syncScroll = !settings.syncScroll;
-  saveSettings(settings);
-  syncSettingsUI();
-  syncMenuChecks();
-});
 
 outlineEl.addEventListener('click', (event) => {
   const target = event.target as Element;
@@ -4644,7 +4605,7 @@ outlineEl.addEventListener('keydown', (event) => {
 outlineFilter.addEventListener('input', () => outlineView.render(outlineResult));
 
 settingsDialog.addEventListener('close', () => settingsButton.focus());
-shortcutsDialog.addEventListener('close', () => shortcutsButton.focus());
+shortcutsDialog.addEventListener('close', () => editor.focus());
 
 for (const button of document.querySelectorAll<HTMLButtonElement>('[data-close]')) {
   button.addEventListener('click', () =>
@@ -5026,7 +4987,6 @@ const baseRouteMenu = createMenuRouter({
   onCsvTable: () => openCsvDialog(),
   onLint: () => lintDialogBox.open(),
   onSpeak: () => toggleSpeech(),
-  onToggleTranslatePreview: togglePreviewTranslation,
   onUndo: () => runEditorCommand('undo'),
   onRedo: () => runEditorCommand('redo'),
   onSelectAll: () => editor.command('selectAll'),
@@ -5253,7 +5213,7 @@ function paletteCommands(): readonly PaletteCommand[] {
       run: () => routeMenu('csv-table'),
     },
     {
-      label: t('检查 Markdown'),
+      label: t('检查 Markdown…'),
       hint: '',
       keywords: 'lint check markdown diagnostics',
       run: () => routeMenu('lint'),
@@ -5269,18 +5229,6 @@ function paletteCommands(): readonly PaletteCommand[] {
       hint: '',
       keywords: 'pause resume speech tts',
       run: () => speech.togglePause(),
-    },
-    {
-      label: t('停止朗读'),
-      hint: '',
-      keywords: 'stop speech tts',
-      run: () => speech.stop(),
-    },
-    {
-      label: t('切换预览译文'),
-      hint: '',
-      keywords: 'translate preview translation',
-      run: () => togglePreviewTranslation(),
     },
     {
       label: t('AI 润色'),

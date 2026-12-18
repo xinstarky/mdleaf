@@ -43,7 +43,6 @@ export interface MenuHandlers {
   onCsvTable(): void;
   onLint(): void;
   onSpeak(): void;
-  onToggleTranslatePreview(): void;
   onUndo(): void;
   onRedo(): void;
   onSelectAll(): void;
@@ -119,7 +118,6 @@ export const MENU_IDS = [
   'view-edit',
   'view-split',
   'view-preview',
-  'translate-preview',
   'settings',
   'shortcuts',
   'commands',
@@ -180,7 +178,6 @@ export function createMenuRouter(handlers: MenuHandlers): (id: string) => boolea
     ['view-edit', () => handlers.onView('edit')],
     ['view-split', () => handlers.onView('split')],
     ['view-preview', () => handlers.onView('preview')],
-    ['translate-preview', handlers.onToggleTranslatePreview],
     ['settings', handlers.onSettings],
     ['shortcuts', handlers.onShortcuts],
     ['commands', handlers.onCommands],

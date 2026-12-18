@@ -116,7 +116,6 @@
           <button type="button" class="menu-row" role="menuitemcheckbox" aria-checked="true" data-menu-id="math" data-menu-check="math"><span class="menu-check"></span><span class="menu-label">数学公式</span></button>
           <button type="button" class="menu-row" role="menuitemcheckbox" aria-checked="true" data-menu-id="mermaid" data-menu-check="mermaid"><span class="menu-check"></span><span class="menu-label">Mermaid 图表</span></button>
           <button type="button" class="menu-row" role="menuitemcheckbox" aria-checked="false" data-menu-id="allow-html" data-menu-check="allow-html"><span class="menu-check"></span><span class="menu-label">允许原始 HTML</span></button>
-          <button type="button" class="menu-row" role="menuitemcheckbox" aria-checked="false" data-menu-id="translate-preview" data-menu-check="translate-preview"><span class="menu-check"></span><span class="menu-label">预览译文</span></button>
           <div class="menu-sep"></div>
           <button type="button" class="menu-row" role="menuitemradio" aria-checked="false" data-menu-id="view-edit" data-menu-view="edit"><span class="menu-check"></span><span class="menu-label">编辑模式</span><span class="menu-accel">Ctrl Shift 1</span></button>
           <button type="button" class="menu-row" role="menuitemradio" aria-checked="true" data-menu-id="view-split" data-menu-view="split"><span class="menu-check"></span><span class="menu-label">分栏模式</span><span class="menu-accel">Ctrl Shift 2</span></button>
@@ -207,9 +206,6 @@
     <div class="appbar-right">
       <button type="button" id="search-button" class="icon-button" title="查找与替换 (Ctrl+F / Ctrl+H)" aria-label="查找与替换">
         <span data-icon="search"></span>
-      </button>
-      <button type="button" id="shortcuts-button" class="icon-button" title="快捷键 (Ctrl+/)" aria-label="快捷键">
-        <span data-icon="keyboard"></span>
       </button>
       <button type="button" id="settings-button" class="icon-button" title="设置" aria-label="设置">
         <span data-icon="settings"></span>
@@ -353,11 +349,9 @@
     </div>
     <div class="status-center" id="stats"></div>
     <div class="status-right">
-      <span id="doc-mode" class="status-tag">Markdown</span>
-      <button type="button" id="gfm-badge" class="status-button toggle-badge" title="切换 GFM 扩展">GFM</button>
-      <button type="button" id="sync-badge" class="status-button toggle-badge" title="切换滚动同步">同步</button>
+      <span id="gfm-badge" class="status-tag toggle-badge" title="GFM 扩展" data-on="true">GFM</span>
+      <span id="sync-badge" class="status-tag toggle-badge" title="滚动同步" data-on="true">同步</span>
       <span id="eol" class="status-tag">LF</span>
-      <span class="status-tag">UTF-8</span>
     </div>
   </footer>
 
@@ -650,16 +644,6 @@
               <label class="switch-row">
                 <span class="switch-copy"><strong>滚动同步</strong><small>编辑与预览互相跟随当前位置</small></span>
                 <input type="checkbox" data-setting="syncScroll" />
-                <span class="switch" aria-hidden="true"></span>
-              </label>
-              <label class="switch-row">
-                <span class="switch-copy"><strong>显示大纲</strong><small>在左侧显示标题树与文档信息</small></span>
-                <input type="checkbox" data-setting="outline" />
-                <span class="switch" aria-hidden="true"></span>
-              </label>
-              <label class="switch-row">
-                <span class="switch-copy"><strong>专注模式</strong><small>隐藏顶栏、标签栏、大纲与状态栏</small></span>
-                <input type="checkbox" data-setting="focusMode" />
                 <span class="switch" aria-hidden="true"></span>
               </label>
             </section>

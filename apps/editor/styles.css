@@ -2319,6 +2319,7 @@ body.resizing .cm-editor {
   color: var(--fg-subtle);
   font-size: 10.5px;
   font-family: var(--mono);
+  cursor: default;
 }
 
 .toggle-badge[data-on="false"] {
@@ -4951,8 +4952,7 @@ pre.mermaid svg {
     max-width: 130px;
   }
 
-  .status-right .status-tag:nth-of-type(2),
-  #doc-mode {
+  #eol {
     display: none;
   }
 
