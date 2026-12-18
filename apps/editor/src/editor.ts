@@ -19,10 +19,18 @@ import {
 import { type Diagnostic, linter } from '@codemirror/lint';
 import {
   closeSearchPanel,
+  findNext,
+  findPrevious,
+  getSearchQuery,
   openSearchPanel,
+  replaceAll,
+  replaceNext,
+  SearchQuery,
   search,
   searchKeymap,
   searchPanelOpen,
+  selectMatches,
+  setSearchQuery,
 } from '@codemirror/search';
 import { Compartment, EditorState, type Extension, Prec } from '@codemirror/state';
 import {
@@ -34,8 +42,11 @@ import {
   type KeyBinding,
   keymap,
   lineNumbers,
+  type Panel,
   placeholder,
+  runScopeHandlers,
   scrollPastEnd,
+  type ViewUpdate,
 } from '@codemirror/view';
 import { tags } from '@lezer/highlight';
 import { searchPhrases, t } from './i18n.js';
@@ -186,19 +197,30 @@ const editorTheme = EditorView.theme({
     borderBottom: '1px solid var(--line)',
   },
   '.cm-panel.cm-search': {
-    padding: '8px 12px',
-    paddingRight: '40px',
+    padding: '8px 40px 8px 12px',
     fontFamily: 'var(--ui)',
     fontSize: '12px',
     display: 'flex',
     flexWrap: 'wrap',
-    gap: '6px',
+    gap: '6px 10px',
     alignItems: 'center',
+    position: 'relative',
   },
+  '.cm-panel.cm-search .mdleaf-search-row': {
+    display: 'flex',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: '6px',
+    minWidth: '0',
+  },
+  '.cm-panel.cm-search .mdleaf-search-query': { flex: '1 1 250px' },
+  '.cm-panel.cm-search .mdleaf-search-options': { flex: '0 1 auto', gap: '4px 10px' },
+  '.cm-panel.cm-search .mdleaf-search-replace': { flex: '1 1 230px' },
   '.cm-panel.cm-search label': {
     display: 'inline-flex',
     alignItems: 'center',
     gap: '4px',
+    margin: '0',
     fontSize: '12px',
     color: 'var(--fg-muted)',
     cursor: 'pointer',
@@ -213,6 +235,10 @@ const editorTheme = EditorView.theme({
     cursor: 'pointer',
   },
   '.cm-panel.cm-search input[name=search], .cm-panel.cm-search input[name=replace]': {
+    flex: '1 1 90px',
+    width: 'auto',
+    minWidth: '80px',
+    margin: '0',
     backgroundColor: 'var(--editor-bg)',
     backgroundImage: 'none',
     boxShadow: 'none',
@@ -240,6 +266,7 @@ const editorTheme = EditorView.theme({
     border: '1px solid var(--line-strong)',
     color: 'var(--fg)',
     borderRadius: '6px',
+    margin: '0',
     padding: '4px 10px',
     minHeight: '26px',
     fontFamily: 'var(--ui)',
@@ -304,8 +331,13 @@ const editorTheme = EditorView.theme({
     color: 'var(--fg)',
   },
   '.cm-panel.cm-search button[name=close]:active': { backgroundColor: 'var(--surface-3)' },
-  '.cm-searchMatch': { backgroundColor: 'var(--find-match)' },
-  '.cm-searchMatch.cm-searchMatch-selected': { backgroundColor: 'var(--find-selected)' },
+  '.cm-searchMatch': { backgroundColor: 'var(--find-match)', borderRadius: '2px' },
+  '.cm-searchMatch.cm-searchMatch-selected': {
+    backgroundColor: 'var(--find-selected)',
+    color: 'var(--accent-fg)',
+    borderRadius: '2px',
+    boxShadow: '0 0 0 1px color-mix(in srgb, var(--accent) 65%, transparent)',
+  },
   '.cm-selectionMatch': { backgroundColor: 'var(--selection)' },
   '.cm-tooltip': {
     backgroundColor: 'var(--surface)',
@@ -474,6 +506,178 @@ function insertTable(view: EditorView): void {
 /** 转义链接文字/图片替代文本中的 Markdown 定界符，避免 `[draft].png` 之类名称破坏语法 */
 function escapeLinkLabel(value: string): string {
   return value.replace(/[\\[\]]/gu, '\\$&');
+}
+
+/** 查找/替换面板：按「查找导航 → 选项 → 替换」三组排列，避免窄面板下选项与按钮错位换行 */
+class MdleafSearchPanel implements Panel {
+  readonly dom: HTMLElement;
+  private readonly view: EditorView;
+  private query: SearchQuery;
+  private readonly searchField: HTMLInputElement;
+  private readonly replaceField: HTMLInputElement;
+  private readonly caseField: HTMLInputElement;
+  private readonly reField: HTMLInputElement;
+  private readonly wordField: HTMLInputElement;
+
+  constructor(view: EditorView) {
+    this.view = view;
+    this.query = getSearchQuery(view.state);
+    const phrase = (name: string): string => view.state.phrase(name);
+
+    const field = (
+      name: string,
+      value: string,
+      placeholder: string,
+      main = false,
+    ): HTMLInputElement => {
+      const input = document.createElement('input');
+      input.type = 'text';
+      input.className = 'cm-textfield';
+      input.name = name;
+      input.value = value;
+      input.placeholder = placeholder;
+      input.setAttribute('aria-label', placeholder);
+      input.setAttribute('form', '');
+      input.autocomplete = 'off';
+      input.spellcheck = false;
+      if (main) input.setAttribute('main-field', 'true');
+      return input;
+    };
+
+    const checkbox = (name: string, checked: boolean): HTMLInputElement => {
+      const input = document.createElement('input');
+      input.type = 'checkbox';
+      input.name = name;
+      input.checked = checked;
+      input.setAttribute('form', '');
+      return input;
+    };
+
+    const option = (input: HTMLInputElement, label: string): HTMLLabelElement => {
+      const wrapper = document.createElement('label');
+      wrapper.append(input, document.createTextNode(label));
+      return wrapper;
+    };
+
+    const button = (name: string, label: string, onClick: () => unknown): HTMLButtonElement => {
+      const element = document.createElement('button');
+      element.type = 'button';
+      element.className = 'cm-button';
+      element.name = name;
+      element.textContent = label;
+      element.addEventListener('click', () => {
+        onClick();
+      });
+      return element;
+    };
+
+    const row = (...children: HTMLElement[]): HTMLDivElement => {
+      const element = document.createElement('div');
+      element.className = 'mdleaf-search-row';
+      element.append(...children);
+      return element;
+    };
+
+    this.searchField = field('search', this.query.search, phrase('Find'), true);
+    this.replaceField = field('replace', this.query.replace, phrase('Replace'));
+    this.caseField = checkbox('case', this.query.caseSensitive);
+    this.reField = checkbox('re', this.query.regexp);
+    this.wordField = checkbox('word', this.query.wholeWord);
+
+    const queryRow = row(this.searchField);
+    queryRow.classList.add('mdleaf-search-query');
+    queryRow.append(
+      button('prev', phrase('previous'), () => findPrevious(view)),
+      button('next', phrase('next'), () => findNext(view)),
+      button('select', phrase('all'), () => selectMatches(view)),
+    );
+
+    const optionsRow = row(
+      option(this.caseField, phrase('match case')),
+      option(this.reField, phrase('regexp')),
+      option(this.wordField, phrase('by word')),
+    );
+    optionsRow.classList.add('mdleaf-search-options');
+
+    const replaceRow = row(
+      this.replaceField,
+      button('replace', phrase('replace'), () => replaceNext(view)),
+      button('replaceAll', phrase('replace all'), () => replaceAll(view)),
+    );
+    replaceRow.classList.add('mdleaf-search-replace');
+
+    const closeButton = document.createElement('button');
+    closeButton.type = 'button';
+    closeButton.name = 'close';
+    closeButton.textContent = '×';
+    closeButton.setAttribute('aria-label', phrase('close'));
+    closeButton.addEventListener('click', () => closeSearchPanel(view));
+
+    this.dom = document.createElement('div');
+    this.dom.className = 'cm-search mdleaf-search';
+    this.dom.append(queryRow, optionsRow, replaceRow, closeButton);
+    this.dom.addEventListener('keydown', (event) => this.keydown(event));
+    for (const input of [this.searchField, this.replaceField]) {
+      input.addEventListener('input', this.commit);
+      input.addEventListener('change', this.commit);
+    }
+    for (const input of [this.caseField, this.reField, this.wordField]) {
+      input.addEventListener('change', this.commit);
+    }
+  }
+
+  get top(): boolean {
+    return true;
+  }
+
+  mount(): void {
+    this.searchField.select();
+  }
+
+  update(update: ViewUpdate): void {
+    for (const transaction of update.transactions) {
+      for (const effect of transaction.effects) {
+        if (effect.is(setSearchQuery) && !effect.value.eq(this.query)) {
+          this.setQuery(effect.value);
+        }
+      }
+    }
+  }
+
+  private readonly commit = (): void => {
+    const query = new SearchQuery({
+      search: this.searchField.value,
+      caseSensitive: this.caseField.checked,
+      regexp: this.reField.checked,
+      wholeWord: this.wordField.checked,
+      replace: this.replaceField.value,
+    });
+    if (!query.eq(this.query)) {
+      this.query = query;
+      this.view.dispatch({ effects: setSearchQuery.of(query) });
+    }
+  };
+
+  private setQuery(query: SearchQuery): void {
+    this.query = query;
+    this.searchField.value = query.search;
+    this.replaceField.value = query.replace;
+    this.caseField.checked = query.caseSensitive;
+    this.reField.checked = query.regexp;
+    this.wordField.checked = query.wholeWord;
+  }
+
+  private keydown(event: KeyboardEvent): void {
+    if (runScopeHandlers(this.view, event, 'search-panel')) {
+      event.preventDefault();
+    } else if (event.key === 'Enter' && event.target === this.searchField) {
+      event.preventDefault();
+      (event.shiftKey ? findPrevious : findNext)(this.view);
+    } else if (event.key === 'Enter' && event.target === this.replaceField) {
+      event.preventDefault();
+      replaceNext(this.view);
+    }
+  }
 }
 
 export function createEditor(options: EditorOptions): EditorHandle {
@@ -684,7 +888,7 @@ export function createEditor(options: EditorOptions): EditorHandle {
     syntaxHighlighting(highlightStyle),
     indentUnit.of('  '),
     EditorState.tabSize.of(2),
-    search({ top: true }),
+    search({ top: true, createPanel: (view) => new MdleafSearchPanel(view) }),
     phrasesCompartment.of(EditorState.phrases.of(searchPhrases())),
     placeholder(options.placeholder ?? t('在这里写 Markdown…')),
     spellcheckCompartment.of(

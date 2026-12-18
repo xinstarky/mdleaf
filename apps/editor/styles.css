@@ -22,8 +22,8 @@
   --selection: rgba(37, 99, 235, 0.18);
   --selection-fg: var(--fg);
   --active-line: rgba(37, 99, 235, 0.045);
-  --find-match: rgba(250, 204, 21, 0.42);
-  --find-selected: rgba(249, 115, 22, 0.5);
+  --find-match: color-mix(in srgb, var(--accent) 26%, transparent);
+  --find-selected: var(--accent);
   --code-bg: #f7f6f3;
   --syntax-code: #9a3412;
   --syntax-keyword: #a626a4;
@@ -71,8 +71,6 @@
   --selection: rgba(122, 162, 255, 0.4);
   --selection-fg: #f8fafc;
   --active-line: rgba(122, 162, 255, 0.06);
-  --find-match: rgba(250, 204, 21, 0.3);
-  --find-selected: rgba(249, 115, 22, 0.55);
   --code-bg: #11141a;
   --syntax-code: #fdba74;
   --syntax-keyword: #c678dd;
@@ -105,8 +103,6 @@
   --preview-bg: #fffdf9;
   --selection: rgba(180, 83, 9, 0.18);
   --active-line: rgba(180, 83, 9, 0.05);
-  --find-match: rgba(234, 179, 8, 0.4);
-  --find-selected: rgba(234, 88, 12, 0.45);
   --code-bg: #f2ebdf;
   --syntax-code: #9a3412;
   --syntax-keyword: #7c5cbf;
@@ -139,8 +135,6 @@
   --preview-bg: #fdfefb;
   --selection: rgba(61, 107, 79, 0.2);
   --active-line: rgba(61, 107, 79, 0.05);
-  --find-match: rgba(234, 179, 8, 0.4);
-  --find-selected: rgba(234, 88, 12, 0.42);
   --code-bg: #edf3e8;
   --syntax-code: #9a3412;
   --syntax-keyword: #6b5bb0;
@@ -174,8 +168,6 @@
   --selection: rgba(116, 169, 255, 0.42);
   --selection-fg: #f8fafc;
   --active-line: rgba(116, 169, 255, 0.07);
-  --find-match: rgba(250, 204, 21, 0.3);
-  --find-selected: rgba(249, 115, 22, 0.55);
   --code-bg: #0a1322;
   --syntax-code: #f6c177;
   --syntax-keyword: #c4a7ff;
@@ -209,8 +201,6 @@
   --selection: rgba(226, 166, 92, 0.4);
   --selection-fg: #fdf8f2;
   --active-line: rgba(226, 166, 92, 0.07);
-  --find-match: rgba(250, 204, 21, 0.3);
-  --find-selected: rgba(249, 115, 22, 0.55);
   --code-bg: #151009;
   --syntax-code: #f3b56b;
   --syntax-keyword: #e5a1c8;
@@ -243,8 +233,6 @@
   --preview-bg: #fffbfb;
   --selection: rgba(190, 68, 104, 0.18);
   --active-line: rgba(190, 68, 104, 0.05);
-  --find-match: rgba(234, 179, 8, 0.4);
-  --find-selected: rgba(234, 88, 12, 0.45);
   --code-bg: #f6ecec;
   --syntax-code: #9a3412;
   --syntax-keyword: #9c3d7a;
@@ -277,8 +265,6 @@
   --preview-bg: #fcfeff;
   --selection: rgba(14, 122, 156, 0.18);
   --active-line: rgba(14, 122, 156, 0.05);
-  --find-match: rgba(234, 179, 8, 0.4);
-  --find-selected: rgba(234, 88, 12, 0.42);
   --code-bg: #eaf2f6;
   --syntax-code: #9a3412;
   --syntax-keyword: #6b5bb0;
@@ -312,8 +298,6 @@
   --selection: rgba(177, 140, 255, 0.42);
   --selection-fg: #f8fafc;
   --active-line: rgba(177, 140, 255, 0.07);
-  --find-match: rgba(250, 204, 21, 0.3);
-  --find-selected: rgba(249, 115, 22, 0.55);
   --code-bg: #0f0d19;
   --syntax-code: #f0b8ff;
   --syntax-keyword: #c4a7ff;
@@ -347,8 +331,6 @@
   --selection: rgba(94, 203, 154, 0.4);
   --selection-fg: #f4fbf7;
   --active-line: rgba(94, 203, 154, 0.07);
-  --find-match: rgba(250, 204, 21, 0.3);
-  --find-selected: rgba(249, 115, 22, 0.55);
   --code-bg: #0b120e;
   --syntax-code: #f0c98a;
   --syntax-keyword: #9fd4a8;

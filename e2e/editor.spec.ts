@@ -29,6 +29,46 @@ test('状态栏右侧开关可切换 GFM 与滚动同步并同步菜单勾选状
   await expect(sync).toHaveAttribute('aria-pressed', 'true');
 });
 
+test('查找面板按逻辑分组排列并使用主题色高亮当前匹配', async ({ page }) => {
+  const editor = page.locator('.cm-content');
+  await editor.click();
+  await page.keyboard.press('Control+a');
+  await page.keyboard.type('alpha beta alpha');
+  await page.keyboard.press('Control+f');
+
+  const panel = page.locator('.cm-panel.cm-search');
+  await expect(panel).toBeVisible();
+  expect(
+    await panel
+      .locator('.mdleaf-search-query button')
+      .evaluateAll((els) => els.map((el) => el.getAttribute('name'))),
+  ).toEqual(['prev', 'next', 'select']);
+  expect(await panel.locator('.mdleaf-search-options label').allTextContents()).toEqual([
+    '区分大小写',
+    '正则表达式',
+    '全词匹配',
+  ]);
+  expect(
+    await panel
+      .locator('.mdleaf-search-replace button')
+      .evaluateAll((els) => els.map((el) => el.getAttribute('name'))),
+  ).toEqual(['replace', 'replaceAll']);
+
+  await panel.locator('input[name=search]').fill('alpha');
+  await panel.locator('button[name=next]').click();
+  const selected = page.locator('.cm-searchMatch.cm-searchMatch-selected');
+  const other = page.locator('.cm-searchMatch:not(.cm-searchMatch-selected)');
+  await expect(selected).toHaveCount(1);
+  await expect(other).toHaveCount(1);
+
+  const [selectedBg, otherBg] = await Promise.all([
+    selected.evaluate((el) => getComputedStyle(el).backgroundColor),
+    other.evaluate((el) => getComputedStyle(el).backgroundColor),
+  ]);
+  expect(selectedBg).not.toBe(otherBg);
+  expect(selectedBg).toMatch(/^rgb\(/u);
+});
+
 test('编辑 Markdown 后预览、状态栏与脏标记同步更新', async ({ page }) => {
   const editor = page.locator('.cm-content');
   await editor.click();
