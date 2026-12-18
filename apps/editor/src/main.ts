@@ -37,6 +37,7 @@ import { createBatchTranslateDialog } from './batch-translate-dialog.js';
 import { bilingualFileName, buildBilingualHtml } from './bilingual-export.js';
 import {
   desktopCreateShareTempDir,
+  desktopCreateWorkspace,
   desktopCreateWorkspaceDir,
   desktopCreateWorkspaceFile,
   desktopDeleteWorkspaceEntry,
@@ -3700,6 +3701,16 @@ workspaceController = createWorkspaceController({
   notify: (message, kind) => toast(message, kind ?? 'info', kind === 'error' ? 4200 : 2400),
 });
 
+/** 打开工作区后确保大纲面板可见，并同步相关设置与菜单勾选。 */
+function ensureOutlineVisible(): void {
+  if (settings.outline) return;
+  settings.outline = true;
+  saveSettings(settings);
+  applyOutlineSetting();
+  syncSettingsUI();
+  syncMenuChecks();
+}
+
 async function openWorkspaceFolder(): Promise<void> {
   closePopovers();
   if (!inDesktop()) {
@@ -3712,16 +3723,53 @@ async function openWorkspaceFolder(): Promise<void> {
   if (!opened) return;
   const root = controller.root();
   if (root === null) return;
-  if (!settings.outline) {
-    settings.outline = true;
-    saveSettings(settings);
-    applyOutlineSetting();
-    syncSettingsUI();
-    syncMenuChecks();
-  }
+  ensureOutlineVisible();
   controller.setActiveFile(activeTab()?.path ?? null);
   toast(
     t('已打开工作区：{name}', { name: nameOf(root.replace(/[\\/]+$/u, '') || root) }),
+    'success',
+  );
+}
+
+async function createWorkspaceFlow(): Promise<void> {
+  closePopovers();
+  if (!inDesktop()) {
+    toast(t('文件夹工作区仅在桌面端可用'), 'warning', 3200);
+    return;
+  }
+  const name = await promptDialogBox.open({
+    title: t('新建工作区'),
+    label: t('工作区名称'),
+    initial: t('我的工作区'),
+    confirmLabel: t('选择位置并创建'),
+  });
+  if (name === null) return;
+  const trimmed = name.trim();
+  if (trimmed === '') {
+    toast(t('请输入工作区名称'), 'warning', 3200);
+    return;
+  }
+  let created: string | null;
+  try {
+    created = await desktopCreateWorkspace(trimmed);
+  } catch (error) {
+    toast(t('新建工作区失败：{error}', { error: errorMessage(error) }), 'error', 4200);
+    return;
+  }
+  if (created === null) return;
+  const controller = workspaceController;
+  if (controller === null) return;
+  const opened = await controller.openFolder(created);
+  if (!opened) {
+    toast(t('打开工作区失败'), 'error', 4200);
+    return;
+  }
+  ensureOutlineVisible();
+  controller.setActiveFile(activeTab()?.path ?? null);
+  toast(
+    t('已创建工作区：{name}', {
+      name: nameOf(created.replace(/[\\/]+$/u, '') || created),
+    }),
     'success',
   );
 }
@@ -5052,6 +5100,10 @@ const baseRouteMenu = createMenuRouter({
 });
 
 function routeMenu(id: string): boolean {
+  if (id === 'new-workspace') {
+    void createWorkspaceFlow();
+    return true;
+  }
   if (id === 'new-from-template') {
     newFromTemplateFlow();
     return true;
@@ -5103,6 +5155,12 @@ function paletteCommands(): readonly PaletteCommand[] {
       run: () => routeMenu('new-from-template'),
     },
     { label: t('打开文件…'), hint: 'Ctrl O', keywords: 'open file', run: () => routeMenu('open') },
+    {
+      label: t('新建工作区…'),
+      hint: '',
+      keywords: 'new workspace create folder',
+      run: () => routeMenu('new-workspace'),
+    },
     {
       label: t('打开文件夹…'),
       hint: '',

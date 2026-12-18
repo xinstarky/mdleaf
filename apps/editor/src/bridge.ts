@@ -102,6 +102,14 @@ export async function desktopPickFolder(): Promise<string | null> {
   return typeof picked === 'string' && picked !== '' ? picked : null;
 }
 
+/** 弹出原生文件夹选择框选父目录，并在其中创建名为 name 的工作区文件夹，返回新目录路径 */
+export async function desktopCreateWorkspace(name: string): Promise<string | null> {
+  const call = invoke();
+  if (call === null) return null;
+  const created = await call<string | null>('pick_new_workspace_path', { name });
+  return typeof created === 'string' && created !== '' ? created : null;
+}
+
 export async function desktopListWorkspace(root: string): Promise<string[]> {
   const call = invoke();
   if (call === null) throw new Error(t('当前不是桌面环境'));

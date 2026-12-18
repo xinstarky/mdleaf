@@ -147,6 +147,30 @@ describe('i18n', () => {
     );
   });
 
+  it('新建工作区与菜单重组文案有英文映射', () => {
+    setUiLanguage('en');
+    expect(t('工具')).toBe('Tools');
+    expect(t('导出')).toBe('Export');
+    expect(t('新建工作区…')).toBe('New workspace…');
+    expect(t('新建工作区')).toBe('New workspace');
+    expect(t('工作区名称')).toBe('Workspace name');
+    expect(t('我的工作区')).toBe('My workspace');
+    expect(t('选择位置并创建')).toBe('Choose location and create');
+    expect(t('新建工作区失败：{error}', { error: 'boom' })).toBe(
+      'Could not create workspace: boom',
+    );
+    expect(t('已创建工作区：{name}', { name: 'Notes' })).toBe('Workspace created: Notes');
+    expect(t('请输入工作区名称')).toBe('Please enter a workspace name');
+    expect(t('工作区名称无效')).toBe('Invalid workspace name');
+    expect(t('工作区名称不能以空格或 . 结尾')).toBe(
+      'Workspace name cannot end with a space or dot',
+    );
+    expect(t('工作区名称包含非法字符')).toBe('Workspace name contains invalid characters');
+    expect(t('该位置已存在同名文件夹：{name}', { name: 'Notes' })).toBe(
+      'A folder with the same name already exists here: Notes',
+    );
+  });
+
   it('解析语言偏好', () => {
     expect(resolveUiLanguage('zh')).toBe('zh');
     expect(resolveUiLanguage('en')).toBe('en');

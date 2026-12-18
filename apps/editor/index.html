@@ -34,6 +34,7 @@
           <button type="button" class="menu-row" role="menuitem" data-menu-id="new"><span class="menu-check"></span><span class="menu-label">新建</span><span class="menu-accel">Ctrl N</span></button>
           <button type="button" class="menu-row" role="menuitem" data-menu-id="new-from-template"><span class="menu-check"></span><span class="menu-label">从模板新建…</span></button>
           <button type="button" class="menu-row" role="menuitem" data-menu-id="open"><span class="menu-check"></span><span class="menu-label">打开…</span><span class="menu-accel">Ctrl O</span></button>
+          <button type="button" class="menu-row desktop-only" role="menuitem" data-menu-id="new-workspace"><span class="menu-check"></span><span class="menu-label">新建工作区…</span></button>
           <button type="button" class="menu-row desktop-only" role="menuitem" data-menu-id="open-folder"><span class="menu-check"></span><span class="menu-label">打开文件夹…</span></button>
           <button type="button" class="menu-row" role="menuitem" data-menu-id="close-tab"><span class="menu-check"></span><span class="menu-label">关闭标签页</span><span class="menu-accel">Ctrl W</span></button>
           <div class="menu-sep"></div>
@@ -41,15 +42,26 @@
           <button type="button" class="menu-row" role="menuitem" data-menu-id="save-as"><span class="menu-check"></span><span class="menu-label">另存为…</span><span class="menu-accel">Ctrl Shift S</span></button>
           <button type="button" class="menu-row" role="menuitem" data-menu-id="history"><span class="menu-check"></span><span class="menu-label">历史版本…</span></button>
           <div class="menu-sep"></div>
-          <button type="button" class="menu-row" role="menuitem" data-menu-id="export"><span class="menu-check"></span><span class="menu-label">导出 HTML…</span><span class="menu-accel">Ctrl Shift E</span></button>
-          <button type="button" class="menu-row" role="menuitem" data-menu-id="export-themed"><span class="menu-check"></span><span class="menu-label">导出主题 HTML…</span></button>
-          <button type="button" class="menu-row" role="menuitem" data-menu-id="export-docx"><span class="menu-check"></span><span class="menu-label">导出 Word (DOCX)…</span></button>
-          <button type="button" class="menu-row" role="menuitem" data-menu-id="export-epub"><span class="menu-check"></span><span class="menu-label">导出 EPUB…</span></button>
-          <button type="button" class="menu-row" role="menuitem" data-menu-id="export-bilingual"><span class="menu-check"></span><span class="menu-label">导出双语对照…</span></button>
-          <button type="button" class="menu-row" role="menuitem" data-menu-id="export-folder"><span class="menu-check"></span><span class="menu-label">批量导出工作区…</span></button>
-          <button type="button" class="menu-row" role="menuitem" data-menu-id="export-site"><span class="menu-check"></span><span class="menu-label">导出静态站点…</span></button>
-          <button type="button" class="menu-row" role="menuitem" data-menu-id="lan-share"><span class="menu-check"></span><span class="menu-label">局域网分享…</span></button>
-          <button type="button" class="menu-row" role="menuitem" data-menu-id="print"><span class="menu-check"></span><span class="menu-label">打印预览 / 保存为 PDF…</span><span class="menu-accel">Ctrl P</span></button>
+          <div class="menu-sub">
+            <button type="button" class="menu-row menu-sub-trigger" aria-haspopup="menu" aria-expanded="false">
+              <span class="menu-check"></span>
+              <span class="menu-label">导出</span>
+              <span class="menu-arrow" data-icon="chevron-right" data-icon-size="14"></span>
+            </button>
+            <div class="menu-popover menu-sub-popover popover" role="menu" aria-label="导出" hidden>
+              <button type="button" class="menu-row" role="menuitem" data-menu-id="export"><span class="menu-check"></span><span class="menu-label">导出 HTML…</span><span class="menu-accel">Ctrl Shift E</span></button>
+              <button type="button" class="menu-row" role="menuitem" data-menu-id="export-themed"><span class="menu-check"></span><span class="menu-label">导出主题 HTML…</span></button>
+              <button type="button" class="menu-row" role="menuitem" data-menu-id="export-docx"><span class="menu-check"></span><span class="menu-label">导出 Word (DOCX)…</span></button>
+              <button type="button" class="menu-row" role="menuitem" data-menu-id="export-epub"><span class="menu-check"></span><span class="menu-label">导出 EPUB…</span></button>
+              <button type="button" class="menu-row" role="menuitem" data-menu-id="export-bilingual"><span class="menu-check"></span><span class="menu-label">导出双语对照…</span></button>
+              <div class="menu-sep"></div>
+              <button type="button" class="menu-row" role="menuitem" data-menu-id="export-folder"><span class="menu-check"></span><span class="menu-label">批量导出工作区…</span></button>
+              <button type="button" class="menu-row" role="menuitem" data-menu-id="export-site"><span class="menu-check"></span><span class="menu-label">导出静态站点…</span></button>
+              <button type="button" class="menu-row" role="menuitem" data-menu-id="lan-share"><span class="menu-check"></span><span class="menu-label">局域网分享…</span></button>
+              <div class="menu-sep"></div>
+              <button type="button" class="menu-row" role="menuitem" data-menu-id="print"><span class="menu-check"></span><span class="menu-label">打印预览 / 保存为 PDF…</span><span class="menu-accel">Ctrl P</span></button>
+            </div>
+          </div>
           <div class="menu-sep desktop-only"></div>
           <button type="button" class="menu-row desktop-only" role="menuitem" data-menu-id="quit"><span class="menu-check"></span><span class="menu-label">退出</span><span class="menu-accel">Ctrl Q</span></button>
         </div>
@@ -67,14 +79,6 @@
           <div class="menu-sep"></div>
           <button type="button" class="menu-row" role="menuitem" data-menu-id="find"><span class="menu-check"></span><span class="menu-label">查找…</span><span class="menu-accel">Ctrl F</span></button>
           <button type="button" class="menu-row" role="menuitem" data-menu-id="replace"><span class="menu-check"></span><span class="menu-label">替换…</span><span class="menu-accel">Ctrl H</span></button>
-          <div class="menu-sep"></div>
-          <button type="button" class="menu-row" role="menuitem" data-menu-id="translate"><span class="menu-check"></span><span class="menu-label">翻译…</span></button>
-          <button type="button" class="menu-row" role="menuitem" data-menu-id="batch-translate"><span class="menu-check"></span><span class="menu-label">批量翻译标签页…</span></button>
-          <button type="button" class="menu-row" role="menuitem" data-menu-id="ai-template"><span class="menu-check"></span><span class="menu-label">AI 提示词模板…</span></button>
-          <button type="button" class="menu-row" role="menuitem" data-menu-id="ai-chat"><span class="menu-check"></span><span class="menu-label">AI 文档问答…</span></button>
-          <button type="button" class="menu-row" role="menuitem" data-menu-id="csv-table"><span class="menu-check"></span><span class="menu-label">CSV 转表格…</span></button>
-          <button type="button" class="menu-row" role="menuitem" data-menu-id="lint"><span class="menu-check"></span><span class="menu-label">检查 Markdown…</span></button>
-          <button type="button" class="menu-row" role="menuitem" data-menu-id="speak"><span class="menu-check"></span><span class="menu-label">朗读</span></button>
           <div class="menu-sep"></div>
           <button type="button" class="menu-row" role="menuitem" data-menu-id="select-all"><span class="menu-check"></span><span class="menu-label">全选</span><span class="menu-accel">Ctrl A</span></button>
         </div>
@@ -118,7 +122,6 @@
           <button type="button" class="menu-row" role="menuitemradio" aria-checked="true" data-menu-id="view-split" data-menu-view="split"><span class="menu-check"></span><span class="menu-label">分栏模式</span><span class="menu-accel">Ctrl Shift 2</span></button>
           <button type="button" class="menu-row" role="menuitemradio" aria-checked="false" data-menu-id="view-preview" data-menu-view="preview"><span class="menu-check"></span><span class="menu-label">预览模式</span><span class="menu-accel">Ctrl Shift 3</span></button>
           <button type="button" class="menu-row" role="menuitem" data-menu-id="present"><span class="menu-check"></span><span class="menu-label">开始演示</span></button>
-          <button type="button" class="menu-row" role="menuitem" data-menu-id="knowledge-graph"><span class="menu-check"></span><span class="menu-label">知识关系图…</span></button>
           <div class="menu-sep desktop-only"></div>
           <button type="button" class="menu-row desktop-only" role="menuitemcheckbox" aria-checked="false" data-menu-id="fullscreen" data-menu-check="fullscreen"><span class="menu-check"></span><span class="menu-label">全屏</span><span class="menu-accel">F11</span></button>
           <div class="menu-sep"></div>
@@ -126,6 +129,23 @@
           <button type="button" class="menu-row" role="menuitem" data-menu-id="commands"><span class="menu-check"></span><span class="menu-label">命令面板…</span><span class="menu-accel">Ctrl Shift P</span></button>
           <button type="button" class="menu-row" role="menuitem" data-menu-id="settings"><span class="menu-check"></span><span class="menu-label">设置…</span><span class="menu-accel">Ctrl ,</span></button>
           <button type="button" class="menu-row" role="menuitem" data-menu-id="shortcuts"><span class="menu-check"></span><span class="menu-label">快捷键…</span><span class="menu-accel">Ctrl /</span></button>
+        </div>
+      </div>
+
+      <div class="menu-group" data-menu-group="tools">
+        <button type="button" class="menu-trigger" aria-haspopup="menu" aria-expanded="false">工具</button>
+        <div class="menu-popover popover" role="menu" aria-label="工具" hidden>
+          <button type="button" class="menu-row" role="menuitem" data-menu-id="translate"><span class="menu-check"></span><span class="menu-label">翻译…</span></button>
+          <button type="button" class="menu-row" role="menuitem" data-menu-id="batch-translate"><span class="menu-check"></span><span class="menu-label">批量翻译标签页…</span></button>
+          <div class="menu-sep"></div>
+          <button type="button" class="menu-row" role="menuitem" data-menu-id="ai-template"><span class="menu-check"></span><span class="menu-label">AI 提示词模板…</span></button>
+          <button type="button" class="menu-row" role="menuitem" data-menu-id="ai-chat"><span class="menu-check"></span><span class="menu-label">AI 文档问答…</span></button>
+          <div class="menu-sep"></div>
+          <button type="button" class="menu-row" role="menuitem" data-menu-id="csv-table"><span class="menu-check"></span><span class="menu-label">CSV 转表格…</span></button>
+          <button type="button" class="menu-row" role="menuitem" data-menu-id="lint"><span class="menu-check"></span><span class="menu-label">检查 Markdown…</span></button>
+          <button type="button" class="menu-row" role="menuitem" data-menu-id="speak"><span class="menu-check"></span><span class="menu-label">朗读</span></button>
+          <div class="menu-sep"></div>
+          <button type="button" class="menu-row" role="menuitem" data-menu-id="knowledge-graph"><span class="menu-check"></span><span class="menu-label">知识关系图…</span></button>
         </div>
       </div>
     </nav>
@@ -260,13 +280,15 @@
         <input id="outline-filter" type="search" placeholder="筛选标题…" autocomplete="off" />
       </label>
       <div id="outline" class="outline" role="tree" aria-label="标题树"></div>
-      <div id="frontmatter-card" class="frontmatter-card">
-        <h3>文档信息</h3>
-        <div id="frontmatter" class="frontmatter-form"></div>
-      </div>
-      <div id="knowledge-card" class="knowledge-card">
-        <h3>知识</h3>
-        <div id="knowledge-body" class="knowledge-body"></div>
+      <div id="sidebar-dock" class="sidebar-dock">
+        <div id="frontmatter-card" class="frontmatter-card">
+          <h3>文档信息</h3>
+          <div id="frontmatter" class="frontmatter-form"></div>
+        </div>
+        <div id="knowledge-card" class="knowledge-card">
+          <h3>知识</h3>
+          <div id="knowledge-body" class="knowledge-body"></div>
+        </div>
       </div>
     </aside>
     <div id="outline-backdrop" class="backdrop" hidden></div>

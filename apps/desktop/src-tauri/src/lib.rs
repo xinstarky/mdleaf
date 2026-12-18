@@ -1015,6 +1015,70 @@ async fn pick_open_path(
     Ok(Some(path.to_string_lossy().into_owned()))
 }
 
+/// 校验「新建工作区」的文件夹名称。
+///
+/// 返回 trim 后的名称；空名称、`.`/`..`、Windows 非法字符与控制字符、
+/// 以及 Windows 不允许的尾部空格 / 点都会被拒绝。
+fn validate_workspace_folder_name(name: &str) -> Result<String, String> {
+    let trimmed = name.trim();
+    if trimmed.is_empty() {
+        return Err("请输入工作区名称".into());
+    }
+    if trimmed == "." || trimmed == ".." {
+        return Err("工作区名称无效".into());
+    }
+    // trim 会去掉尾部空格，所以这里看原始输入，确保落盘的名称不以空格结尾
+    if name.ends_with(' ') || trimmed.ends_with('.') {
+        return Err("工作区名称不能以空格或 . 结尾".into());
+    }
+    if trimmed.chars().any(|ch| {
+        ch.is_control() || matches!(ch, '/' | '\\' | '<' | '>' | ':' | '"' | '|' | '?' | '*')
+    }) {
+        return Err("工作区名称包含非法字符".into());
+    }
+    Ok(trimmed.to_string())
+}
+
+/// 让用户在原生对话框里选父目录，并在其中创建名为 `name` 的工作区文件夹。
+///
+/// 父目录本身不授权，只授权新建出来的子文件夹；已存在同名项时拒绝覆盖。
+#[tauri::command]
+async fn pick_new_workspace_path(
+    app: AppHandle,
+    name: String,
+    grants: tauri::State<'_, Grants>,
+) -> Result<Option<String>, String> {
+    let folder_name = validate_workspace_folder_name(&name)?;
+    let picked =
+        tauri::async_runtime::spawn_blocking(move || app.dialog().file().blocking_pick_folder())
+            .await
+            .map_err(|error| error.to_string())?;
+    let Some(picked) = picked else {
+        return Ok(None);
+    };
+    let path = picked.into_path().map_err(|error| error.to_string())?;
+    let parent = path
+        .canonicalize()
+        .map_err(|error| format!("{}: {error}", path.display()))?;
+    if !parent.is_dir() {
+        return Err(format!("{}: 不是文件夹", parent.display()));
+    }
+    let target = parent.join(&folder_name);
+    if target.symlink_metadata().is_ok() {
+        return Err(format!("该位置已存在同名文件夹：{folder_name}"));
+    }
+    fs::create_dir(&target).map_err(|error| format!("{}: {error}", target.display()))?;
+    let canonical = target
+        .canonicalize()
+        .map_err(|error| format!("{}: {error}", target.display()))?;
+    if too_broad(&canonical) {
+        let _ = fs::remove_dir(&canonical);
+        return Err("不能选择磁盘根目录或用户主目录作为工作区".into());
+    }
+    grants.grant_dir(canonical.clone());
+    Ok(Some(canonical.to_string_lossy().into_owned()))
+}
+
 /// 由 Rust 弹原生文件夹选择对话框，并把选中的文件夹授权为读写目录。
 ///
 /// 盘根与用户主目录太宽，拒绝授权；返回值是 canonicalize 之后的绝对路径。
@@ -2708,6 +2772,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             pick_open_path,
             pick_folder_path,
+            pick_new_workspace_path,
             pick_save_path,
             list_workspace_markdown,
             list_workspace_dirs,
@@ -2769,6 +2834,32 @@ mod tests {
         assert!(ensure_extension(Path::new("a.MD"), &MARKDOWN_EXTENSIONS).is_ok());
         assert!(ensure_extension(Path::new("a.exe"), &MARKDOWN_EXTENSIONS).is_err());
         assert!(ensure_extension(Path::new("no-extension"), &MARKDOWN_EXTENSIONS).is_err());
+    }
+
+    #[test]
+    fn workspace_folder_name_is_validated() {
+        assert_eq!(
+            validate_workspace_folder_name("  我的工作区").unwrap(),
+            "我的工作区"
+        );
+        assert_eq!(
+            validate_workspace_folder_name("My Notes").unwrap(),
+            "My Notes"
+        );
+        assert!(validate_workspace_folder_name("").is_err());
+        assert!(validate_workspace_folder_name("   ").is_err());
+        assert!(validate_workspace_folder_name(".").is_err());
+        assert!(validate_workspace_folder_name("..").is_err());
+        assert!(validate_workspace_folder_name("name.").is_err());
+        assert!(validate_workspace_folder_name("name ").is_err());
+        for bad in [
+            "a/b", "a\\b", "a:b", "a*b", "a?b", "a<b", "a>b", "a|b", "a\"b", "a\0b", "a\nb",
+        ] {
+            assert!(
+                validate_workspace_folder_name(bad).is_err(),
+                "应拒绝非法名称：{bad:?}"
+            );
+        }
     }
 
     #[test]

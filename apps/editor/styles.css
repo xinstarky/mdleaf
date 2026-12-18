@@ -549,9 +549,42 @@ button {
   top: calc(100% + 7px);
   left: 0;
   min-width: 236px;
+  max-height: calc(100dvh - 64px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 5px;
   border-radius: 11px;
   z-index: 70;
+}
+
+/* 含子菜单的 popover 不能裁剪子菜单；子菜单自身也不设高度上限 */
+.menu-popover:has(.menu-sub),
+.menu-popover.menu-sub-popover {
+  overflow: visible;
+  max-height: none;
+}
+
+.menu-sub {
+  position: relative;
+}
+
+/* 用双类选择器压过后面 .popover 的 top / left 声明 */
+.menu-popover.menu-sub-popover {
+  top: -5px;
+  left: calc(100% - 2px);
+  min-width: 200px;
+}
+
+.menu-sub-trigger[aria-expanded="true"] {
+  background: var(--accent-soft);
+  outline: none;
+}
+
+.menu-arrow {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 2px;
+  color: var(--fg-subtle);
 }
 
 .menu-row {
@@ -1320,11 +1353,19 @@ html[data-outline="off"] .outline-panel {
 }
 
 .outline-panel {
+  display: flex;
+  flex-direction: column;
   min-width: 0;
-  overflow-y: auto;
-  padding: 14px 10px 20px;
+  min-height: 0;
+  overflow: hidden;
+  padding: 14px 10px 12px;
   border-right: 1px solid var(--line);
   background: color-mix(in srgb, var(--bg) 72%, var(--surface));
+}
+
+.outline-panel > .panel-head,
+.outline-search {
+  flex: 0 0 auto;
 }
 
 .panel-head {
@@ -1380,6 +1421,11 @@ html[data-outline="off"] .outline-panel {
 .outline {
   display: flex;
   flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-right: 2px;
   gap: 1px;
 }
 
@@ -1455,8 +1501,13 @@ html[data-outline="off"] .outline-panel {
 .workspace-panel {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  flex: 0 1 auto;
   min-width: 0;
+  min-height: 0;
+  max-height: 42%;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  gap: 2px;
   margin: 0 0 12px;
   padding: 0 0 10px;
   border-bottom: 1px solid var(--line);
@@ -1817,8 +1868,19 @@ html[data-outline="off"] .outline-panel {
   font-size: 12px;
 }
 
+.sidebar-dock {
+  flex: 0 0 auto;
+  max-height: 56%;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 12px;
+}
+
 .frontmatter-card {
-  margin: 16px 6px 0;
+  margin: 0 6px;
   padding: 10px 11px;
   border: 1px solid var(--line);
   border-radius: 9px;
@@ -6100,7 +6162,7 @@ body.presenting {
 
 /* ---------- 知识卡片 ---------- */
 .knowledge-card {
-  margin: 12px 6px 16px;
+  margin: 0 6px;
   padding: 10px 11px;
   border: 1px solid var(--line);
   border-radius: 9px;
