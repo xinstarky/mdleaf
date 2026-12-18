@@ -79,7 +79,9 @@ export function createStatusBar(options: StatusBarOptions): StatusBar {
   }
 
   function updateEol(value: string): void {
-    options.eol.textContent = eolKind(value);
+    const kind = eolKind(value);
+    options.eol.textContent = kind;
+    options.eol.title = t('行尾符：{kind}', { kind });
   }
 
   function updateCursor(offset: number): void {

@@ -349,10 +349,11 @@
       <span id="cursor-pos">行 1，列 1</span>
     </div>
     <div class="status-center" id="stats"></div>
-    <div class="status-right">
-      <span id="gfm-badge" class="status-tag toggle-badge" title="GFM 扩展" data-on="true">GFM</span>
-      <span id="sync-badge" class="status-tag toggle-badge" title="滚动同步" data-on="true">同步</span>
-      <span id="eol" class="status-tag">LF</span>
+    <div class="status-right" aria-label="状态开关">
+      <button type="button" id="gfm-badge" class="status-tag status-toggle" aria-pressed="true" title="已启用 GFM 扩展，点击切换为 CommonMark" data-on="true">GFM</button>
+      <button type="button" id="sync-badge" class="status-tag status-toggle" aria-pressed="true" title="滚动同步已开启，点击关闭" data-on="true">同步</button>
+      <span class="status-sep" aria-hidden="true"></span>
+      <span id="eol" class="status-tag status-info" title="行尾符：LF">LF</span>
     </div>
   </footer>
 

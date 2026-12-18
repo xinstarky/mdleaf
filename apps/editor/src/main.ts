@@ -2479,10 +2479,35 @@ function renderTabs(): void {
 function updateBadges(): void {
   gfmBadge.textContent = settings.gfm ? 'GFM' : 'CommonMark';
   gfmBadge.dataset.on = String(settings.gfm);
-  gfmBadge.title = settings.gfm ? t('已启用 GFM 扩展') : t('仅 CommonMark');
+  gfmBadge.setAttribute('aria-pressed', String(settings.gfm));
+  gfmBadge.title = settings.gfm
+    ? t('已启用 GFM 扩展，点击切换为 CommonMark')
+    : t('仅 CommonMark，点击启用 GFM 扩展');
   syncBadge.dataset.on = String(settings.syncScroll);
-  syncBadge.title = settings.syncScroll ? t('滚动同步已开启') : t('滚动同步已关闭');
+  syncBadge.setAttribute('aria-pressed', String(settings.syncScroll));
+  syncBadge.title = settings.syncScroll
+    ? t('滚动同步已开启，点击关闭')
+    : t('滚动同步已关闭，点击开启');
 }
+
+/** 状态栏右侧快捷开关与菜单共用同一套切换逻辑 */
+function toggleSyncScrollSetting(): void {
+  settings.syncScroll = !settings.syncScroll;
+  saveSettings(settings);
+  syncSettingsUI();
+  syncMenuChecks();
+}
+
+function toggleGfmSetting(): void {
+  settings.gfm = !settings.gfm;
+  saveSettings(settings);
+  syncSettingsUI();
+  syncMenuChecks();
+  renderNow();
+}
+
+gfmBadge.addEventListener('click', () => toggleGfmSetting());
+syncBadge.addEventListener('click', () => toggleSyncScrollSetting());
 
 /* ---------------- 大纲 ---------------- */
 
@@ -4927,20 +4952,9 @@ const baseRouteMenu = createMenuRouter({
   onOrdered: () => runEditorCommand('ol'),
   onQuote: () => runEditorCommand('quote'),
   onToggleOutline: toggleOutlineDrawer,
-  onToggleSync: () => {
-    settings.syncScroll = !settings.syncScroll;
-    saveSettings(settings);
-    syncSettingsUI();
-    syncMenuChecks();
-  },
+  onToggleSync: toggleSyncScrollSetting,
   onToggleFocus: toggleFocusMode,
-  onToggleGfm: () => {
-    settings.gfm = !settings.gfm;
-    saveSettings(settings);
-    syncSettingsUI();
-    syncMenuChecks();
-    renderNow();
-  },
+  onToggleGfm: toggleGfmSetting,
   onToggleAllowHtml: () => {
     void setAllowHtml(!settings.allowHtml);
   },

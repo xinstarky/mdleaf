@@ -111,10 +111,13 @@ describe('status-bar', () => {
     const { bar, cursors, eol, cursor } = setup();
     bar.updateEol('a\nb');
     expect(eol.textContent).toBe('LF');
+    expect(eol.title).toBe('行尾符：LF');
     bar.updateEol('a\r\nb');
     expect(eol.textContent).toBe('CRLF');
+    expect(eol.title).toBe('行尾符：CRLF');
     bar.updateEol('a\r\nb\nc');
     expect(eol.textContent).toBe('混合');
+    expect(eol.title).toBe('行尾符：混合');
 
     bar.updateCursor(42);
     expect(cursor.textContent).toBe('行 2，列 3');

@@ -179,8 +179,9 @@ const EN: Record<string, string> = {
   '打开文件…': 'Open file…',
   切换专注模式: 'Toggle focus mode',
   '显示 / 隐藏大纲': 'Show / hide outline',
-  滚动同步已开启: 'Scroll sync on',
-  滚动同步已关闭: 'Scroll sync off',
+  '滚动同步已开启，点击关闭': 'Scroll sync on — click to turn off',
+  '滚动同步已关闭，点击开启': 'Scroll sync off — click to turn on',
+  '行尾符：{kind}': 'Line endings: {kind}',
   '复制标题的 Markdown 链接': 'Copy heading Markdown link',
 
   // ---------- 设置 ----------
@@ -335,7 +336,7 @@ const EN: Record<string, string> = {
   'Mermaid 脚本未初始化': 'Mermaid did not initialize',
   'Mermaid 资源加载失败，图表以源码显示。': 'Failed to load Mermaid; showing the diagram source.',
   '无法加载 Mermaid': 'Could not load Mermaid',
-  '仅 CommonMark': 'CommonMark only',
+  '仅 CommonMark，点击启用 GFM 扩展': 'CommonMark only — click to enable GFM extensions',
   '会话无法写入本地存储，请及时手动保存文件':
     'Could not write the session to local storage; save your file manually.',
   '保存失败：{error}': 'Save failed: {error}',
@@ -384,7 +385,8 @@ const EN: Record<string, string> = {
   折叠子标题: 'Collapse subsection',
   '已下载 Markdown 文件': 'Markdown file downloaded',
   '已保存到文件 (Ctrl+S)': 'Saved to file (Ctrl+S)',
-  '已启用 GFM 扩展': 'GFM extensions enabled',
+  '已启用 GFM 扩展，点击切换为 CommonMark':
+    'GFM extensions enabled — click to switch to CommonMark',
   已复制: 'Copied',
   '已复制 Markdown 链接': 'Markdown link copied',
   '已导出 {name}': 'Exported {name}',

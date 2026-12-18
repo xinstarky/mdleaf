@@ -7,6 +7,28 @@ test.beforeEach(async ({ page }) => {
   await expect(page.locator('.cm-content')).toBeVisible();
 });
 
+test('状态栏右侧开关可切换 GFM 与滚动同步并同步菜单勾选状态', async ({ page }) => {
+  const gfm = page.locator('#gfm-badge');
+  const sync = page.locator('#sync-badge');
+  await expect(gfm).toHaveAttribute('aria-pressed', 'true');
+  await expect(gfm).toHaveText('GFM');
+
+  await gfm.click();
+  await expect(gfm).toHaveAttribute('aria-pressed', 'false');
+  await expect(gfm).toHaveText('CommonMark');
+  await expect(page.locator('[data-menu-check="gfm"]')).toHaveAttribute('aria-checked', 'false');
+  await gfm.click();
+  await expect(gfm).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('[data-menu-check="gfm"]')).toHaveAttribute('aria-checked', 'true');
+
+  await expect(sync).toHaveAttribute('aria-pressed', 'true');
+  await sync.click();
+  await expect(sync).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.locator('[data-menu-check="sync"]')).toHaveAttribute('aria-checked', 'false');
+  await sync.click();
+  await expect(sync).toHaveAttribute('aria-pressed', 'true');
+});
+
 test('编辑 Markdown 后预览、状态栏与脏标记同步更新', async ({ page }) => {
   const editor = page.locator('.cm-content');
   await editor.click();

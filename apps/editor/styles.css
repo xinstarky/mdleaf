@@ -2761,6 +2761,10 @@ body.resizing .cm-editor {
   min-width: 0;
 }
 
+.status-right {
+  gap: 6px;
+}
+
 .status-center {
   flex: 1;
   overflow: hidden;
@@ -2812,18 +2816,75 @@ body.resizing .cm-editor {
 }
 
 .status-tag {
-  padding: 1px 6px;
-  border-radius: 4px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 18px;
+  padding: 1px 7px;
+  border: 1px solid transparent;
+  border-radius: 5px;
   background: var(--surface-2);
   color: var(--fg-subtle);
-  font-size: 10.5px;
-  font-family: var(--mono);
+  font-family: var(--ui);
+  font-size: 11px;
+  font-weight: 550;
+  line-height: 1.2;
+  white-space: nowrap;
   cursor: default;
+  transition:
+    color 0.12s ease,
+    background-color 0.12s ease,
+    border-color 0.12s ease;
 }
 
-.toggle-badge[data-on="false"] {
-  opacity: 0.42;
-  text-decoration: line-through;
+.status-toggle {
+  border-color: var(--line);
+  color: var(--fg-muted);
+  cursor: pointer;
+}
+
+.status-toggle:hover {
+  border-color: var(--line-strong);
+  background: var(--surface-3);
+  color: var(--fg);
+}
+
+.status-toggle:active {
+  transform: translateY(0.5px);
+}
+
+.status-toggle:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.status-toggle[data-on="true"] {
+  border-color: color-mix(in srgb, var(--accent) 32%, var(--line));
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.status-toggle[data-on="true"]:hover {
+  background: color-mix(in srgb, var(--accent) 18%, var(--surface));
+  color: var(--accent-hover);
+}
+
+.status-toggle[data-on="false"] {
+  border-style: dashed;
+  background: transparent;
+  color: var(--fg-subtle);
+}
+
+.status-toggle[data-on="false"]:hover {
+  background: var(--surface-2);
+  color: var(--fg-muted);
+}
+
+.status-info {
+  background: transparent;
+  color: var(--fg-subtle);
+  font-family: var(--mono);
+  font-size: 10.5px;
 }
 
 /* ============ 按钮 ============ */
