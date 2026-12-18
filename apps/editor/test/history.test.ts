@@ -10,6 +10,7 @@ import {
   HISTORY_MAX_SNAPSHOT_BYTES,
   historyKeyForTab,
   listHistorySnapshots,
+  renameHistoryKeys,
 } from '../src/history.js';
 
 let sequence = 0;
@@ -33,6 +34,18 @@ describe('history key and time helpers', () => {
     expect(historyKeyForTab({ path: null, id: 'tab-9' })).toBe('tab:tab-9');
     expect(historyKeyForTab({ path: '', id: 'tab-10' })).toBe('tab:tab-10');
     expect(historyKeyForTab({ path: '/', id: 'tab-11' })).toBe('tab:tab-11');
+  });
+
+  it('剥离 Windows 逐字前缀并归一化 UNC 路径', () => {
+    const plain = historyKeyForTab({ path: 'C:\\notes\\a.md', id: 'tab-1' });
+    expect(historyKeyForTab({ path: '\\\\?\\C:\\notes\\a.md', id: 'tab-2' })).toBe(plain);
+    expect(historyKeyForTab({ path: '\\\\?\\C:\\notes\\a.md', id: 'tab-2' })).toBe(
+      'file:C:/notes/a.md',
+    );
+    expect(historyKeyForTab({ path: '\\\\?\\UNC\\server\\share\\a.md', id: 'tab-3' })).toBe(
+      'file://server/share/a.md',
+    );
+    expect(historyKeyForTab({ path: '//?/C:/notes/a.md', id: 'tab-4' })).toBe(plain);
   });
 
   it('按本地时间格式化快照时间并补零', () => {
@@ -149,5 +162,74 @@ describe('history snapshot storage', () => {
       content: '持久化内容',
       createdAt: 42,
     });
+  });
+});
+
+describe('renameHistoryKeys', () => {
+  it('重命名单个文件时迁移其全部历史快照', async () => {
+    const label = uniqueKey('rename-file');
+    const fromFile = `C:\\Temp\\${label}\\a.md`;
+    const toFile = `C:\\Temp\\${label}\\b.md`;
+    const fromKey = historyKeyForTab({ path: fromFile, id: 'tab-a' });
+    const toKey = historyKeyForTab({ path: toFile, id: 'tab-a' });
+    await addHistorySnapshot(fromKey, '第一版', 'auto', 10);
+    await addHistorySnapshot(fromKey, '第二版', 'save', 20);
+
+    await renameHistoryKeys(fromFile, toFile);
+
+    await expect(listHistorySnapshots(fromKey)).resolves.toEqual([]);
+    const migrated = await listHistorySnapshots(toKey);
+    expect(migrated).toHaveLength(2);
+    expect(migrated.map((item) => item.kind)).toEqual(['save', 'auto']);
+    expect(await getHistorySnapshot(migrated[0]!.id)).toMatchObject({
+      docKey: toKey,
+      content: '第二版',
+    });
+    expect(await getHistorySnapshot(migrated[1]!.id)).toMatchObject({
+      docKey: toKey,
+      content: '第一版',
+    });
+  });
+
+  it('重命名目录时迁移其下多个文件，无关路径与标签页记录不变', async () => {
+    const label = uniqueKey('rename-dir');
+    const base = `C:\\Base\\${label}`;
+    const fromDir = `\\\\?\\${base}`;
+    const toDir = `C:\\Archive\\${label}`;
+    const fileA = `${base}\\a.md`;
+    const fileB = `${base}\\sub\\b.md`;
+    const sibling = `C:\\Base\\${label}-other\\c.md`;
+    const keyA = historyKeyForTab({ path: fileA, id: 'a' });
+    const keyB = historyKeyForTab({ path: fileB, id: 'b' });
+    const siblingKey = historyKeyForTab({ path: sibling, id: 'c' });
+    const tabKey = uniqueKey('tab');
+    await addHistorySnapshot(keyA, 'A 内容', 'auto', 10);
+    await addHistorySnapshot(keyB, 'B 内容', 'auto', 20);
+    await addHistorySnapshot(siblingKey, '无关内容', 'auto', 30);
+    await addHistorySnapshot(tabKey, '标签页内容', 'auto', 40);
+
+    await renameHistoryKeys(fromDir, toDir);
+
+    const expectedA = historyKeyForTab({ path: `${toDir}\\a.md`, id: 'a' });
+    const expectedB = historyKeyForTab({ path: `${toDir}\\sub\\b.md`, id: 'b' });
+    await expect(listHistorySnapshots(keyA)).resolves.toEqual([]);
+    await expect(listHistorySnapshots(keyB)).resolves.toEqual([]);
+    const migratedA = await listHistorySnapshots(expectedA);
+    const migratedB = await listHistorySnapshots(expectedB);
+    expect(migratedA).toHaveLength(1);
+    expect(migratedB).toHaveLength(1);
+    expect((await getHistorySnapshot(migratedA[0]!.id))?.content).toBe('A 内容');
+    expect((await getHistorySnapshot(migratedB[0]!.id))?.content).toBe('B 内容');
+    expect(await listHistorySnapshots(siblingKey)).toHaveLength(1);
+    expect(await listHistorySnapshots(tabKey)).toHaveLength(1);
+  });
+
+  it('没有匹配记录时正常完成且不改动已有数据', async () => {
+    const key = historyKeyForTab({ path: 'D:\\Elsewhere\\keep.md', id: 'keep' });
+    await addHistorySnapshot(key, '保留内容', 'auto', 50);
+    await expect(
+      renameHistoryKeys('C:\\NoSuch\\folder', 'C:\\NoSuch\\renamed'),
+    ).resolves.toBeUndefined();
+    expect(await listHistorySnapshots(key)).toHaveLength(1);
   });
 });

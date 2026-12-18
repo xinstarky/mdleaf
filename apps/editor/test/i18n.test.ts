@@ -459,6 +459,9 @@ describe('i18n', () => {
     expect(document.getElementById('history-dialog')?.getAttribute('aria-label')).toBe('History');
     expect(document.querySelector('#history-dialog h2')?.textContent).toBe('History');
     expect(document.getElementById('history-empty')?.textContent).toBe('No history versions yet');
+    expect(t('暂无历史版本。编辑停止约 30 秒、保存文件或打开此面板时会自动记录版本。')).toBe(
+      'No history versions yet. Versions are recorded automatically after about 30 seconds without typing, when you save the file, or when you open this panel.',
+    );
     expect(document.getElementById('history-close')?.getAttribute('aria-label')).toBe(
       'Close history',
     );

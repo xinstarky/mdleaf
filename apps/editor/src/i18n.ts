@@ -810,6 +810,8 @@ const EN: Record<string, string> = {
   '历史版本…': 'History…',
   关闭历史版本: 'Close history',
   暂无历史版本: 'No history versions yet',
+  '暂无历史版本。编辑停止约 30 秒、保存文件或打开此面板时会自动记录版本。':
+    'No history versions yet. Versions are recorded automatically after about 30 seconds without typing, when you save the file, or when you open this panel.',
   历史版本列表: 'History versions',
   '{name} · {count} 个版本': '{name} · {count} versions',
   自动: 'Auto',

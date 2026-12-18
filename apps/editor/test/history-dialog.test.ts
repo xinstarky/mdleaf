@@ -252,7 +252,9 @@ describe('历史版本对话框', () => {
 
     expect(ui.metaEl.textContent).toBe('empty.md · 0 个版本');
     expect(ui.emptyEl.hidden).toBe(false);
-    expect(ui.emptyEl.textContent).toBe('暂无历史版本');
+    expect(ui.emptyEl.textContent).toBe(
+      '暂无历史版本。编辑停止约 30 秒、保存文件或打开此面板时会自动记录版本。',
+    );
     expect(ui.bodyEl.hidden).toBe(true);
     expect(ui.listEl.children).toHaveLength(0);
     expect(ui.previewEl.children).toHaveLength(0);
@@ -349,7 +351,9 @@ describe('历史版本对话框', () => {
     expect(ui.onClear).toHaveBeenCalledWith('doc-1');
     expect(calls).toBe(2);
     expect(ui.emptyEl.hidden).toBe(false);
-    expect(ui.emptyEl.textContent).toBe('暂无历史版本');
+    expect(ui.emptyEl.textContent).toBe(
+      '暂无历史版本。编辑停止约 30 秒、保存文件或打开此面板时会自动记录版本。',
+    );
     expect(ui.bodyEl.hidden).toBe(true);
     expect(ui.metaEl.textContent).toBe('note.md · 0 个版本');
     expect(ui.restoreButton.disabled).toBe(true);

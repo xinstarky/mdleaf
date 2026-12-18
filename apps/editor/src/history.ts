@@ -3,6 +3,8 @@
  * 每个文档按 docKey（文件路径或标签页 id）保留最近若干条快照，供历史版本对话框预览与恢复。
  */
 
+import { isPathSameOrInside, normalizeFsPath, renamePathPrefix } from './paths.js';
+
 export type HistoryKind = 'auto' | 'save' | 'before-restore';
 
 export interface HistorySnapshotMeta {
@@ -100,8 +102,8 @@ function newSnapshotId(): string {
 /** 有路径时按文件路径归一化，否则按标签页 id；同一文档跨重启保持稳定。 */
 export function historyKeyForTab(tab: { path: string | null; id: string }): string {
   if (tab.path !== null) {
-    const normalized = tab.path.replace(/\\/gu, '/').replace(/\/+$/u, '');
-    if (normalized !== '') return `file:${normalized}`;
+    const normalized = normalizeFsPath(tab.path);
+    if (normalized !== '' && normalized !== '/') return `file:${normalized}`;
   }
   return `tab:${tab.id}`;
 }
@@ -206,4 +208,32 @@ export async function clearHistorySnapshots(docKey: string): Promise<void> {
   const keys = await requestValue(store.index(INDEX).getAllKeys(docKey));
   for (const key of keys) store.delete(key);
   await transactionDone(transaction);
+}
+
+/** 工作区重命名文件/文件夹后，把受影响的历史快照迁移到新路径的 docKey。 */
+export async function renameHistoryKeys(fromPath: string, toPath: string): Promise<void> {
+  const db = await database();
+  await new Promise<void>((resolve, reject) => {
+    const transaction = db.transaction(STORE, 'readwrite');
+    const store = transaction.objectStore(STORE);
+    const request = store.getAll();
+    request.onsuccess = () => {
+      const records = request.result as HistorySnapshot[];
+      for (const record of records) {
+        if (!record.docKey.startsWith('file:')) continue;
+        const path = record.docKey.slice(5);
+        if (!isPathSameOrInside(path, fromPath)) continue;
+        const nextPath = renamePathPrefix(path, fromPath, toPath);
+        const nextKey = `file:${normalizeFsPath(nextPath)}`;
+        if (nextKey === record.docKey) continue;
+        record.docKey = nextKey;
+        store.put(record);
+      }
+    };
+    request.onerror = () => reject(request.error ?? new Error('Could not read snapshots'));
+    transaction.oncomplete = () => resolve();
+    transaction.onerror = () =>
+      reject(transaction.error ?? new Error('Could not migrate history snapshots'));
+    transaction.onabort = () => reject(transaction.error ?? new Error('History migration aborted'));
+  });
 }

@@ -434,6 +434,7 @@ import {
   type HistoryKind,
   historyKeyForTab,
   listHistorySnapshots,
+  renameHistoryKeys,
 } from './history.js';
 import { createHistoryDialog } from './history-dialog.js';
 import { resolveUiLanguage, setUiLanguage, t, translateStaticDom, uiLanguage } from './i18n.js';
@@ -1356,6 +1357,7 @@ function syncTrialDialog(): void {
 }
 
 function applyLicenseState(state: LicenseState): void {
+  const wasLocked = isLicenseLocked();
   licenseState = state;
   const locked = state.status === 'expired' || state.status === 'pending';
   editor.setReadOnly(locked);
@@ -1377,6 +1379,7 @@ function applyLicenseState(state: LicenseState): void {
     trialDialog.close();
   }
   syncLicenseUI();
+  if (wasLocked && !locked) captureHistoryForActive('auto');
 }
 
 function openPurchasePage(): void {
@@ -1867,8 +1870,16 @@ const historyDialogBox = createHistoryDialog({
   notify: (message, kind) => toast(message, kind ?? 'info'),
 });
 
-function openHistoryDialog(): void {
-  historyDialogBox.open({ docKey: activeHistoryKey(), title: fileName });
+async function openHistoryDialog(): Promise<void> {
+  const docKey = activeHistoryKey();
+  if (!isLicenseLocked()) {
+    try {
+      await addHistorySnapshot(docKey, editor.getValue(), 'auto');
+    } catch {
+      /* 快照写入失败时仍打开历史面板 */
+    }
+  }
+  historyDialogBox.open({ docKey, title: fileName });
 }
 
 const knowledgeGraphDialogBox = createKnowledgeGraphDialog({
@@ -3096,6 +3107,7 @@ async function applyTab(tab: TabState, resetHistory: boolean): Promise<void> {
   updateFileName();
   renderNow();
   statusBar.updateSaveState();
+  captureHistoryForActive('auto');
   tabSwitchToken += 1;
   const token = tabSwitchToken;
   requestAnimationFrame(() => {
@@ -3473,6 +3485,7 @@ function handleWorkspacePathRename(from: string, to: string): void {
   workspaceController?.setActiveFile(currentPath);
   externalWatch?.forget(from);
   if (currentPath !== null) void externalWatch?.noteSaved(currentPath);
+  void renameHistoryKeys(from, to).catch(() => undefined);
   recentFiles = renameRecent(from, to);
   renderRecentList(recentList, recentFiles, inDesktop());
 }
@@ -4422,6 +4435,7 @@ translateStaticDom();
 applyLicenseState(licenseState);
 if (initialTab.cursor !== undefined) editor.setCursor(initialTab.cursor);
 renderNow();
+captureHistoryForActive('auto');
 syncMenuChecks();
 statusBar.updateSaveState();
 
@@ -5022,7 +5036,7 @@ const baseRouteMenu = createMenuRouter({
   onCloseTab: () => void closeActiveTab(),
   onSave: () => void saveFile(),
   onSaveAs: () => void saveAs(),
-  onHistory: () => openHistoryDialog(),
+  onHistory: () => void openHistoryDialog(),
   onExport: () => exportDocument(),
   onExportThemed: () => exportThemedDocument(),
   onExportBilingual: () => void exportBilingual(),
@@ -5187,7 +5201,7 @@ function paletteCommands(): readonly PaletteCommand[] {
       label: t('历史版本…'),
       hint: '',
       keywords: 'history version snapshot restore',
-      run: () => openHistoryDialog(),
+      run: () => void openHistoryDialog(),
     },
     {
       label: t('导出独立 HTML…'),

@@ -83,7 +83,11 @@ export function createHistoryDialog(options: HistoryDialogOptions): HistoryDialo
   }
 
   function setEmptyVisible(visible: boolean): void {
-    if (visible) elements.emptyEl.textContent = t('暂无历史版本');
+    if (visible) {
+      elements.emptyEl.textContent = t(
+        '暂无历史版本。编辑停止约 30 秒、保存文件或打开此面板时会自动记录版本。',
+      );
+    }
     elements.emptyEl.hidden = !visible;
   }
 
