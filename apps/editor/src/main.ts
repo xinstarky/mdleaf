@@ -694,10 +694,10 @@ const editor: EditorHandle = createEditor({
     scheduleAutosave();
     scheduleHistorySnapshot();
   },
-  onSelection: (offset) => {
+  onSelection: (offset, explicitSelection) => {
     statusBar.updateCursor(offset);
     statusBar.applySelectionStats();
-    if (settings.syncScroll) sync?.followCaret();
+    if (settings.syncScroll && explicitSelection !== false) sync?.followCaret();
   },
   onScroll: () => {
     if (settings.syncScroll) sync?.followScroll();

@@ -151,6 +151,57 @@ describe('editor replaceRange', () => {
   });
 });
 
+describe('editor onSelection 显式选区标志', () => {
+  function setupWithSelection(): {
+    editor: EditorHandle;
+    onSelection: ReturnType<typeof vi.fn>;
+  } {
+    const parent = document.createElement('div');
+    document.body.append(parent);
+    const onSelection = vi.fn();
+    const editor = createEditor({
+      parent,
+      doc: 'hello world',
+      lineNumbers: false,
+      spellcheck: false,
+      onChange: vi.fn(),
+      onSelection,
+      onScroll: vi.fn(),
+      onSave: vi.fn(),
+      onSaveAs: vi.fn(),
+      onLink: vi.fn(),
+      onNewTab: vi.fn(),
+      onCloseTab: vi.fn(),
+      onToggleFocus: vi.fn(),
+    });
+    return { editor, onSelection };
+  }
+
+  it('仅程序化修改文档时传 explicitSelection=false', () => {
+    const { editor, onSelection } = setupWithSelection();
+    editor.view.dispatch({ changes: { from: 0, to: 1, insert: 'H' } });
+    expect(onSelection).toHaveBeenLastCalledWith(0, false);
+  });
+
+  it('显式设置选区时传 explicitSelection=true', () => {
+    const { editor, onSelection } = setupWithSelection();
+    editor.view.dispatch({ selection: { anchor: 5 } });
+    expect(onSelection).toHaveBeenLastCalledWith(5, true);
+
+    editor.setCursor(2);
+    expect(onSelection).toHaveBeenLastCalledWith(2, true);
+  });
+
+  it('文档变化同时显式设置选区时传 explicitSelection=true', () => {
+    const { editor, onSelection } = setupWithSelection();
+    editor.view.dispatch({ selection: { anchor: 1 } });
+    onSelection.mockClear();
+    editor.replaceSelection('X');
+    expect(editor.getValue()).toBe('hXello world');
+    expect(onSelection).toHaveBeenLastCalledWith(2, true);
+  });
+});
+
 describe('editor 片段补全与检查提示开关', () => {
   it('默认启用，可通过开关重配且保留文档', () => {
     const editor = setup('# 标题');

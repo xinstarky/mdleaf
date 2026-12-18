@@ -77,6 +77,53 @@ test('滚动同步在编辑区与预览区双向生效', async ({ page }) => {
   await expect.poll(() => pane.evaluate((el) => el.scrollTop)).toBeGreaterThan(200);
 });
 
+test('预览模式勾选任务复选框时保持滚动位置', async ({ page }) => {
+  const editor = page.locator('.cm-content');
+  const lines: string[] = [];
+  for (let index = 1; index <= 60; index += 1) {
+    lines.push(
+      `## 章节 ${index}`,
+      '',
+      `第 ${index} 节正文，用于撑出足够的滚动高度。`.repeat(2),
+      '',
+    );
+  }
+  lines.push('- [ ] 末尾待办');
+  await editor.click();
+  await page.keyboard.press('Control+a');
+  await page.keyboard.insertText(lines.join('\n'));
+  await expect(page.locator('#preview h2')).toHaveCount(60);
+  // 光标回到文档开头，预览模式下若错误跟随光标就会滚到顶部
+  await page.keyboard.press('Control+Home');
+
+  await page.locator('.segmented [data-view="preview"]').click();
+  await expect(page.locator('body')).toHaveAttribute('data-view', 'preview');
+
+  const pane = page.locator('#preview-pane');
+  const checkbox = page.locator('#preview input.task-checkbox');
+  await expect(checkbox).toHaveCount(1);
+  await pane.evaluate((el) => el.scrollTo({ top: el.scrollHeight, behavior: 'instant' }));
+  await checkbox.scrollIntoViewIfNeeded();
+  await page.waitForTimeout(150);
+  const before = await pane.evaluate((el) => el.scrollTop);
+  expect(before).toBeGreaterThan(500);
+
+  await checkbox.click();
+  await expect(checkbox).toBeChecked();
+  // 增量重新渲染并重新增强后标题才会翻转，据此等待渲染完成
+  await expect(checkbox).toHaveAttribute('title', '标记为未完成');
+  const afterCheck = await pane.evaluate((el) => el.scrollTop);
+  expect(afterCheck).toBeGreaterThan(500);
+  expect(Math.abs(afterCheck - before)).toBeLessThan(100);
+
+  await checkbox.click();
+  await expect(checkbox).not.toBeChecked();
+  await expect(checkbox).toHaveAttribute('title', '标记为已完成');
+  const afterUncheck = await pane.evaluate((el) => el.scrollTop);
+  expect(afterUncheck).toBeGreaterThan(500);
+  expect(Math.abs(afterUncheck - afterCheck)).toBeLessThan(100);
+});
+
 test('Mermaid 图表在预览中渲染为 SVG', async ({ page }) => {
   const editor = page.locator('.cm-content');
   await editor.click();

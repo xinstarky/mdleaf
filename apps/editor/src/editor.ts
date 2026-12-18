@@ -65,7 +65,7 @@ interface EditorOptions {
   lintHints?: boolean;
   placeholder?: string;
   onChange: () => void;
-  onSelection: (offset: number) => void;
+  onSelection: (offset: number, explicitSelection?: boolean) => void;
   onScroll: () => void;
   onSave: () => void;
   onSaveAs: () => void;
@@ -697,7 +697,10 @@ export function createEditor(options: EditorOptions): EditorHandle {
       if (suppressChange) return;
       if (update.docChanged) options.onChange();
       if (update.selectionSet || update.docChanged)
-        options.onSelection(update.state.selection.main.head);
+        options.onSelection(
+          update.state.selection.main.head,
+          update.selectionSet === true ? true : !update.docChanged,
+        );
     }),
   ];
 
