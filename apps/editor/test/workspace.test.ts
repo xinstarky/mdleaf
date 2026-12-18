@@ -1142,6 +1142,23 @@ describe('workspace 文件管理操作', () => {
     expect(ctx.listDirs.mock.calls.length).toBeGreaterThan(callsBefore);
   });
 
+  it('新建文件夹与重命名文件夹：非法名称提示文件夹名称无效', async () => {
+    const ctx = setup();
+    ctx.listFiles.mockResolvedValue(['/docs/notes/a.md']);
+    ctx.listDirs.mockResolvedValue(['/docs/notes']);
+    await ctx.controller.openFolder('/docs');
+    ctx.promptText.mockResolvedValueOnce('bad/name');
+
+    await runMenu(contextMenuAt(ctx, ctx.tree), '新建文件夹…');
+    expect(ctx.createDir).not.toHaveBeenCalled();
+    expect(ctx.notify).toHaveBeenLastCalledWith('文件夹名称无效', 'error');
+
+    ctx.promptText.mockResolvedValueOnce('bad*name');
+    await runMenu(contextMenuAt(ctx, dirButton(ctx, '/docs/notes')), '重命名…');
+    expect(ctx.renameEntry).not.toHaveBeenCalled();
+    expect(ctx.notify).toHaveBeenLastCalledWith('文件夹名称无效', 'error');
+  });
+
   it('重命名文件：无扩展名自动补原扩展名并更新 activeFile 前缀', async () => {
     const ctx = setup();
     ctx.listFiles.mockResolvedValue(['/docs/notes/a.md', '/docs/zeta.md']);

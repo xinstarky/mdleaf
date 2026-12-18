@@ -84,6 +84,7 @@ const EN: Record<string, string> = {
   请输入内容: 'Enter some text',
   '文件名无效：请使用 .md / .markdown / .mdx / .txt 结尾':
     'Invalid file name: use .md / .markdown / .mdx / .txt',
+  文件夹名称无效: 'Invalid folder name',
   '操作失败：{error}': 'Operation failed: {error}',
   '确定删除文件「{name}」吗？此操作不可恢复。': 'Delete file “{name}”? This cannot be undone.',
   '确定删除文件夹「{name}」及其中的所有内容吗？此操作不可恢复。':

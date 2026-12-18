@@ -367,6 +367,9 @@ impl Grants {
         ))
     }
 
+    /// 文件路径的写授权：路径的父目录落在授权读写目录内（或命中精确文件授权）。
+    /// 注意它不适用于「作为工作区根目录的目录自身」——那类路径的父目录不在授权列表里，
+    /// 目录自身的写授权请用 `ensure_allowed_dir`。
     fn ensure_allowed(&self, canonical_file: &Path) -> Result<(), String> {
         if self.allows(canonical_file) {
             return Ok(());
@@ -374,6 +377,19 @@ impl Grants {
         Err(format!(
             "未授权访问该目录，请先用打开或保存对话框选择它：{}",
             canonical_file.display()
+        ))
+    }
+
+    /// 目录级写授权：目录自身落在某个授权读写目录的子树内（含自身）。
+    /// 不能用 ensure_allowed：它按「文件的父目录在授权目录内」判定，会误拒授权目录自身；
+    /// 也不看只读目录与精确文件授权，避免绕过写入限制。
+    fn ensure_allowed_dir(&self, canonical_dir: &Path) -> Result<(), String> {
+        if covered(&lock_list(&self.dirs), canonical_dir) {
+            return Ok(());
+        }
+        Err(format!(
+            "未授权访问该目录，请先用打开或保存对话框选择它：{}",
+            canonical_dir.display()
         ))
     }
 
@@ -1216,7 +1232,7 @@ fn workspace_create_file(
     grants: tauri::State<'_, Grants>,
 ) -> Result<(), String> {
     let canonical_root = canonical_workspace_root(&root)?;
-    grants.ensure_allowed(&canonical_root)?;
+    grants.ensure_allowed_dir(&canonical_root)?;
     if contents.len() as u64 > MAX_TEXT_BYTES {
         return Err("文本超过 32 MB 上限".to_string());
     }
@@ -1249,7 +1265,7 @@ fn workspace_create_dir(
     grants: tauri::State<'_, Grants>,
 ) -> Result<(), String> {
     let canonical_root = canonical_workspace_root(&root)?;
-    grants.ensure_allowed(&canonical_root)?;
+    grants.ensure_allowed_dir(&canonical_root)?;
     let target = workspace_target_path(&canonical_root, &path)?;
     if !is_within_root(&canonical_root, &target) {
         return Err(format!("{}: 路径不在工作区内", target.display()));
@@ -1258,7 +1274,7 @@ fn workspace_create_dir(
     if !is_within_root(&canonical_root, &resolved) {
         return Err(format!("{}: 路径不在工作区内", target.display()));
     }
-    grants.ensure_allowed(&resolved)?;
+    grants.ensure_allowed_dir(&resolved)?;
     if resolved.symlink_metadata().is_ok() {
         return Err("文件夹已存在".to_string());
     }
@@ -1273,7 +1289,7 @@ fn workspace_create_dir(
     if !is_within_root(&canonical_root, &canonical_created) {
         return Err(format!("{}: 路径不在工作区内", final_path.display()));
     }
-    grants.ensure_allowed(&canonical_created)?;
+    grants.ensure_allowed_dir(&canonical_created)?;
     Ok(())
 }
 
@@ -1286,7 +1302,7 @@ fn workspace_rename_entry(
     grants: tauri::State<'_, Grants>,
 ) -> Result<(), String> {
     let canonical_root = canonical_workspace_root(&root)?;
-    grants.ensure_allowed(&canonical_root)?;
+    grants.ensure_allowed_dir(&canonical_root)?;
     let from_target = workspace_target_path(&canonical_root, &from)?;
     if !is_within_root(&canonical_root, &from_target) {
         return Err(format!("{}: 路径不在工作区内", from_target.display()));
@@ -1351,7 +1367,7 @@ fn workspace_delete_entry(
     grants: tauri::State<'_, Grants>,
 ) -> Result<(), String> {
     let canonical_root = canonical_workspace_root(&root)?;
-    grants.ensure_allowed(&canonical_root)?;
+    grants.ensure_allowed_dir(&canonical_root)?;
     let target = workspace_target_path(&canonical_root, &path)?;
     if comparable(&target) == comparable(&canonical_root) {
         return Err("不能删除工作区根目录".to_string());
@@ -3758,6 +3774,62 @@ mod tests {
         let file_granted = Grants::default();
         lock_list(&file_granted.files).push(canonical_docs.clone());
         assert!(file_granted.ensure_readable_dir(&canonical_docs).is_ok());
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn ensure_allowed_dir_accepts_granted_dir_itself_and_rejects_others() {
+        let root = temp_tree("workspace-write-auth");
+        let docs = root.join("docs");
+        let nested = docs.join("sub");
+        let other = root.join("other");
+        fs::create_dir_all(&nested).unwrap();
+        fs::create_dir_all(&other).unwrap();
+        let canonical_root = root.canonicalize().unwrap();
+        let canonical_docs = docs.canonicalize().unwrap();
+        let canonical_nested = nested.canonicalize().unwrap();
+
+        let grants = Grants::default();
+        grants.grant_dir(canonical_docs.clone());
+        assert!(
+            grants.ensure_allowed_dir(&canonical_docs).is_ok(),
+            "授权目录自身必须可写"
+        );
+        assert!(
+            grants.ensure_allowed_dir(&canonical_nested).is_ok(),
+            "授权目录的已存在子目录必须可写"
+        );
+        assert!(
+            grants
+                .ensure_allowed_dir(&canonical_docs.join("not-yet-created"))
+                .is_ok(),
+            "授权目录下尚不存在的子目录也必须可写"
+        );
+        let denied = grants
+            .ensure_allowed_dir(&canonical_root)
+            .expect_err("仅授权 docs 时其父目录必须被拒绝");
+        assert!(
+            denied.contains("未授权访问该目录"),
+            "文案要能指路：{denied}"
+        );
+        assert!(grants
+            .ensure_allowed_dir(&other.canonicalize().unwrap())
+            .is_err());
+
+        let read_only = Grants::default();
+        read_only.grant_read_dir(&canonical_docs);
+        assert!(
+            read_only.ensure_allowed_dir(&canonical_docs).is_err(),
+            "只读目录授权不能用于写入"
+        );
+
+        // 记录既有语义：ensure_allowed 按父目录判定，对授权目录自身必然失败，
+        // 这正是工作区命令此前误报「未授权访问该目录」的根因。
+        assert!(
+            grants.ensure_allowed(&canonical_docs).is_err(),
+            "ensure_allowed 不适用于授权目录自身"
+        );
 
         let _ = fs::remove_dir_all(&root);
     }

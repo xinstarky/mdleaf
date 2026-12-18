@@ -878,7 +878,7 @@ export function createWorkspaceController(
     if (input === null) return;
     const name = validateWorkspaceEntryName(input, 'dir');
     if (name === null) {
-      options.notify?.(t('文件名无效：请使用 .md / .markdown / .mdx / .txt 结尾'), 'error');
+      options.notify?.(t('文件夹名称无效'), 'error');
       return;
     }
     const targetPath = joinPath(targetDir, name);
@@ -916,7 +916,11 @@ export function createWorkspaceController(
       originalExtension === '' ? '.md' : originalExtension,
     );
     if (name === null) {
-      options.notify?.(t('文件名无效：请使用 .md / .markdown / .mdx / .txt 结尾'), 'error');
+      const invalidMessage =
+        kind === 'dir'
+          ? t('文件夹名称无效')
+          : t('文件名无效：请使用 .md / .markdown / .mdx / .txt 结尾');
+      options.notify?.(invalidMessage, 'error');
       return;
     }
     if (name === oldName) return;
