@@ -93,6 +93,8 @@ const EN: Record<string, string> = {
   '文件已在外部被修改，当前有未保存的修改':
     'File changed externally while you have unsaved changes',
   当前文件已在外部被删除或移动: 'The current file was deleted or moved externally',
+  '文件已被删除，未保存的修改保留在标签页中':
+    'The file was deleted; unsaved changes are kept in the tab',
   输入: 'Input',
   搜索结果: 'Search results',
   '第 {line} 行': 'Line {line}',

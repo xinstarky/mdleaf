@@ -71,6 +71,13 @@ describe('i18n', () => {
     expect(t('原文 · {scope}', { scope: 'Selection' })).toBe('Source · Selection');
   });
 
+  it('工作区删除保留未保存标签的提示有英文映射', () => {
+    setUiLanguage('en');
+    expect(t('文件已被删除，未保存的修改保留在标签页中')).toBe(
+      'The file was deleted; unsaved changes are kept in the tab',
+    );
+  });
+
   it('AI 文档问答、diff 与提示词模板文案有英文映射', () => {
     setUiLanguage('en');
     expect(t('差异对比')).toBe('Diff comparison');

@@ -836,6 +836,13 @@ fn canonical_workspace_root(root: &str) -> Result<PathBuf, String> {
     Ok(canonical)
 }
 
+/// 工作区命令的统一入口：canonicalize 根目录并确认它已获得目录级写授权。
+fn authorized_workspace_root(root: &str, grants: &Grants) -> Result<PathBuf, String> {
+    let canonical = canonical_workspace_root(root)?;
+    grants.ensure_allowed_dir(&canonical)?;
+    Ok(canonical)
+}
+
 /// 前端传来的路径相对 root 展开为绝对路径，并拒绝包含 `..` 的写法。
 fn workspace_target_path(root: &Path, path: &str) -> Result<PathBuf, String> {
     if path.trim().is_empty() {
@@ -1031,10 +1038,52 @@ async fn pick_open_path(
     Ok(Some(path.to_string_lossy().into_owned()))
 }
 
+/// Windows 保留设备名（大小写不敏感；`con.md` 这类带扩展名的基名同样视为保留名）。
+fn is_reserved_windows_name(name: &str) -> bool {
+    let base = name.split('.').next().unwrap_or(name).trim_end();
+    let upper = base.to_ascii_uppercase();
+    matches!(upper.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+        || (upper.len() == 4
+            && (upper.starts_with("COM") || upper.starts_with("LPT"))
+            && matches!(upper.as_bytes()[3], b'1'..=b'9'))
+}
+
+/// 校验并规范化工作区条目（文件 / 文件夹）名称，规则与前端 `validateWorkspaceEntryName` 对齐：
+/// 拒绝空名、`.`/`..`、路径分隔符、控制字符、Windows 非法字符、尾部空格 / 点与保留设备名；
+/// 文件必须带白名单内的 Markdown 相关扩展名。
+fn validate_workspace_entry_name(name: &str, is_dir: bool) -> Result<String, String> {
+    if name.is_empty() || name == "." || name == ".." {
+        return Err("名称不能为空或为 . / ..".into());
+    }
+    if name.ends_with(' ') || name.ends_with('.') {
+        return Err("名称不能以空格或 . 结尾".into());
+    }
+    if name.chars().any(|ch| {
+        ch.is_control() || matches!(ch, '/' | '\\' | '<' | '>' | ':' | '"' | '|' | '?' | '*')
+    }) {
+        return Err("名称包含非法字符".into());
+    }
+    if is_reserved_windows_name(name) {
+        return Err("名称使用了系统保留名称".into());
+    }
+    if !is_dir {
+        ensure_extension(Path::new(name), &MARKDOWN_EXTENSIONS)?;
+    }
+    Ok(name.to_string())
+}
+
+fn validate_workspace_target_name(target: &Path, is_dir: bool) -> Result<(), String> {
+    let name = target
+        .file_name()
+        .and_then(|value| value.to_str())
+        .ok_or_else(|| format!("{}: 名称无效", target.display()))?;
+    validate_workspace_entry_name(name, is_dir).map(|_| ())
+}
+
 /// 校验「新建工作区」的文件夹名称。
 ///
 /// 返回 trim 后的名称；空名称、`.`/`..`、Windows 非法字符与控制字符、
-/// 以及 Windows 不允许的尾部空格 / 点都会被拒绝。
+/// 尾部空格 / 点以及 Windows 保留设备名都会被拒绝。
 fn validate_workspace_folder_name(name: &str) -> Result<String, String> {
     let trimmed = name.trim();
     if trimmed.is_empty() {
@@ -1051,6 +1100,9 @@ fn validate_workspace_folder_name(name: &str) -> Result<String, String> {
         ch.is_control() || matches!(ch, '/' | '\\' | '<' | '>' | ':' | '"' | '|' | '?' | '*')
     }) {
         return Err("工作区名称包含非法字符".into());
+    }
+    if is_reserved_windows_name(trimmed) {
+        return Err("工作区名称使用了系统保留名称".into());
     }
     Ok(trimmed.to_string())
 }
@@ -1223,23 +1275,98 @@ fn list_workspace_dirs(
         .collect())
 }
 
-/// 在工作区内新建 Markdown 文件。
-#[tauri::command]
-fn workspace_create_file(
-    root: String,
-    path: String,
-    contents: String,
-    grants: tauri::State<'_, Grants>,
+fn names_equal_ignore_case(left: &std::ffi::OsStr, right: &std::ffi::OsStr) -> bool {
+    match (left.to_str(), right.to_str()) {
+        (Some(left), Some(right)) => left.to_lowercase() == right.to_lowercase(),
+        _ => left == right,
+    }
+}
+
+/// 源与目标位于同一个已存在目录、名称仅大小写不同时，返回按目标大小写拼出的目标路径。
+/// 大小写敏感文件系统上只要目标不存在，正常 rename 路径即可处理；这里只用于
+/// 大小写不敏感文件系统（Windows / macOS）上目标会命中源文件本身的情况。
+fn case_only_rename_target(source: &Path, target: &Path) -> Option<PathBuf> {
+    let source_name = source.file_name()?;
+    let target_name = target.file_name()?;
+    if source_name == target_name || !names_equal_ignore_case(source_name, target_name) {
+        return None;
+    }
+    let source_parent = source.parent()?.canonicalize().ok()?;
+    let target_parent = target.parent()?.canonicalize().ok()?;
+    if source_parent != target_parent {
+        return None;
+    }
+    Some(target_parent.join(target_name))
+}
+
+#[cfg(unix)]
+fn same_file_identity(left: &Path, right: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    match (fs::metadata(left), fs::metadata(right)) {
+        (Ok(left), Ok(right)) => left.dev() == right.dev() && left.ino() == right.ino(),
+        _ => false,
+    }
+}
+
+#[cfg(not(unix))]
+fn same_file_identity(_left: &Path, _right: &Path) -> bool {
+    false
+}
+
+fn unique_rename_temp_path(parent: &Path) -> PathBuf {
+    let nonce = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|duration| duration.as_nanos())
+        .unwrap_or(0);
+    let mut attempt = 0u32;
+    loop {
+        let candidate = parent.join(format!(
+            ".mdleaf-rename-{}-{}-{}.tmp",
+            std::process::id(),
+            nonce,
+            attempt
+        ));
+        if candidate.symlink_metadata().is_err() {
+            return candidate;
+        }
+        attempt += 1;
+    }
+}
+
+/// 执行仅大小写不同的重命名；Windows 下用临时中间名两步 rename，
+/// 避免 `fs::rename` 把同文件的大小写变化当成无操作。
+fn rename_case_only(source: &Path, target: &Path) -> Result<(), String> {
+    if cfg!(windows) {
+        let parent = target
+            .parent()
+            .ok_or_else(|| format!("{}: 无法解析父目录", target.display()))?;
+        let temp = unique_rename_temp_path(parent);
+        fs::rename(source, &temp).map_err(|error| format!("{}: {error}", source.display()))?;
+        if let Err(error) = fs::rename(&temp, target) {
+            let _ = fs::rename(&temp, source);
+            return Err(format!("{}: {error}", target.display()));
+        }
+        Ok(())
+    } else {
+        fs::rename(source, target).map_err(|error| format!("{}: {error}", source.display()))
+    }
+}
+
+fn create_workspace_file_impl(
+    root: &str,
+    path: &str,
+    contents: &str,
+    grants: &Grants,
 ) -> Result<(), String> {
-    let canonical_root = canonical_workspace_root(&root)?;
-    grants.ensure_allowed_dir(&canonical_root)?;
+    let canonical_root = authorized_workspace_root(root, grants)?;
     if contents.len() as u64 > MAX_TEXT_BYTES {
         return Err("文本超过 32 MB 上限".to_string());
     }
-    let target = workspace_target_path(&canonical_root, &path)?;
+    let target = workspace_target_path(&canonical_root, path)?;
     if !is_within_root(&canonical_root, &target) {
         return Err(format!("{}: 路径不在工作区内", target.display()));
     }
+    validate_workspace_target_name(&target, false)?;
     ensure_extension(&target, &MARKDOWN_EXTENSIONS)?;
     let resolved = resolve_workspace_target(&canonical_root, &target)?;
     if !is_within_root(&canonical_root, &resolved) {
@@ -1249,7 +1376,7 @@ fn workspace_create_file(
     if resolved.symlink_metadata().is_ok() {
         return Err("文件已存在".to_string());
     }
-    let final_path = create_workspace_parent(&canonical_root, &resolved, &grants)?;
+    let final_path = create_workspace_parent(&canonical_root, &resolved, grants)?;
     if final_path.symlink_metadata().is_ok() {
         return Err("文件已存在".to_string());
     }
@@ -1257,19 +1384,24 @@ fn workspace_create_file(
     fs::write(&final_path, contents).map_err(|error| format!("{}: {error}", final_path.display()))
 }
 
-/// 在工作区内新建文件夹（含缺失的父目录）。
+/// 在工作区内新建 Markdown 文件。
 #[tauri::command]
-fn workspace_create_dir(
+fn workspace_create_file(
     root: String,
     path: String,
+    contents: String,
     grants: tauri::State<'_, Grants>,
 ) -> Result<(), String> {
-    let canonical_root = canonical_workspace_root(&root)?;
-    grants.ensure_allowed_dir(&canonical_root)?;
-    let target = workspace_target_path(&canonical_root, &path)?;
+    create_workspace_file_impl(&root, &path, &contents, &grants)
+}
+
+fn create_workspace_dir_impl(root: &str, path: &str, grants: &Grants) -> Result<(), String> {
+    let canonical_root = authorized_workspace_root(root, grants)?;
+    let target = workspace_target_path(&canonical_root, path)?;
     if !is_within_root(&canonical_root, &target) {
         return Err(format!("{}: 路径不在工作区内", target.display()));
     }
+    validate_workspace_target_name(&target, true)?;
     let resolved = resolve_workspace_target(&canonical_root, &target)?;
     if !is_within_root(&canonical_root, &resolved) {
         return Err(format!("{}: 路径不在工作区内", target.display()));
@@ -1278,7 +1410,7 @@ fn workspace_create_dir(
     if resolved.symlink_metadata().is_ok() {
         return Err("文件夹已存在".to_string());
     }
-    let final_path = create_workspace_parent(&canonical_root, &resolved, &grants)?;
+    let final_path = create_workspace_parent(&canonical_root, &resolved, grants)?;
     if final_path.symlink_metadata().is_ok() {
         return Err("文件夹已存在".to_string());
     }
@@ -1293,17 +1425,24 @@ fn workspace_create_dir(
     Ok(())
 }
 
-/// 在工作区内重命名或移动文件 / 目录。
+/// 在工作区内新建文件夹（含缺失的父目录）。
 #[tauri::command]
-fn workspace_rename_entry(
+fn workspace_create_dir(
     root: String,
-    from: String,
-    to: String,
+    path: String,
     grants: tauri::State<'_, Grants>,
 ) -> Result<(), String> {
-    let canonical_root = canonical_workspace_root(&root)?;
-    grants.ensure_allowed_dir(&canonical_root)?;
-    let from_target = workspace_target_path(&canonical_root, &from)?;
+    create_workspace_dir_impl(&root, &path, &grants)
+}
+
+fn rename_workspace_entry_impl(
+    root: &str,
+    from: &str,
+    to: &str,
+    grants: &Grants,
+) -> Result<(), String> {
+    let canonical_root = authorized_workspace_root(root, grants)?;
+    let from_target = workspace_target_path(&canonical_root, from)?;
     if !is_within_root(&canonical_root, &from_target) {
         return Err(format!("{}: 路径不在工作区内", from_target.display()));
     }
@@ -1321,17 +1460,35 @@ fn workspace_rename_entry(
     }
     grants.ensure_allowed(&source)?;
     let source_is_dir = source.is_dir();
-    let target = workspace_target_path(&canonical_root, &to)?;
+    let target = workspace_target_path(&canonical_root, to)?;
     if !is_within_root(&canonical_root, &target) {
         return Err(format!("{}: 路径不在工作区内", target.display()));
     }
+    validate_workspace_target_name(&target, source_is_dir)?;
     if !source_is_dir {
         ensure_extension(&source, &MARKDOWN_EXTENSIONS)?;
         ensure_extension(&target, &MARKDOWN_EXTENSIONS)?;
     }
+    let case_only_target = case_only_rename_target(&source, &target);
     let resolved = resolve_workspace_target(&canonical_root, &target)?;
     if !is_within_root(&canonical_root, &resolved) {
         return Err(format!("{}: 路径不在工作区内", target.display()));
+    }
+    let target_points_to_source = comparable(&resolved) == comparable(&source)
+        || (case_only_target.is_some() && same_file_identity(&resolved, &source));
+    if let Some(intended) = case_only_target.filter(|_| target_points_to_source) {
+        if !is_within_root(&canonical_root, &intended) {
+            return Err(format!("{}: 路径不在工作区内", intended.display()));
+        }
+        if source_is_dir
+            && comparable(&intended) != comparable(&source)
+            && is_inside_path(&source, &intended)
+        {
+            return Err("不能把文件夹移动到自身内部".to_string());
+        }
+        grants.ensure_allowed(&intended)?;
+        rename_case_only(&source, &intended)?;
+        return Ok(());
     }
     if comparable(&resolved) == comparable(&source) {
         return Ok(());
@@ -1343,7 +1500,7 @@ fn workspace_rename_entry(
     if resolved.symlink_metadata().is_ok() {
         return Err("目标已存在".to_string());
     }
-    let final_path = create_workspace_parent(&canonical_root, &resolved, &grants)?;
+    let final_path = create_workspace_parent(&canonical_root, &resolved, grants)?;
     if comparable(&final_path) == comparable(&source) {
         return Ok(());
     }
@@ -1359,16 +1516,20 @@ fn workspace_rename_entry(
     fs::rename(&source, &final_path).map_err(|error| format!("{}: {error}", source.display()))
 }
 
-/// 删除工作区内的文件或目录（拒绝符号链接与工作区根目录）。
+/// 在工作区内重命名或移动文件 / 目录。
 #[tauri::command]
-fn workspace_delete_entry(
+fn workspace_rename_entry(
     root: String,
-    path: String,
+    from: String,
+    to: String,
     grants: tauri::State<'_, Grants>,
 ) -> Result<(), String> {
-    let canonical_root = canonical_workspace_root(&root)?;
-    grants.ensure_allowed_dir(&canonical_root)?;
-    let target = workspace_target_path(&canonical_root, &path)?;
+    rename_workspace_entry_impl(&root, &from, &to, &grants)
+}
+
+fn delete_workspace_entry_impl(root: &str, path: &str, grants: &Grants) -> Result<(), String> {
+    let canonical_root = authorized_workspace_root(root, grants)?;
+    let target = workspace_target_path(&canonical_root, path)?;
     if comparable(&target) == comparable(&canonical_root) {
         return Err("不能删除工作区根目录".to_string());
     }
@@ -1398,6 +1559,16 @@ fn workspace_delete_entry(
     } else {
         Err(format!("{}: 不支持删除该类型", resolved.display()))
     }
+}
+
+/// 删除工作区内的文件或目录（拒绝符号链接与工作区根目录）。
+#[tauri::command]
+fn workspace_delete_entry(
+    root: String,
+    path: String,
+    grants: tauri::State<'_, Grants>,
+) -> Result<(), String> {
+    delete_workspace_entry_impl(&root, &path, &grants)
 }
 
 /// 文件戳：用于外部修改检测的修改时间（Unix 毫秒）与大小。
@@ -2876,6 +3047,244 @@ mod tests {
                 "应拒绝非法名称：{bad:?}"
             );
         }
+        for reserved in ["CON", "con.md", "prn", "AUX.txt", "NUL", "COM1", "lpt9"] {
+            assert!(
+                validate_workspace_folder_name(reserved).is_err(),
+                "应拒绝 Windows 保留名称：{reserved:?}"
+            );
+        }
+        assert!(validate_workspace_folder_name("console").is_ok());
+    }
+
+    #[test]
+    fn workspace_entry_names_share_validation_rules() {
+        assert_eq!(
+            validate_workspace_entry_name("notes.md", false).unwrap(),
+            "notes.md"
+        );
+        assert_eq!(
+            validate_workspace_entry_name("Notes.MD", false).unwrap(),
+            "Notes.MD"
+        );
+        assert_eq!(
+            validate_workspace_entry_name("我的文件夹", true).unwrap(),
+            "我的文件夹"
+        );
+        assert!(validate_workspace_entry_name("folder.name", true).is_ok());
+        assert!(validate_workspace_entry_name("folder.md", true).is_ok());
+        assert!(validate_workspace_entry_name("console.md", false).is_ok());
+        assert!(validate_workspace_entry_name("com10.md", false).is_ok());
+        assert!(validate_workspace_entry_name("notes-com1.md", false).is_ok());
+        assert!(validate_workspace_entry_name(" leading", true).is_ok());
+
+        for bad_file in [
+            "",
+            ".",
+            "..",
+            "notes",
+            "notes.exe",
+            "a/b.md",
+            "a\\b.md",
+            "a:b.md",
+            "a*b.md",
+            "a?b.md",
+            "a<b.md",
+            "a>b.md",
+            "a|b.md",
+            "a\"b.md",
+            "a\0b.md",
+            "a\nb.md",
+            "trailing.md ",
+            "trailing.md.",
+            "CON.md",
+            "con.md",
+            "Prn.txt",
+            "aux.md",
+            "NUL.md",
+            "COM1.md",
+            "com9.txt",
+            "LPT1.markdown",
+            "lpt9.mdx",
+        ] {
+            assert!(
+                validate_workspace_entry_name(bad_file, false).is_err(),
+                "应拒绝非法文件名：{bad_file:?}"
+            );
+        }
+        for bad_dir in [
+            "", ".", "..", "a/b", "a\\b", "a*b", "name ", "name.", "con", "NUL.txt", "COM1", "lpt9",
+        ] {
+            assert!(
+                validate_workspace_entry_name(bad_dir, true).is_err(),
+                "应拒绝非法文件夹名：{bad_dir:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn authorized_workspace_root_requires_dir_grant_and_blocks_others() {
+        let root = temp_tree("workspace-authorized-root");
+        let other = temp_tree("workspace-authorized-other");
+        let canonical_root = root.canonicalize().unwrap();
+        let root_text = root.to_string_lossy().into_owned();
+
+        let grants = Grants::default();
+        assert!(
+            authorized_workspace_root(&root_text, &grants).is_err(),
+            "未授权目录必须被拒绝"
+        );
+
+        grants.grant_dir(canonical_root.clone());
+        assert_eq!(
+            authorized_workspace_root(&root_text, &grants).unwrap(),
+            canonical_root
+        );
+        assert!(
+            authorized_workspace_root(&other.to_string_lossy(), &grants).is_err(),
+            "不能借已授权目录访问其它根目录"
+        );
+
+        let read_only = Grants::default();
+        read_only.grant_read_dir(&canonical_root);
+        assert!(
+            authorized_workspace_root(&root_text, &read_only).is_err(),
+            "只读目录授权不能用于工作区写命令"
+        );
+
+        let _ = fs::remove_dir_all(&root);
+        let _ = fs::remove_dir_all(&other);
+    }
+
+    #[test]
+    fn workspace_commands_require_grant_and_validate_target_names() {
+        let root = temp_tree("workspace-commands");
+        let canonical_root = root.canonicalize().unwrap();
+        let root_text = canonical_root.to_string_lossy().into_owned();
+        let grants = Grants::default();
+
+        let file = canonical_root.join("notes.md");
+        let file_text = file.to_string_lossy().into_owned();
+        assert!(
+            create_workspace_file_impl(&root_text, &file_text, "# hi", &grants).is_err(),
+            "未授权根目录不能创建文件"
+        );
+        assert!(!file.exists());
+
+        grants.grant_dir(canonical_root.clone());
+        create_workspace_file_impl(&root_text, &file_text, "# hi", &grants).unwrap();
+        assert_eq!(fs::read_to_string(&file).unwrap(), "# hi");
+
+        for bad in ["CON.md", "con.md", "bad.exe", "bad:name.md", "trailing.md."] {
+            let target = canonical_root.join(bad);
+            assert!(
+                create_workspace_file_impl(&root_text, &target.to_string_lossy(), "x", &grants)
+                    .is_err(),
+                "应拒绝非法目标名称：{bad}"
+            );
+            assert!(!target.exists());
+        }
+
+        let reserved_dir = canonical_root.join("NUL");
+        assert!(
+            create_workspace_dir_impl(&root_text, &reserved_dir.to_string_lossy(), &grants)
+                .is_err()
+        );
+        assert!(!reserved_dir.exists());
+        let dir = canonical_root.join("docs");
+        create_workspace_dir_impl(&root_text, &dir.to_string_lossy(), &grants).unwrap();
+        assert!(dir.is_dir());
+
+        let other = temp_tree("workspace-commands-other");
+        let other_root = other.canonicalize().unwrap();
+        let other_file = other_root.join("x.md");
+        assert!(
+            create_workspace_file_impl(
+                &other_root.to_string_lossy(),
+                &other_file.to_string_lossy(),
+                "x",
+                &grants
+            )
+            .is_err(),
+            "其它工作区根目录未授权"
+        );
+        assert!(!other_file.exists());
+
+        assert!(rename_workspace_entry_impl(
+            &root_text,
+            &file_text,
+            &canonical_root.join("CON.md").to_string_lossy(),
+            &grants
+        )
+        .is_err());
+        assert!(file.is_file());
+
+        delete_workspace_entry_impl(&root_text, &file_text, &grants).unwrap();
+        assert!(!file.exists());
+
+        let _ = fs::remove_dir_all(&root);
+        let _ = fs::remove_dir_all(&other);
+    }
+
+    #[test]
+    fn workspace_rename_supports_case_only_renames() {
+        let root = temp_tree("workspace-case-rename");
+        let canonical_root = root.canonicalize().unwrap();
+        let root_text = canonical_root.to_string_lossy().into_owned();
+        let grants = Grants::default();
+        grants.grant_dir(canonical_root.clone());
+
+        let file = canonical_root.join("note.md");
+        fs::write(&file, "hello").unwrap();
+        let renamed_file = canonical_root.join("Note.md");
+        rename_workspace_entry_impl(
+            &root_text,
+            &file.to_string_lossy(),
+            &renamed_file.to_string_lossy(),
+            &grants,
+        )
+        .unwrap();
+        assert_eq!(fs::read_to_string(&renamed_file).unwrap(), "hello");
+        let names_after_file = entry_names(&canonical_root);
+        assert!(
+            names_after_file.contains(&"Note.md".to_string()),
+            "文件名大小写应真正改变：{names_after_file:?}"
+        );
+        assert!(!names_after_file.contains(&"note.md".to_string()));
+
+        let dir = canonical_root.join("Folder");
+        fs::create_dir(&dir).unwrap();
+        fs::write(dir.join("doc.md"), "doc").unwrap();
+        let renamed_dir = canonical_root.join("folder");
+        rename_workspace_entry_impl(
+            &root_text,
+            &dir.to_string_lossy(),
+            &renamed_dir.to_string_lossy(),
+            &grants,
+        )
+        .unwrap();
+        assert!(renamed_dir.is_dir());
+        assert_eq!(
+            fs::read_to_string(renamed_dir.join("doc.md")).unwrap(),
+            "doc"
+        );
+        let names_after_dir = entry_names(&canonical_root);
+        assert!(
+            names_after_dir.contains(&"folder".to_string()),
+            "目录名大小写应真正改变：{names_after_dir:?}"
+        );
+        assert!(!names_after_dir.contains(&"Folder".to_string()));
+
+        // 仅大小写以外的非法目标名依然被拒绝
+        assert!(rename_workspace_entry_impl(
+            &root_text,
+            &renamed_file.to_string_lossy(),
+            &canonical_root.join("bad.exe").to_string_lossy(),
+            &grants
+        )
+        .is_err());
+        assert!(renamed_file.is_file());
+
+        let _ = fs::remove_dir_all(&root);
     }
 
     #[test]
@@ -2948,6 +3357,13 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    fn entry_names(dir: &Path) -> Vec<String> {
+        fs::read_dir(dir)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+            .collect()
     }
 
     fn granted(dirs: &[&Path]) -> Vec<PathBuf> {

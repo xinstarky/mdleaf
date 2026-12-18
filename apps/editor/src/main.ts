@@ -454,6 +454,7 @@ import { createMenuRouter, TOGGLE_IDS, type ToggleId } from './menu.js';
 import { createMenuController } from './menu-controller.js';
 import { buildOutline, type OutlineResult } from './outline.js';
 import { createOutlineView } from './outline-view.js';
+import { isPathSameOrInside, renamePathPrefix, sameFsPath } from './paths.js';
 import { createPresentation } from './presentation.js';
 import {
   decoratePresentationSlide,
@@ -488,7 +489,15 @@ import { createSettingsNav, type SettingsNavController } from './settings-nav.js
 import { bindEditorShortcuts } from './shortcuts.js';
 import { createSpeechController, markdownToSpeech, type SpeechState } from './speech.js';
 import { createSplitDrag } from './split-drag.js';
-import { addRecent, clearRecent, loadRecent, type RecentFile, sampleDocument } from './state.js';
+import {
+  addRecent,
+  clearRecent,
+  loadRecent,
+  type RecentFile,
+  removeRecent,
+  renameRecent,
+  sampleDocument,
+} from './state.js';
 import {
   buildStaticSite,
   relativeSiteLink,
@@ -3093,7 +3102,8 @@ async function showDocument(
   persisted = path !== null || handle !== null,
 ): Promise<void> {
   if (!canSwitchTab()) return;
-  const existing = path === null ? undefined : tabs.find((tab) => tab.path === path);
+  const existing =
+    path === null ? undefined : tabs.find((tab) => tab.path !== null && sameFsPath(tab.path, path));
   if (existing !== undefined) {
     await activateTab(existing.id);
     if (inDesktop() && currentPath !== null) void externalWatch?.noteSaved(currentPath);
@@ -3405,44 +3415,6 @@ function jumpToLine(line: number): void {
   editor.focus();
 }
 
-function normalizeFsPath(path: string): string {
-  const slashes = path.replace(/\\/gu, '/');
-  const unc = slashes.startsWith('//');
-  let normalized = slashes.replace(/\/{2,}/gu, '/');
-  if (unc) normalized = `/${normalized}`;
-  if (normalized.length > 1 && normalized.endsWith('/')) {
-    normalized = normalized.replace(/\/+$/u, '');
-  }
-  return normalized;
-}
-
-/** 路径比较按 Windows 风格大小写不敏感，且忽略分隔符差异。 */
-function isPathSameOrInside(child: string, parent: string): boolean {
-  const childKey = normalizeFsPath(child).toLowerCase();
-  const parentKey = normalizeFsPath(parent).toLowerCase();
-  if (childKey === parentKey) return true;
-  const prefix = parentKey.endsWith('/') ? parentKey : `${parentKey}/`;
-  return childKey.startsWith(prefix);
-}
-
-function renamePathPrefix(path: string, from: string, to: string): string {
-  if (!isPathSameOrInside(path, from)) return path;
-  const pathNormalized = normalizeFsPath(path);
-  const fromNormalized = normalizeFsPath(from);
-  if (pathNormalized.toLowerCase() === fromNormalized.toLowerCase()) return to;
-  const prefixLength = fromNormalized.endsWith('/')
-    ? fromNormalized.length
-    : fromNormalized.length + 1;
-  const remainder = pathNormalized.slice(prefixLength);
-  const separator = to.includes('\\') && !to.includes('/') ? '\\' : '/';
-  const trimmedTo = to.replace(/[\\/]+$/u, '');
-  const joinedRemainder = remainder
-    .split('/')
-    .filter((segment) => segment !== '')
-    .join(separator);
-  return `${trimmedTo}${separator}${joinedRemainder}`;
-}
-
 function handleWorkspacePathRename(from: string, to: string): void {
   for (const tab of tabs) {
     if (tab.path === null || !isPathSameOrInside(tab.path, from)) continue;
@@ -3462,14 +3434,8 @@ function handleWorkspacePathRename(from: string, to: string): void {
   workspaceController?.setActiveFile(currentPath);
   externalWatch?.forget(from);
   if (currentPath !== null) void externalWatch?.noteSaved(currentPath);
-  let recentChanged = false;
-  recentFiles = recentFiles.map((file) => {
-    if (!isPathSameOrInside(file.path, from)) return file;
-    const nextPath = renamePathPrefix(file.path, from, to);
-    recentChanged = true;
-    return { ...file, path: nextPath, name: nameOf(nextPath) };
-  });
-  if (recentChanged) renderRecentList(recentList, recentFiles, inDesktop());
+  recentFiles = renameRecent(from, to);
+  renderRecentList(recentList, recentFiles, inDesktop());
 }
 
 async function handleWorkspacePathDelete(deletedPath: string): Promise<void> {
@@ -3480,16 +3446,23 @@ async function handleWorkspacePathDelete(deletedPath: string): Promise<void> {
   for (const tab of affected) {
     if (tab.path !== null) externalWatch?.forget(tab.path);
   }
+  recentFiles = removeRecent(deletedPath);
+  renderRecentList(recentList, recentFiles, inDesktop());
   if (affected.length === 0) {
     renderTabs();
     scheduleSession();
     return;
   }
   const activeIndex = tabs.findIndex((tab) => tab.id === activeTabId);
+  let retainedDirty = false;
   for (const tab of affected) {
     const isActive = tab.id === activeTabId;
     const tabDirty = isActive ? dirty : tab.dirty;
     if (tabDirty) {
+      retainedDirty = true;
+      tab.path = null;
+      tab.handle = null;
+      tab.persisted = false;
       if (isActive) {
         cancelAutosave();
         currentPath = null;
@@ -3497,15 +3470,14 @@ async function handleWorkspacePathDelete(deletedPath: string): Promise<void> {
         persistedToFile = false;
         updateFileName();
         statusBar.updateSaveState();
-      } else {
-        tab.path = null;
-        tab.handle = null;
-        tab.persisted = false;
       }
       continue;
     }
     const index = tabs.indexOf(tab);
     if (index >= 0) tabs.splice(index, 1);
+  }
+  if (retainedDirty) {
+    toast(t('文件已被删除，未保存的修改保留在标签页中'), 'warning', 4200);
   }
   const activeStillExists = tabs.some((tab) => tab.id === activeTabId);
   if (activeStillExists) {
@@ -3521,11 +3493,9 @@ async function handleWorkspacePathDelete(deletedPath: string): Promise<void> {
       await applyTab(next, false);
     }
   }
-  if (currentPath !== null) {
-    const root = workspaceController?.root() ?? null;
-    if (root !== null && isPathSameOrInside(currentPath, root)) {
-      workspaceController?.setActiveFile(currentPath);
-    }
+  const root = workspaceController?.root() ?? null;
+  if (currentPath !== null && root !== null && isPathSameOrInside(currentPath, root)) {
+    workspaceController?.setActiveFile(currentPath);
   } else {
     workspaceController?.setActiveFile(null);
   }
@@ -5454,7 +5424,7 @@ if (inDesktop()) {
     readContents: async (path) => (await desktopRead(path)).contents,
     onReload: (path, contents) => {
       const tab = activeTab();
-      if (tab === undefined || tab.path !== path) return;
+      if (tab === undefined || tab.path === null || !sameFsPath(tab.path, path)) return;
       cancelTimers();
       editor.setDoc(contents);
       dirty = false;

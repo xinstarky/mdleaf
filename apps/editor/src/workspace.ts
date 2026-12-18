@@ -3,6 +3,7 @@ import { joinPath, nameOf, type WorkspaceSearchMatch } from './bridge.js';
 import type { ContextMenuEntry } from './context-menu.js';
 import { errorMessage } from './errors.js';
 import { t } from './i18n.js';
+import { normalizeFsPath, sameFsPath } from './paths.js';
 
 export interface WorkspaceNode {
   name: string;
@@ -80,13 +81,7 @@ export interface WorkspaceController {
 }
 
 function normalizePath(path: string): string {
-  const slashes = path.replace(/\\/gu, '/');
-  const unc = slashes.startsWith('//');
-  let normalized = slashes.replace(/\/{2,}/gu, '/');
-  if (unc) normalized = `/${normalized}`;
-  if (normalized.length > 1 && normalized.endsWith('/')) {
-    normalized = normalized.replace(/\/+$/u, '');
-  }
+  const normalized = normalizeFsPath(path);
   return normalized === '' ? '/' : normalized;
 }
 
@@ -160,10 +155,19 @@ function extensionOfName(name: string): string {
   return name.slice(dot);
 }
 
+const WINDOWS_RESERVED_NAME = /^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])$/u;
+
+/** Windows 保留设备名（大小写不敏感；`con.md` 这类带扩展名的基名同样拒绝）。 */
+function isWindowsReservedName(name: string): boolean {
+  const base = name.split('.')[0]?.trimEnd() ?? '';
+  return WINDOWS_RESERVED_NAME.test(base.toUpperCase());
+}
+
 /**
  * 校验并规范化工作区条目名称：
  * - 空名、`.` / `..`、路径分隔符、控制字符与 Windows 非法字符均拒绝；
  * - 去掉末尾的点与空格（仅由这些组成视为无效）；
+ * - 拒绝 Windows 保留设备名（含以 `.` 分隔的基名，如 `con.md`）；
  * - 文件无扩展名时补 fallbackExtension（默认 `.md`），扩展名须在白名单内；
  * - 文件夹不强制扩展名。
  */
@@ -176,6 +180,7 @@ export function validateWorkspaceEntryName(
   if (name === '' || name === '.' || name === '..') return null;
   // biome-ignore lint/suspicious/noControlCharactersInRegex: 控制字符本来就要拒绝
   if (/[\\/:*?"<>|\u0000-\u001f\u007f]/u.test(name)) return null;
+  if (isWindowsReservedName(name)) return null;
   if (kind === 'dir') return name;
 
   const lastDot = name.lastIndexOf('.');
@@ -284,10 +289,8 @@ function countFiles(nodes: readonly WorkspaceNode[]): number {
 }
 
 function samePath(left: string, right: string): boolean {
-  const windows = isWindowsPath(left) || isWindowsPath(right);
-  const a = normalizePath(left);
-  const b = normalizePath(right);
-  return windows ? a.toLowerCase() === b.toLowerCase() : a === b;
+  if (isWindowsPath(left) || isWindowsPath(right)) return sameFsPath(left, right);
+  return normalizePath(left) === normalizePath(right);
 }
 
 function findAncestors(
@@ -884,6 +887,7 @@ export function createWorkspaceController(
     const targetPath = joinPath(targetDir, name);
     try {
       await options.createDir(root, targetPath);
+      expandTargetDirectory(targetDir);
       await refresh();
     } catch (error) {
       notifyFailure(error);
@@ -1185,6 +1189,26 @@ export function createWorkspaceController(
           ? fileMenu(target.path)
           : rootMenu();
     options.openMenu?.(event.clientX, event.clientY, entries);
+  });
+
+  tree.addEventListener('keydown', (event) => {
+    if (event.key !== 'F2' && event.key !== 'Delete') return;
+    if (!(event.target instanceof Element)) return;
+    const row = event.target.closest<HTMLButtonElement>('button.workspace-row');
+    if (row === null || !tree.contains(row)) return;
+    const dir = row.dataset.workspaceDir;
+    const file = row.dataset.workspaceFile;
+    if (dir === undefined && file === undefined) return;
+    event.preventDefault();
+    if (dir !== undefined) {
+      if (event.key === 'F2') void renameNode('dir', dir);
+      else void deleteNode('dir', dir);
+      return;
+    }
+    if (file !== undefined) {
+      if (event.key === 'F2') void renameNode('file', file);
+      else void deleteNode('file', file);
+    }
   });
 
   tree.addEventListener('dragover', (event) => {

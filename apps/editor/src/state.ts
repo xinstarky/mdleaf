@@ -1,4 +1,6 @@
+import { nameOf } from './bridge.js';
 import { uiLanguage } from './i18n.js';
+import { isPathSameOrInside, renamePathPrefix, sameFsPath } from './paths.js';
 import { readLocal, removeLocal, writeLocal } from './storage.js';
 
 const RECENT_KEY = 'mdleaf.recent';
@@ -10,32 +12,62 @@ export interface RecentFile {
   at: number;
 }
 
+function dedupeRecent(entries: readonly RecentFile[]): RecentFile[] {
+  const seen: string[] = [];
+  const result: RecentFile[] = [];
+  for (const entry of entries) {
+    if (seen.some((path) => sameFsPath(path, entry.path))) continue;
+    seen.push(entry.path);
+    result.push(entry);
+    if (result.length >= RECENT_LIMIT) break;
+  }
+  return result;
+}
+
 export function loadRecent(): RecentFile[] {
   const raw = readLocal(RECENT_KEY);
   if (raw === null) return [];
   try {
     const parsed: unknown = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
-    return parsed
-      .filter(
-        (entry): entry is RecentFile =>
-          entry !== null &&
-          typeof entry === 'object' &&
-          typeof (entry as RecentFile).path === 'string' &&
-          typeof (entry as RecentFile).name === 'string' &&
-          typeof (entry as RecentFile).at === 'number',
-      )
-      .slice(0, RECENT_LIMIT);
+    const valid = parsed.filter(
+      (entry): entry is RecentFile =>
+        entry !== null &&
+        typeof entry === 'object' &&
+        typeof (entry as RecentFile).path === 'string' &&
+        typeof (entry as RecentFile).name === 'string' &&
+        typeof (entry as RecentFile).at === 'number',
+    );
+    return dedupeRecent(valid);
   } catch {
     return [];
   }
 }
 
 export function addRecent(file: { path: string; name: string }): RecentFile[] {
-  const next = [
+  const next = dedupeRecent([
     { path: file.path, name: file.name, at: Date.now() },
-    ...loadRecent().filter((entry) => entry.path !== file.path),
-  ].slice(0, RECENT_LIMIT);
+    ...loadRecent().filter((entry) => !sameFsPath(entry.path, file.path)),
+  ]);
+  writeLocal(RECENT_KEY, JSON.stringify(next));
+  return next;
+}
+
+/** 重命名/移动文件或目录后同步最近记录：改写受影响路径、去重并持久化。 */
+export function renameRecent(from: string, to: string): RecentFile[] {
+  const renamed = loadRecent().map((entry) => {
+    if (!isPathSameOrInside(entry.path, from)) return entry;
+    const nextPath = renamePathPrefix(entry.path, from, to);
+    return { ...entry, path: nextPath, name: nameOf(nextPath) };
+  });
+  const next = dedupeRecent(renamed);
+  writeLocal(RECENT_KEY, JSON.stringify(next));
+  return next;
+}
+
+/** 删除文件或目录后清理最近记录：移除等于或位于该路径下的条目并持久化。 */
+export function removeRecent(pathOrDir: string): RecentFile[] {
+  const next = loadRecent().filter((entry) => !isPathSameOrInside(entry.path, pathOrDir));
   writeLocal(RECENT_KEY, JSON.stringify(next));
   return next;
 }

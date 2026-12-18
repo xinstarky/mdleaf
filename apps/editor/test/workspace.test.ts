@@ -958,6 +958,27 @@ describe('validateWorkspaceEntryName 与 parentOfPath', () => {
     expect(validateWorkspaceEntryName('folder. ', 'dir')).toBe('folder');
   });
 
+  it('拒绝 Windows 保留设备名（含基名与大小写），不误伤普通名称', () => {
+    for (const reserved of [
+      'CON',
+      'con.md',
+      'Prn.md',
+      'aux.txt',
+      'NUL',
+      'COM1.md',
+      'com9',
+      'LPT1.txt',
+      'lpt9',
+    ]) {
+      expect(validateWorkspaceEntryName(reserved, 'file')).toBeNull();
+      expect(validateWorkspaceEntryName(reserved, 'dir')).toBeNull();
+    }
+    expect(validateWorkspaceEntryName('console.md', 'file')).toBe('console.md');
+    expect(validateWorkspaceEntryName('com10.md', 'file')).toBe('com10.md');
+    expect(validateWorkspaceEntryName('notes-lpt1.md', 'file')).toBe('notes-lpt1.md');
+    expect(validateWorkspaceEntryName('console', 'dir')).toBe('console');
+  });
+
   it('parentOfPath 支持 / 与 \\', () => {
     expect(parentOfPath('/docs/notes/a.md')).toBe('/docs/notes');
     expect(parentOfPath('/docs')).toBe('/');
@@ -1142,6 +1163,109 @@ describe('workspace 文件管理操作', () => {
     expect(ctx.listDirs.mock.calls.length).toBeGreaterThan(callsBefore);
   });
 
+  it('新建文件夹成功后自动展开目标父目录', async () => {
+    const ctx = setup();
+    ctx.listFiles.mockResolvedValue(['/docs/notes/a.md']);
+    ctx.listDirs.mockResolvedValue(['/docs/notes']);
+    await ctx.controller.openFolder('/docs');
+    dirButton(ctx, '/docs/notes').click();
+    expect(dirButton(ctx, '/docs/notes').getAttribute('aria-expanded')).toBe('false');
+
+    ctx.promptText.mockResolvedValue('child');
+    ctx.listDirs.mockResolvedValue(['/docs/notes', '/docs/notes/child']);
+    await runMenu(contextMenuAt(ctx, dirButton(ctx, '/docs/notes')), '新建文件夹…');
+
+    expect(ctx.createDir).toHaveBeenCalledWith('/docs', '/docs/notes/child');
+    await vi.waitFor(() => {
+      expect(dirButton(ctx, '/docs/notes').getAttribute('aria-expanded')).toBe('true');
+    });
+    expect(dirButton(ctx, '/docs/notes/child')).not.toBeNull();
+  });
+
+  it('目录行支持 F2 重命名与 Delete 删除，输入区和普通按键不受影响', async () => {
+    const ctx = setup();
+    ctx.listFiles.mockResolvedValue(['/docs/notes/a.md']);
+    ctx.listDirs.mockResolvedValue(['/docs/notes']);
+    await ctx.controller.openFolder('/docs');
+
+    const ignored = new KeyboardEvent('keydown', {
+      key: 'F2',
+      bubbles: true,
+      cancelable: true,
+    });
+    ctx.tree.dispatchEvent(ignored);
+    expect(ignored.defaultPrevented).toBe(false);
+
+    const otherKey = new KeyboardEvent('keydown', {
+      key: 'Enter',
+      bubbles: true,
+      cancelable: true,
+    });
+    dirButton(ctx, '/docs/notes').dispatchEvent(otherKey);
+    expect(otherKey.defaultPrevented).toBe(false);
+
+    ctx.promptText.mockResolvedValueOnce('renamed');
+    ctx.listDirs.mockResolvedValue(['/docs/renamed']);
+    ctx.listFiles.mockResolvedValue(['/docs/renamed/a.md']);
+    const f2 = new KeyboardEvent('keydown', { key: 'F2', bubbles: true, cancelable: true });
+    dirButton(ctx, '/docs/notes').dispatchEvent(f2);
+    expect(f2.defaultPrevented).toBe(true);
+    await vi.waitFor(() => {
+      expect(ctx.renameEntry).toHaveBeenCalledWith('/docs', '/docs/notes', '/docs/renamed');
+    });
+
+    ctx.confirmAction.mockResolvedValueOnce(true);
+    await vi.waitFor(() => {
+      expect(dirButton(ctx, '/docs/renamed')).not.toBeNull();
+    });
+    const del = new KeyboardEvent('keydown', {
+      key: 'Delete',
+      bubbles: true,
+      cancelable: true,
+    });
+    dirButton(ctx, '/docs/renamed').dispatchEvent(del);
+    expect(del.defaultPrevented).toBe(true);
+    await vi.waitFor(() => {
+      expect(ctx.confirmAction).toHaveBeenCalledWith(
+        '确定删除文件夹「renamed」及其中的所有内容吗？此操作不可恢复。',
+        '删除',
+        '删除',
+      );
+      expect(ctx.deleteEntry).toHaveBeenCalledWith('/docs', '/docs/renamed');
+    });
+  });
+
+  it('文件行支持 F2 重命名与 Delete 删除', async () => {
+    const ctx = setup();
+    ctx.listFiles.mockResolvedValue(['/docs/a.md', '/docs/b.md']);
+    await ctx.controller.openFolder('/docs');
+
+    ctx.promptText.mockResolvedValueOnce('renamed');
+    ctx.listFiles.mockResolvedValue(['/docs/renamed.md', '/docs/b.md']);
+    const f2 = new KeyboardEvent('keydown', { key: 'F2', bubbles: true, cancelable: true });
+    fileButton(ctx, '/docs/a.md').dispatchEvent(f2);
+    expect(f2.defaultPrevented).toBe(true);
+    await vi.waitFor(() => {
+      expect(ctx.renameEntry).toHaveBeenCalledWith('/docs', '/docs/a.md', '/docs/renamed.md');
+    });
+    await vi.waitFor(() => {
+      expect(fileButton(ctx, '/docs/b.md')).not.toBeNull();
+    });
+
+    ctx.confirmAction.mockResolvedValueOnce(true);
+    ctx.listFiles.mockResolvedValue(['/docs/renamed.md']);
+    const del = new KeyboardEvent('keydown', {
+      key: 'Delete',
+      bubbles: true,
+      cancelable: true,
+    });
+    fileButton(ctx, '/docs/b.md').dispatchEvent(del);
+    expect(del.defaultPrevented).toBe(true);
+    await vi.waitFor(() => {
+      expect(ctx.deleteEntry).toHaveBeenCalledWith('/docs', '/docs/b.md');
+    });
+  });
+
   it('新建文件夹与重命名文件夹：非法名称提示文件夹名称无效', async () => {
     const ctx = setup();
     ctx.listFiles.mockResolvedValue(['/docs/notes/a.md']);
@@ -1259,6 +1383,30 @@ describe('workspace 文件管理操作', () => {
       '删除',
     );
     expect(ctx.deleteEntry).toHaveBeenCalledWith('/docs', '/docs/notes');
+  });
+
+  it('删除文件夹后清理折叠状态中位于其下的路径', async () => {
+    const ctx = setup();
+    ctx.listFiles.mockResolvedValue(['/docs/notes/deep/a.md']);
+    ctx.listDirs.mockResolvedValue(['/docs/notes', '/docs/notes/deep']);
+    await ctx.controller.openFolder('/docs');
+    // 先折叠 deep 再折叠 notes，两者都进入 collapsed
+    dirButton(ctx, '/docs/notes/deep').click();
+    dirButton(ctx, '/docs/notes').click();
+    expect(dirButton(ctx, '/docs/notes').getAttribute('aria-expanded')).toBe('false');
+
+    ctx.confirmAction.mockResolvedValueOnce(true);
+    ctx.listFiles.mockResolvedValue([]);
+    ctx.listDirs.mockResolvedValue([]);
+    await runMenu(contextMenuAt(ctx, dirButton(ctx, '/docs/notes')), '删除文件夹');
+    expect(ctx.deleteEntry).toHaveBeenCalledWith('/docs', '/docs/notes');
+
+    // 同名目录再次出现时应默认展开，说明旧的折叠记录已被清理
+    ctx.listFiles.mockResolvedValue(['/docs/notes/deep/a.md']);
+    ctx.listDirs.mockResolvedValue(['/docs/notes', '/docs/notes/deep']);
+    await expect(ctx.controller.refreshIfChanged()).resolves.toBe(true);
+    expect(dirButton(ctx, '/docs/notes').getAttribute('aria-expanded')).toBe('true');
+    expect(dirButton(ctx, '/docs/notes/deep').getAttribute('aria-expanded')).toBe('true');
   });
 
   it('操作失败时通知错误而不抛出', async () => {
