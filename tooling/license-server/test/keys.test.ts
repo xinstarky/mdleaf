@@ -165,6 +165,42 @@ describe('令牌签名与验签', () => {
     expect(verifyLicenseToken(publicKeyPem, token)).toBe(true);
   });
 
+  it('带 exp 的令牌在过期后验签失败，未带 exp 的旧令牌保持兼容', () => {
+    const { privateKeyPem, publicKeyPem } = generateKeyPairPem();
+    const privateKey = loadPrivateKeyPem(privateKeyPem);
+    const payload = {
+      v: 1 as const,
+      licenseId: 'lic_exp',
+      email: 'user@example.com',
+      deviceId: 'device-1',
+      iat: 1_700_000_000_000,
+      exp: 1_700_000_000_000 + 30 * 24 * 60 * 60 * 1000,
+    };
+    const token = signLicenseToken(privateKey, payload);
+    const decoded = decodeLicenseToken(token);
+    expect(decoded?.payload.exp).toBe(payload.exp);
+    expect(verifyLicenseToken(publicKeyPem, token, payload.iat)).toBe(true);
+    expect(verifyLicenseToken(publicKeyPem, token, payload.exp - 1)).toBe(true);
+    expect(verifyLicenseToken(publicKeyPem, token, payload.exp)).toBe(false);
+
+    const legacy = signLicenseToken(privateKey, {
+      v: 1,
+      licenseId: 'lic_old',
+      email: 'user@example.com',
+      deviceId: 'device-1',
+      iat: 1,
+    });
+    expect(decodeLicenseToken(legacy)?.payload.exp).toBeUndefined();
+    expect(verifyLicenseToken(publicKeyPem, legacy, Date.now())).toBe(true);
+
+    // exp 非法时 decode 失败
+    const badExp = Buffer.from(JSON.stringify({ ...payload, exp: 'soon' }), 'utf8').toString(
+      'base64url',
+    );
+    const parts = token.split('.');
+    expect(decodeLicenseToken(`mdlf.${badExp}.${parts[2]}`)).toBeNull();
+  });
+
   it('篡改 payload 或签名、或使用错误公钥时验签失败', () => {
     const first = generateKeyPairPem();
     const second = generateKeyPairPem();

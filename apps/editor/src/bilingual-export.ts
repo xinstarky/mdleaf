@@ -3,6 +3,8 @@ import { t } from './i18n.js';
 
 export interface BilingualHtmlOptions {
   title: string;
+  /** 导出文档的 HTML lang，例如 zh-CN / en；缺省按中文处理 */
+  lang?: string;
   originalHtml: string;
   translatedHtml: string;
   originalLabel: string;
@@ -40,5 +42,5 @@ ${options.originalHtml}
 ${options.translatedHtml}
 </section>
 </main>`;
-  return buildExportDocument(options.title, body, BILINGUAL_CSS);
+  return buildExportDocument(options.title, body, BILINGUAL_CSS, undefined, options.lang);
 }

@@ -78,7 +78,9 @@ let mermaidCounter = 0;
 let mermaidQueue: Promise<void> = Promise.resolve();
 let mermaidObserver: IntersectionObserver | null = null;
 let mermaidRenderOptions: PreviewOptions | null = null;
-const observedMermaid = new WeakSet<Element>();
+// 用强引用 Set 而不是 WeakSet：需要在后续调用里遍历出已从 DOM 移除的节点并 unobserve，
+// 否则被替换掉的预览块会被 IntersectionObserver 一直持有
+const observedMermaid = new Set<Element>();
 
 /** 高亮 / 公式结果按源码缓存：局部更新时同一段代码不必重新计算 */
 const CACHE_LIMIT = 256;
@@ -384,6 +386,11 @@ export async function renderAllMermaid(
 
 function observeMermaid(container: HTMLElement, options: PreviewOptions): void {
   mermaidRenderOptions = options;
+  for (const element of observedMermaid) {
+    if (element.isConnected) continue;
+    mermaidObserver?.unobserve(element);
+    observedMermaid.delete(element);
+  }
   const elements = within<MermaidElement>(container, 'pre.mermaid:not(.mermaid-rendered)').filter(
     (element) => !observedMermaid.has(element),
   );

@@ -31,6 +31,26 @@ const isSpace = (char: string): boolean =>
  * 跨行的公式交给独占一行的 `$$` 块级语法。
  */
 function mathInlineRule(): InlineRule {
+  // tokenizer 按位置递增调用 try：同一行上某种 marker 一旦确认找不到合法结束符，
+  // 同行更靠后的同种 marker 也必然找不到（结束符是否合法只取决于结束符两侧的字符）。
+  // 缓存行尾位置与「本行无结束符」结论，避免 `$a $a $a …` 这类输入每个 `$` 都扫到行尾。
+  let cachedText: string | null = null;
+  let cachedLineEnd = -1;
+  let failedSingleLineEnd = -1;
+  let failedDoubleLineEnd = -1;
+  const lineEndAt = (text: string, pos: number): number => {
+    if (cachedText !== text) {
+      cachedText = text;
+      cachedLineEnd = -1;
+      failedSingleLineEnd = -1;
+      failedDoubleLineEnd = -1;
+    }
+    if (pos > cachedLineEnd) {
+      const newline = text.indexOf('\n', pos);
+      cachedLineEnd = newline < 0 ? text.length : newline;
+    }
+    return cachedLineEnd;
+  };
   return {
     name: 'math-inline',
     priority: PRIORITY.PLUGIN_INLINE,
@@ -43,13 +63,21 @@ function mathInlineRule(): InlineRule {
       if (after === '' || isSpace(after)) return null;
 
       // 行内公式不能跨行：只在本行范围内寻找结束符
-      const newline = text.indexOf('\n', pos + marker.length);
-      const lineEnd = newline < 0 ? text.length : newline;
+      const lineEnd = lineEndAt(text, pos);
+      if (marker === MARK) {
+        if (failedDoubleLineEnd === lineEnd) return null;
+      } else if (failedSingleLineEnd === lineEnd) {
+        return null;
+      }
 
       let cursor = pos + marker.length;
       while (cursor < lineEnd) {
         const at = text.indexOf(marker, cursor);
-        if (at < 0 || at + marker.length > lineEnd) return null;
+        if (at < 0 || at + marker.length > lineEnd) {
+          if (marker === MARK) failedDoubleLineEnd = lineEnd;
+          else failedSingleLineEnd = lineEnd;
+          return null;
+        }
         const before = text.charAt(at - 1);
         const next = text.charAt(at + marker.length);
         const closed = !isSpace(before) && !(marker === '$' && /^\d/u.test(next));
@@ -62,6 +90,8 @@ function mathInlineRule(): InlineRule {
         }
         cursor = at + marker.length;
       }
+      if (marker === MARK) failedDoubleLineEnd = lineEnd;
+      else failedSingleLineEnd = lineEnd;
       return null;
     },
   };

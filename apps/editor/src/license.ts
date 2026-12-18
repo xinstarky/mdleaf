@@ -1,4 +1,9 @@
-import { LICENSE_API_URL, LICENSE_PUBLIC_KEY, TRIAL_DAYS } from './license-config.js';
+import {
+  LICENSE_API_URL,
+  LICENSE_PUBLIC_KEY,
+  TOKEN_TTL_DAYS,
+  TRIAL_DAYS,
+} from './license-config.js';
 
 const STORAGE_KEY = 'mdleaf.license.v1';
 const DAY_MS = 86_400_000;
@@ -13,6 +18,12 @@ export interface LicenseStorage {
 
 export type LicenseFetch = (input: string, init?: RequestInit) => Promise<Response>;
 
+/** 桌面端注入的试用锚点：把 firstRunAt 另存到便携数据目录之外（如注册表），防止复制/清理数据重置试用 */
+interface LicenseAnchor {
+  read(): Promise<number | null>;
+  write(firstRunAt: number): Promise<void>;
+}
+
 export interface LicenseDeps {
   storage?: LicenseStorage;
   now?: () => number;
@@ -21,6 +32,7 @@ export interface LicenseDeps {
   apiUrl?: string;
   timeoutMs?: number;
   subtle?: SubtleCrypto;
+  anchor?: LicenseAnchor;
 }
 
 export interface LicenseDevice {
@@ -31,12 +43,14 @@ export interface LicenseDevice {
   current: boolean;
 }
 
-export interface StoredLicense {
+interface StoredLicense {
   email: string;
   key: string;
   token: string;
   licenseId: string;
   activatedAt: number;
+  /** 最近一次联网校验成功的时间；用于旧版无 exp 令牌推导离线有效期 */
+  validatedAt?: number;
 }
 
 export interface StoredLicenseState {
@@ -54,7 +68,7 @@ export interface LicenseState {
   firstRunAt: number;
   deviceId: string;
   email?: string;
-  error?: 'invalid_token';
+  error?: 'invalid_token' | 'license_expired';
 }
 
 export interface ActivateInput {
@@ -201,6 +215,9 @@ function storedFromRecord(
         token: license.token,
         licenseId: license.licenseId,
         activatedAt: license.activatedAt,
+        ...(isFiniteNumber(license.validatedAt) && license.validatedAt > 0
+          ? { validatedAt: license.validatedAt }
+          : {}),
       };
       licenseShapeValid = true;
     }
@@ -210,7 +227,7 @@ function storedFromRecord(
   return { stored, hasLicenseRecord, licenseShapeValid };
 }
 
-export function getStoredLicense(deps: LicenseDeps = {}): StoredLicense | null {
+function getStoredLicense(deps: LicenseDeps = {}): StoredLicense | null {
   const storage = deps.storage ?? defaultStorage;
   const raw = readStoredObject(storage);
   if (raw === null) return null;
@@ -344,53 +361,86 @@ async function verifySignature(
   }
 }
 
+interface VerifiedToken {
+  /** 令牌声明过期时间（毫秒）；旧版令牌没有该字段时为 null */
+  exp: number | null;
+}
+
 async function verifyToken(
   token: string,
   expected: { deviceId: string; email: string; licenseId?: string },
   publicKey: string,
   subtle: SubtleCrypto | undefined,
-): Promise<boolean> {
-  if (publicKey.trim() === '' || subtle === undefined) return false;
+): Promise<VerifiedToken | null> {
+  if (publicKey.trim() === '' || subtle === undefined) return null;
   const parts = token.split('.');
-  if (parts.length !== 3) return false;
+  if (parts.length !== 3) return null;
   const [prefix, payloadPart, signaturePart] = parts;
-  if (prefix !== 'mdlf' || payloadPart === undefined || signaturePart === undefined) return false;
+  if (prefix !== 'mdlf' || payloadPart === undefined || signaturePart === undefined) return null;
   const payloadBytes = base64UrlToBytes(payloadPart);
   const signatureBytes = base64UrlToBytes(signaturePart);
-  if (payloadBytes === null || signatureBytes === null) return false;
+  if (payloadBytes === null || signatureBytes === null) return null;
 
   let payload: unknown;
   try {
     payload = JSON.parse(new TextDecoder().decode(payloadBytes));
   } catch {
-    return false;
+    return null;
   }
-  if (!isRecord(payload)) return false;
-  if (payload.v !== 1) return false;
-  if (typeof payload.deviceId !== 'string' || payload.deviceId !== expected.deviceId) return false;
-  if (typeof payload.email !== 'string') return false;
-  if (normalizeEmail(payload.email) !== normalizeEmail(expected.email)) return false;
-  if (typeof payload.licenseId !== 'string' || payload.licenseId === '') return false;
-  if (expected.licenseId !== undefined && payload.licenseId !== expected.licenseId) return false;
+  if (!isRecord(payload)) return null;
+  if (payload.v !== 1) return null;
+  if (typeof payload.deviceId !== 'string' || payload.deviceId !== expected.deviceId) return null;
+  if (typeof payload.email !== 'string') return null;
+  if (normalizeEmail(payload.email) !== normalizeEmail(expected.email)) return null;
+  if (typeof payload.licenseId !== 'string' || payload.licenseId === '') return null;
+  if (expected.licenseId !== undefined && payload.licenseId !== expected.licenseId) return null;
+  if (
+    payload.exp !== undefined &&
+    (typeof payload.exp !== 'number' || !Number.isFinite(payload.exp) || payload.exp <= 0)
+  ) {
+    return null;
+  }
 
   const der = pemToDer(publicKey);
-  if (der === null) return false;
+  if (der === null) return null;
   try {
     const key = await subtle.importKey('spki', der, { name: 'ECDSA', namedCurve: 'P-256' }, false, [
       'verify',
     ]);
-    return await verifySignature(subtle, key, signatureBytes, payloadBytes);
+    const valid = await verifySignature(subtle, key, signatureBytes, payloadBytes);
+    if (!valid) return null;
+    return { exp: typeof payload.exp === 'number' ? payload.exp : null };
   } catch {
-    return false;
+    return null;
+  }
+}
+
+async function readAnchor(deps: LicenseDeps): Promise<number | null> {
+  if (deps.anchor === undefined) return null;
+  try {
+    const value = await deps.anchor.read();
+    return isFiniteNumber(value) && value > 0 ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+async function writeAnchor(deps: LicenseDeps, firstRunAt: number): Promise<void> {
+  if (deps.anchor === undefined) return;
+  try {
+    await deps.anchor.write(firstRunAt);
+  } catch {
+    /* 锚点写入失败不阻断主流程：本机存储仍然有效 */
   }
 }
 
 function buildState(
   stored: StoredLicenseState,
   nowValue: number,
-  invalidToken: boolean,
+  error: 'invalid_token' | 'license_expired' | null,
+  licenseExpired = false,
 ): LicenseState {
-  if (stored.license !== undefined) {
+  if (stored.license !== undefined && !licenseExpired) {
     const licensed: LicenseState = {
       status: 'licensed',
       daysLeft: 0,
@@ -401,6 +451,18 @@ function buildState(
     return licensed;
   }
 
+  if (stored.license !== undefined && licenseExpired) {
+    // 令牌已过离线有效期：保留记录，联网校验成功后可直接恢复，无需重新输入授权码
+    return {
+      status: 'expired',
+      daysLeft: 0,
+      firstRunAt: stored.firstRunAt,
+      deviceId: stored.deviceId,
+      email: stored.license.email,
+      error: 'license_expired',
+    };
+  }
+
   if (stored.firstRunAt <= 0) {
     const pending: LicenseState = {
       status: 'pending',
@@ -408,7 +470,7 @@ function buildState(
       firstRunAt: 0,
       deviceId: stored.deviceId,
     };
-    if (invalidToken) pending.error = 'invalid_token';
+    if (error !== null) pending.error = error;
     return pending;
   }
 
@@ -432,7 +494,7 @@ function buildState(
       deviceId: stored.deviceId,
     };
   }
-  if (invalidToken) state.error = 'invalid_token';
+  if (error !== null) state.error = error;
   return state;
 }
 
@@ -450,26 +512,43 @@ async function prepareLicense(deps: LicenseDeps): Promise<Prepared> {
   const storage = deps.storage ?? defaultStorage;
   const raw = readStoredObject(storage);
   const { stored, hasLicenseRecord, licenseShapeValid } = storedFromRecord(raw, nowValue);
-  let invalidToken = false;
+  // 试用起点取本机记录与外部锚点（桌面端注册表等）的较大值，防止清数据/复制便携版重置试用
+  const anchorFirstRun = await readAnchor(deps);
+  if (anchorFirstRun !== null) {
+    if (anchorFirstRun > stored.firstRunAt) stored.firstRunAt = anchorFirstRun;
+    else if (stored.firstRunAt > anchorFirstRun) await writeAnchor(deps, stored.firstRunAt);
+  } else if (stored.firstRunAt > 0) {
+    await writeAnchor(deps, stored.firstRunAt);
+  }
+  let error: 'invalid_token' | 'license_expired' | null = null;
+  let licenseExpired = false;
   if (hasLicenseRecord) {
     const license = stored.license;
     if (!licenseShapeValid || license === undefined) {
-      invalidToken = true;
+      error = 'invalid_token';
     } else {
-      const valid = await verifyToken(
+      const verified = await verifyToken(
         license.token,
         { deviceId: stored.deviceId, email: license.email, licenseId: license.licenseId },
         resolvePublicKey(deps),
         resolveSubtle(deps),
       );
-      if (!valid) {
-        invalidToken = true;
+      if (verified === null) {
+        error = 'invalid_token';
         delete stored.license;
+      } else {
+        const effectiveNow = Math.max(nowValue, stored.lastSeenAt);
+        const exp =
+          verified.exp ?? (license.validatedAt ?? license.activatedAt) + TOKEN_TTL_DAYS * DAY_MS;
+        if (effectiveNow >= exp) {
+          licenseExpired = true;
+          error = 'license_expired';
+        }
       }
     }
   }
   persist(storage, stored);
-  return { state: buildState(stored, nowValue, invalidToken), stored };
+  return { state: buildState(stored, nowValue, error, licenseExpired), stored };
 }
 
 export async function initLicense(deps: LicenseDeps = {}): Promise<LicenseState> {
@@ -483,7 +562,8 @@ export async function startTrial(deps: LicenseDeps = {}): Promise<LicenseState> 
   const nowValue = (deps.now ?? Date.now)();
   stored.firstRunAt = Math.max(nowValue, stored.lastSeenAt);
   persist(deps.storage ?? defaultStorage, stored);
-  return buildState(stored, nowValue, false);
+  await writeAnchor(deps, stored.firstRunAt);
+  return buildState(stored, nowValue, null);
 }
 
 interface JsonResponse {
@@ -594,7 +674,7 @@ export async function activateLicense(
       { deviceId, email: responseEmail, licenseId },
       resolvePublicKey(deps),
       resolveSubtle(deps),
-    ));
+    )) !== null;
   if (!valid) {
     const devices = Array.isArray(body?.devices) ? parseDevices(body.devices) : undefined;
     const extra: { devices?: LicenseDevice[] } = {};
@@ -611,9 +691,10 @@ export async function activateLicense(
     token,
     licenseId,
     activatedAt: nowValue,
+    validatedAt: nowValue,
   };
   persist(deps.storage ?? defaultStorage, stored);
-  const state = buildState(stored, nowValue, false);
+  const state = buildState(stored, nowValue, null);
   return { ok: true, state, devices: parseDevices(body?.devices) };
 }
 
@@ -650,7 +731,7 @@ export async function deactivateLicense(deps: LicenseDeps = {}): Promise<Deactiv
   delete stored.license;
   stored.lastSeenAt = Math.max(stored.lastSeenAt, nowValue);
   persist(deps.storage ?? defaultStorage, stored);
-  return { ok: true, state: buildState(stored, nowValue, false) };
+  return { ok: true, state: buildState(stored, nowValue, null) };
 }
 
 export async function validateLicense(deps: LicenseDeps = {}): Promise<LicenseState> {
@@ -668,14 +749,33 @@ export async function validateLicense(deps: LicenseDeps = {}): Promise<LicenseSt
     deps,
   );
   if (response.networkError) return current;
+  const nowValue = (deps.now ?? Date.now)();
+  if (response.ok) {
+    const license = stored.license;
+    if (license === undefined) return current;
+    const token = typeof response.body?.token === 'string' ? response.body.token : '';
+    if (token !== '') {
+      const verified = await verifyToken(
+        token,
+        { deviceId: stored.deviceId, email: license.email, licenseId: license.licenseId },
+        resolvePublicKey(deps),
+        resolveSubtle(deps),
+      );
+      // 只接受与本机绑定身份一致的新令牌；格式异常时保留旧令牌，仅刷新校验时间
+      if (verified !== null) license.token = token;
+    }
+    license.validatedAt = Math.max(license.validatedAt ?? 0, nowValue);
+    stored.lastSeenAt = Math.max(stored.lastSeenAt, nowValue);
+    persist(deps.storage ?? defaultStorage, stored);
+    return buildState(stored, nowValue, null);
+  }
   if (response.status === 403) {
     const code = response.body?.code;
     if (code === 'invalid_license' || code === 'license_revoked' || code === 'device_inactive') {
-      const nowValue = (deps.now ?? Date.now)();
       delete stored.license;
       stored.lastSeenAt = Math.max(stored.lastSeenAt, nowValue);
       persist(deps.storage ?? defaultStorage, stored);
-      return buildState(stored, nowValue, false);
+      return buildState(stored, nowValue, null);
     }
   }
   return current;

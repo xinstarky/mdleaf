@@ -265,9 +265,12 @@ export function createTranslateSettings(
       const provider = findProviderById(presetId);
       if (provider !== undefined) {
         const previousBaseUrl = normalizeTranslationBaseUrl(elements.baseUrlInput.value);
+        const nextBaseUrl = normalizeTranslationBaseUrl(provider.baseUrl);
         elements.baseUrlInput.value = provider.baseUrl;
-        if (previousBaseUrl !== normalizeTranslationBaseUrl(provider.baseUrl)) {
+        if (previousBaseUrl !== nextBaseUrl) {
           elements.modelInput.value = '';
+          // 从一个已配置的服务商切到另一个：旧服务商的 Key 不能继续发给新端点
+          if (previousBaseUrl !== '') elements.apiKeyInput.value = '';
         }
         options.applyPreset(provider, elements.modelInput.value);
         refresh();

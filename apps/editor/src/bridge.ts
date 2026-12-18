@@ -391,6 +391,25 @@ export async function desktopInitialFile(): Promise<string | null> {
   return typeof path === 'string' && path !== '' ? path : null;
 }
 
+/** 读取桌面端保存的试用锚点（注册表 + 应用数据目录双份，带 HMAC）；不存在或无效返回 null */
+export async function desktopLicenseAnchorRead(): Promise<number | null> {
+  const call = invoke();
+  if (call === null) return null;
+  try {
+    const value = await call<number | null>('license_anchor_read');
+    return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+/** 写入试用锚点；失败时抛出，由调用方决定是否忽略 */
+export async function desktopLicenseAnchorWrite(firstRunAt: number): Promise<void> {
+  const call = invoke();
+  if (call === null) return;
+  await call('license_anchor_write', { firstRunAt });
+}
+
 export async function openExternal(url: string): Promise<void> {
   const target = url.trim();
   if (!/^(https?:|mailto:)/iu.test(target)) throw new Error(t('只允许打开 http(s) / mailto 链接'));

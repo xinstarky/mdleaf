@@ -185,7 +185,14 @@ describe('POST /api/license/activate', () => {
       email: 'user@example.com',
       deviceId: 'device-1',
       iat: clock,
+      exp: clock + 30 * 24 * 60 * 60 * 1000,
     });
+    expect(
+      verifyLicenseToken(handle.publicKeyPem, body.token, clock + 29 * 24 * 60 * 60 * 1000),
+    ).toBe(true);
+    expect(
+      verifyLicenseToken(handle.publicKeyPem, body.token, clock + 30 * 24 * 60 * 60 * 1000),
+    ).toBe(false);
   });
 
   it('同一设备重复激活不占新名额并更新名称与最近活跃时间', async () => {
@@ -314,12 +321,25 @@ describe('POST /api/license/validate', () => {
     expectCors(response);
     const body = (await response.json()) as {
       valid: boolean;
+      token: string;
+      tokenExpiresAt: number;
       email: string;
       licenseId: string;
       maxDevices: number;
       devices: Array<{ deviceId: string; lastSeenAt: string; current: boolean }>;
     };
     expect(body.valid).toBe(true);
+    // validate 成功换发新令牌，带新的过期时间
+    expect(typeof body.token).toBe('string');
+    expect(body.tokenExpiresAt).toBe(clock + 30 * 24 * 60 * 60 * 1000);
+    expect(verifyLicenseToken(handle.publicKeyPem, body.token, clock)).toBe(true);
+    const refreshed = JSON.parse(
+      Buffer.from(body.token.split('.')[1]!, 'base64url').toString('utf8'),
+    ) as Record<string, unknown>;
+    expect(refreshed.iat).toBe(clock);
+    expect(refreshed.exp).toBe(body.tokenExpiresAt);
+    expect(refreshed.deviceId).toBe('d1');
+    expect(refreshed.licenseId).toBe(licenseId);
     expect(body.email).toBe('user@example.com');
     expect(body.licenseId).toBe(licenseId);
     expect(body.maxDevices).toBe(2);

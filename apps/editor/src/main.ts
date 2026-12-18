@@ -46,6 +46,8 @@ import {
   desktopHideWindow,
   desktopHtmlToPdf,
   desktopInitialFile,
+  desktopLicenseAnchorRead,
+  desktopLicenseAnchorWrite,
   desktopListen,
   desktopListWorkspace,
   desktopListWorkspaceDirs,
@@ -447,14 +449,12 @@ import { createKnowledgeGraphDialog } from './knowledge-graph-dialog.js';
 import { createKnowledgePanel } from './knowledge-panel.js';
 import { createLanShareDialog } from './lan-share-dialog.js';
 import { createLanguageCombobox, type LanguageCombobox } from './language-combobox.js';
+import { createLicenseController, type LicenseState } from './license.js';
 import {
-  createLicenseController,
-  getDeviceName,
-  getStoredLicense,
-  type LicenseState,
-  normalizeLicenseKey,
-} from './license.js';
-import { MAX_DEVICES, PURCHASE_URL, TRIAL_DAYS } from './license-config.js';
+  createLicensePanel,
+  LICENSE_RECHECK_INTERVAL_MS,
+  type LicensePanel,
+} from './license-panel.js';
 import { createLinkDialog } from './link-dialog.js';
 import { createLintDialog } from './lint-dialog.js';
 import { lintMarkdown } from './markdown-lint.js';
@@ -561,20 +561,36 @@ setUiLanguage(resolveUiLanguage(settings.language));
 let theme: ThemeTone = applyTheme(settings.theme);
 applyAppearance(settings);
 
-const licenseController = createLicenseController();
-let licenseState: LicenseState = await licenseController.init();
-let licenseBusy = false;
-let deactivateBusy = false;
-let deactivateArmed = false;
-let deactivateTimer = 0;
+const licenseController = createLicenseController(
+  inDesktop()
+    ? {
+        anchor: {
+          read: desktopLicenseAnchorRead,
+          write: desktopLicenseAnchorWrite,
+        },
+      }
+    : {},
+);
+const initialLicenseState: LicenseState = await licenseController.init();
+let licensePanel: LicensePanel | null = null;
 let settingsNav: SettingsNavController | null = null;
 
+/** 导出文档使用的语言标记：英文界面输出 en，其余按中文处理 */
+function exportLanguage(): string {
+  return uiLanguage() === 'en' ? 'en' : 'zh-CN';
+}
+
+function currentLicenseState(): LicenseState {
+  return licensePanel?.getState() ?? initialLicenseState;
+}
+
 function isLicenseLocked(): boolean {
-  return licenseState.status === 'expired' || licenseState.status === 'pending';
+  const status = currentLicenseState().status;
+  return status === 'expired' || status === 'pending';
 }
 
 function showLicenseRequired(): void {
-  if (licenseState.status === 'pending') {
+  if (currentLicenseState().status === 'pending') {
     toast(t('请先同意试用或激活授权码'), 'warning', 2600);
     return;
   }
@@ -966,7 +982,7 @@ function ensureTranslationConfigured(): boolean {
 }
 
 function renderTranslatedPreview(markdown: string): void {
-  const engine = ensureTranslatedProcessor();
+  const engine = ensureSafeProcessor();
   try {
     const tree = engine.run(engine.parse(markdown));
     const nodes = replacePreview(previewEl, engine.render(tree));
@@ -979,8 +995,19 @@ function renderTranslatedPreview(markdown: string): void {
   }
 }
 
+/** 渲染用户自己的文档片段（历史版本、演示、导出等）：遵循 allowHtml 设置 */
 function renderMarkdownFragment(markdown: string): string {
   const engine = ensureTranslatedProcessor();
+  const tree = engine.run(engine.parse(markdown));
+  return engine.render(tree);
+}
+
+/**
+ * 渲染模型 / 外部输入片段（AI 问答、AI 写作、翻译、CSV 预览等）：
+ * 始终转义原始 HTML，不跟随 allowHtml——用户信任的是自己的文档，不是模型输出。
+ */
+function renderMarkdownSafeFragment(markdown: string): string {
+  const engine = ensureSafeProcessor();
   const tree = engine.run(engine.parse(markdown));
   return engine.render(tree);
 }
@@ -1217,279 +1244,49 @@ const previewTranslation = {
 
 /* ---------------- 许可与激活 ---------------- */
 
-function formatActivatedAt(ms: number): string {
-  try {
-    const date = new Date(ms);
-    if (Number.isNaN(date.getTime())) return '';
-    const pad = (value: number): string => String(value).padStart(2, '0');
-    return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
-  } catch {
-    return '';
-  }
-}
-
-function maskLicenseKey(key: string): string {
-  const normalized = normalizeLicenseKey(key);
-  return `MDLF-••••-••••-••••-${normalized.slice(-4)}`;
-}
-
-function setLicenseMessage(text: string, tone: 'success' | 'error' | 'warning'): void {
-  licenseMessage.textContent = text;
-  licenseMessage.dataset.tone = tone;
-  licenseMessage.hidden = text === '';
-  delete licenseMessage.dataset.fromState;
-}
-
-function clearLicenseMessage(): void {
-  licenseMessage.textContent = '';
-  delete licenseMessage.dataset.tone;
-  licenseMessage.hidden = true;
-  delete licenseMessage.dataset.fromState;
-}
-
-function resetDeactivateConfirm(): void {
-  if (deactivateTimer !== 0) {
-    window.clearTimeout(deactivateTimer);
-    deactivateTimer = 0;
-  }
-  deactivateArmed = false;
-}
-
-function licenseErrorMessage(code: string, serverMessage?: string): string {
-  switch (code) {
-    case 'invalid_license':
-      return t('授权码或邮箱不正确');
-    case 'device_limit':
-      return t('该授权已绑定 {max} 台设备，请先解绑其中一台', { max: MAX_DEVICES });
-    case 'license_revoked':
-      return t('授权已被吊销');
-    case 'network_error':
-      return t('网络连接失败，请稍后重试');
-    case 'invalid_key_format':
-      return t('授权码格式不正确');
-    case 'invalid_email':
-      return t('请输入正确的邮箱');
-    case 'invalid_token':
-      return t('授权令牌无效，请重新激活');
-    case 'invalid_request':
-      return t('请求参数有误，请检查邮箱和授权码');
-    case 'rate_limited':
-      return t('请求过于频繁，请稍后重试');
-    case 'device_inactive':
-      return t('本设备授权已失效，请重新激活');
-    default:
-      if (serverMessage !== undefined && serverMessage.trim() !== '') return serverMessage;
-      return t('操作失败，请稍后重试');
-  }
-}
-
-function syncLicenseUI(): void {
-  const status = licenseState.status;
-  licenseBannerText.textContent = t('试用已结束，当前为只读模式');
-  licenseStatusText.dataset.state = status;
-  if (status === 'licensed') {
-    licenseStatusText.textContent = t('已激活 · {email}', { email: licenseState.email ?? '' });
-    licenseStatusNote.textContent = t('授权已绑定至本设备，感谢支持。');
-  } else if (status === 'trial') {
-    licenseStatusText.textContent = t('试用中 · 剩余 {days} 天', { days: licenseState.daysLeft });
-    licenseStatusNote.textContent = t('试用期结束后进入只读模式，激活后可继续编辑与使用全部功能。');
-  } else if (status === 'pending') {
-    licenseStatusText.textContent = t('试用未开始');
-    licenseStatusNote.textContent = t(
-      '同意试用后可开始 {days} 天免费试用，也可以直接输入授权码激活。',
-      { days: TRIAL_DAYS },
-    );
-  } else {
-    licenseStatusText.textContent = t('试用已结束');
-    licenseStatusNote.textContent = t(
-      '试用已结束，当前为只读模式。请购买并激活以继续编辑与使用全部功能。',
-    );
-  }
-
-  const info = status === 'licensed' ? getStoredLicense() : null;
-  if (info !== null) {
-    const when = formatActivatedAt(info.activatedAt);
-    licenseActivatedMeta.textContent = t('激活时间：{time} · 授权码：{key}', {
-      time: when,
-      key: maskLicenseKey(info.key),
-    });
-    licenseActivatedMeta.hidden = false;
-  } else {
-    licenseActivatedMeta.textContent = '';
-    licenseActivatedMeta.hidden = true;
-  }
-
-  if (status === 'licensed' && licenseEmail.value.trim() === '') {
-    licenseEmail.value = licenseState.email ?? '';
-  }
-  if (status !== 'licensed') resetDeactivateConfirm();
-
-  const hasPurchaseUrl = PURCHASE_URL.trim() !== '';
-  licenseBuyLink.hidden = !hasPurchaseUrl;
-  licenseBuyHint.hidden = hasPurchaseUrl;
-  licenseBannerBuy.hidden = !hasPurchaseUrl;
-
-  licenseDeviceName.textContent = t('当前设备：{name}', { name: getDeviceName() });
-  licenseDevicesNote.textContent = t('同一授权最多可在 {max} 台设备上同时激活', {
-    max: MAX_DEVICES,
-  });
-
-  licenseDeactivate.hidden = status !== 'licensed';
-  licenseActivate.disabled = licenseBusy;
-  licenseActivate.textContent = licenseBusy ? t('激活中…') : t('激活');
-  licenseDeactivate.disabled = licenseBusy || deactivateBusy;
-  if (deactivateBusy) licenseDeactivate.textContent = t('解绑中…');
-  else if (deactivateArmed) licenseDeactivate.textContent = t('再次点击确认解绑');
-  else licenseDeactivate.textContent = t('解除本设备绑定');
-
-  if (licenseState.error === 'invalid_token') {
-    licenseMessage.textContent = t('本地授权信息无效，请重新激活');
-    licenseMessage.dataset.tone = 'warning';
-    licenseMessage.dataset.fromState = 'true';
-    licenseMessage.hidden = false;
-  } else if (licenseMessage.dataset.fromState === 'true') {
-    clearLicenseMessage();
-  }
-  syncTrialDialog();
-}
-
-function syncTrialDialog(): void {
-  trialDialogText.textContent = t(
-    '本软件提供 {days} 天免费试用。试用期间可使用全部功能；试用结束后将进入只读模式，需要激活授权码才能继续使用。',
-    { days: TRIAL_DAYS },
-  );
-}
-
-function applyLicenseState(state: LicenseState): void {
-  const wasLocked = isLicenseLocked();
-  licenseState = state;
-  const locked = state.status === 'expired' || state.status === 'pending';
-  editor.setReadOnly(locked);
-  licenseBanner.hidden = state.status !== 'expired';
-  document.body.classList.toggle('license-readonly', locked);
-  imageInput.disabled = locked;
-  if (locked) {
-    cancelAutosave();
-    if (previewTranslation.isTranslated()) previewTranslation.setMode(false);
-  } else if (settings.autosave && dirty) {
-    scheduleAutosave();
-  }
-  if (state.status === 'pending') {
-    if (!trialDialog.open) {
-      trialDialog.showModal();
-      trialAccept.focus();
-    }
-  } else if (trialDialog.open) {
-    trialDialog.close();
-  }
-  syncLicenseUI();
-  if (wasLocked && !locked) captureHistoryForActive('auto');
-}
-
-function openPurchasePage(): void {
-  const url = PURCHASE_URL.trim();
-  if (url === '') return;
-  void openExternal(url).catch((error: unknown) => {
-    toast(t('无法打开购买页面：{error}', { error: errorMessage(error) }), 'error', 3600);
-  });
-}
-
-async function handleLicenseActivate(): Promise<void> {
-  if (licenseBusy) return;
-  licenseBusy = true;
-  licenseActivate.disabled = true;
-  licenseActivate.textContent = t('激活中…');
-  clearLicenseMessage();
-  resetDeactivateConfirm();
-  try {
-    const result = await licenseController.activate({
-      email: licenseEmail.value,
-      key: licenseKey.value,
-      deviceId: licenseState.deviceId,
-      deviceName: getDeviceName(),
-    });
-    if (result.ok) {
-      licenseKey.value = '';
-      applyLicenseState(result.state);
-      setLicenseMessage(t('激活成功'), 'success');
-      toast(t('已激活，感谢支持'), 'success');
-    } else {
-      setLicenseMessage(licenseErrorMessage(result.code, result.message), 'error');
-    }
-  } finally {
-    licenseBusy = false;
-    syncLicenseUI();
-  }
-}
-
-async function handleLicenseDeactivate(): Promise<void> {
-  if (licenseBusy || deactivateBusy) return;
-  deactivateBusy = true;
-  licenseDeactivate.disabled = true;
-  licenseDeactivate.textContent = t('解绑中…');
-  clearLicenseMessage();
-  try {
-    const result = await licenseController.deactivate();
-    if (result.ok) {
-      applyLicenseState(result.state);
-      toast(t('解绑成功'), 'success');
-    } else {
-      setLicenseMessage(licenseErrorMessage(result.code, result.message), 'error');
-    }
-  } finally {
-    deactivateBusy = false;
-    syncLicenseUI();
-  }
-}
-
-licenseDeactivate.addEventListener('click', () => {
-  if (licenseBusy || deactivateBusy) return;
-  if (!deactivateArmed) {
-    deactivateArmed = true;
-    licenseDeactivate.textContent = t('再次点击确认解绑');
-    deactivateTimer = window.setTimeout(() => {
-      deactivateTimer = 0;
-      deactivateArmed = false;
-      syncLicenseUI();
-    }, 3000);
-    return;
-  }
-  resetDeactivateConfirm();
-  void handleLicenseDeactivate();
+licensePanel = createLicensePanel({
+  controller: licenseController,
+  initialState: initialLicenseState,
+  elements: {
+    licenseActivate,
+    licenseActivatedMeta,
+    licenseBanner,
+    licenseBannerActivate,
+    licenseBannerBuy,
+    licenseBannerText,
+    licenseBuyHint,
+    licenseBuyLink,
+    licenseDeactivate,
+    licenseDeviceName,
+    licenseDevicesNote,
+    licenseEmail,
+    licenseKey,
+    licenseMessage,
+    licenseStatusNote,
+    licenseStatusText,
+    trialAccept,
+    trialActivate,
+    trialDialog,
+    trialDialogText,
+    trialQuit,
+  },
+  hooks: {
+    setReadOnly: (locked) => editor.setReadOnly(locked),
+    setImageInputDisabled: (disabled) => {
+      imageInput.disabled = disabled;
+    },
+    cancelAutosave,
+    isPreviewTranslated: () => previewTranslation.isTranslated(),
+    stopPreviewTranslation: () => previewTranslation.setMode(false),
+    hasPendingAutosave: () => settings.autosave && dirty,
+    resumeAutosave: () => scheduleAutosave(),
+    onUnlocked: () => captureHistoryForActive('auto'),
+    openSettings: (tab) => openSettings(tab),
+    requestClose: () => handleWindowClose(),
+    toast: (message, kind, duration) => toast(message, kind ?? 'info', duration),
+    errorMessage,
+  },
 });
-
-licenseActivate.addEventListener('click', () => void handleLicenseActivate());
-trialDialog.addEventListener('cancel', (event) => event.preventDefault());
-trialAccept.addEventListener('click', () => {
-  void (async () => {
-    trialAccept.disabled = true;
-    try {
-      const next = await licenseController.startTrial();
-      applyLicenseState(next);
-      if (next.status === 'trial') {
-        toast(t('已开始 {days} 天免费试用', { days: next.daysLeft }), 'success');
-      }
-    } finally {
-      trialAccept.disabled = false;
-    }
-  })();
-});
-trialActivate.addEventListener('click', () => openSettings('license'));
-trialQuit.addEventListener('click', () => handleWindowClose());
-licenseBannerActivate.addEventListener('click', () => openSettings('license'));
-licenseBannerBuy.addEventListener('click', openPurchasePage);
-licenseBuyLink.addEventListener('click', openPurchasePage);
-licenseKey.addEventListener('input', () => {
-  const upper = licenseKey.value.toUpperCase();
-  if (upper !== licenseKey.value) licenseKey.value = upper;
-});
-for (const input of [licenseEmail, licenseKey]) {
-  input.addEventListener('keydown', (event) => {
-    if (event.key !== 'Enter') return;
-    event.preventDefault();
-    void handleLicenseActivate();
-  });
-}
 
 const translateDialogBox = createTranslateDialog({
   elements: {
@@ -1522,7 +1319,7 @@ const translateDialogBox = createTranslateDialog({
   getDocumentText: () => editor.getValue(),
   getDefaultTarget: () => currentTargetLanguage(),
   getConfig: () => translationConfig(),
-  renderMarkdown: (markdown) => renderMarkdownFragment(markdown),
+  renderMarkdown: (markdown) => renderMarkdownSafeFragment(markdown),
   copyText: (text) => copyTranslationText(text),
   onApply: (text, scope) => applyTranslatedText(text, scope),
   onOpenInNewTab: (text, target) => void openTranslatedInNewTab(text, target),
@@ -1665,6 +1462,8 @@ translateSettingsController = createTranslateSettings({
     settings.translateProvider = provider.id;
     settings.translateBaseUrl = provider.baseUrl;
     settings.translateModel = model.trim();
+    // 切换服务商时控制器会清空旧 Key 的输入框，这里同步持久化
+    if (translateApiKeyInput.value === '') settings.translateApiKey = '';
     saveSettings(settings);
     syncSettingsUI();
   },
@@ -1713,7 +1512,7 @@ const aiDialogBox = createAiDialog({
     applyButton: aiApply,
   },
   getConfig: () => translationConfig(),
-  renderMarkdown: (markdown) => renderMarkdownFragment(markdown),
+  renderMarkdown: (markdown) => renderMarkdownSafeFragment(markdown),
   copyText: (text) => writeClipboard(text),
   onApply: (text, applyMode) => applyAiResult(text, applyMode),
   onOpenInNewTab: (text, actionKey) => void openAiResultInNewTab(text, actionKey),
@@ -1781,7 +1580,7 @@ const aiChatBox = createAiChat({
   getDocumentText: () => editor.getValue(),
   getConfig: () => translationConfig(),
   renderAssistant: (markdown, container) => {
-    container.innerHTML = renderMarkdownFragment(markdown);
+    container.innerHTML = renderMarkdownSafeFragment(markdown);
     decoratePreviewNodes([container], previewOptions());
   },
   notify: (message, kind) => toast(message, kind ?? 'info'),
@@ -1804,7 +1603,7 @@ const csvDialogBox = createCsvDialog({
     insertButton: csvInsert,
   },
   convert: (text, header) => csvToMarkdownTable(text, { header }),
-  renderMarkdown: (markdown) => renderMarkdownFragment(markdown),
+  renderMarkdown: (markdown) => renderMarkdownSafeFragment(markdown),
   onInsert: (table) => {
     if (!requireLicense()) return;
     editor.replaceSelection(table);
@@ -2312,23 +2111,38 @@ function processorSettingsKey(): string {
   return [settings.gfm, settings.allowHtml, settings.math, settings.mermaid].join('|');
 }
 
-function buildProcessor(): Processor {
-  return createProcessor({
-    html: settings.allowHtml ? 'allow' : 'escape',
-    plugins: [
-      ...(settings.gfm ? gfm() : []),
-      taskSourceLines(),
-      frontmatter(),
-      container(),
-      footnote(),
-      headingIds(),
-      toc(),
-      ...(settings.math ? [math()] : []),
-      ...(settings.mermaid ? [mermaid()] : []),
-      wikilink(),
-      blockAnchors(),
-    ],
-  });
+function processorPlugins() {
+  return [
+    ...(settings.gfm ? gfm() : []),
+    taskSourceLines(),
+    frontmatter(),
+    container(),
+    footnote(),
+    headingIds(),
+    toc(),
+    ...(settings.math ? [math()] : []),
+    ...(settings.mermaid ? [mermaid()] : []),
+    wikilink(),
+    blockAnchors(),
+  ];
+}
+
+function buildProcessor(
+  html: 'allow' | 'escape' = settings.allowHtml ? 'allow' : 'escape',
+): Processor {
+  return createProcessor({ html, plugins: processorPlugins() });
+}
+
+let safeProcessor: Processor | null = null;
+let safeProcessorKey = '';
+
+function ensureSafeProcessor(): Processor {
+  const key = [settings.gfm, settings.math, settings.mermaid].join('|');
+  if (safeProcessor !== null && key === safeProcessorKey) return safeProcessor;
+  safeProcessor?.dispose();
+  safeProcessor = buildProcessor('escape');
+  safeProcessorKey = key;
+  return safeProcessor;
 }
 
 function ensureProcessor(): Processor {
@@ -2976,7 +2790,7 @@ function syncSettingsUI(): void {
   translateSettingsController?.refresh();
   updateBadges();
   refreshCustomCssStatus();
-  syncLicenseUI();
+  licensePanel?.syncUI();
 }
 
 function syncMenuChecks(): void {
@@ -3078,7 +2892,8 @@ async function applyTab(tab: TabState, resetHistory: boolean): Promise<void> {
   ) {
     document.activeElement.blur();
   }
-  if (tab.id !== activeTabId) {
+  const switchedDocument = tab.id !== activeTabId;
+  if (switchedDocument) {
     speech.stop();
     cancelHistorySnapshot();
     captureHistoryForActive('auto');
@@ -3092,6 +2907,7 @@ async function applyTab(tab: TabState, resetHistory: boolean): Promise<void> {
   previewTranslation.resetForDocumentSwitch();
   activeTabId = tab.id;
   fileName = tab.name === '' ? '未命名.md' : tab.name;
+  if (switchedDocument) aiChatBox.resetForDocumentSwitch();
   currentPath = tab.path;
   currentHandle = tab.handle;
   dirty = tab.dirty;
@@ -3962,6 +3778,7 @@ async function exportDocument(
     imageTools.resolveExportImage,
     config.templateId,
     config.layout,
+    exportLanguage(),
   );
   try {
     if (inDesktop()) {
@@ -4012,6 +3829,7 @@ async function exportEpub(): Promise<void> {
     const base = documentBaseName();
     const bytes = await buildEpub(previewEl, base, {
       resolveImage: imageTools.resolveExportImage,
+      lang: exportLanguage(),
     });
     if (inDesktop()) {
       const target = await desktopSaveDocument(`${base}.epub`, bytes, 'epub');
@@ -4042,7 +3860,14 @@ async function buildStandaloneFromMarkdown(markdown: string, name: string): Prom
   decoratePreviewNodes([container], options);
   await renderAllMermaid(container, options);
   const title = name.replace(/\.(md|markdown|mdx|txt)$/iu, '');
-  return standaloneHtml(title === '' ? t('未命名') : title, container, undefined, 'default', {});
+  return standaloneHtml(
+    title === '' ? t('未命名') : title,
+    container,
+    undefined,
+    'default',
+    {},
+    exportLanguage(),
+  );
 }
 
 function batchExportWorkspace(): void {
@@ -4174,7 +3999,7 @@ function buildSiteHomeHtml(config: StaticSiteConfig, pages: readonly StaticSiteE
   const bodyHtml = `<main class="site-index">\n<h1>${escapeHtml(title)}</h1>\n<ul>\n${items}\n</ul>\n</main>`;
   const templateCss = findExportTemplate(config.templateId)?.css ?? '';
   const siteCss = `${templateCss}\n.site-index ul{list-style:none;padding:0}.site-index li{margin:.5em 0;padding-bottom:.5em;border-bottom:1px solid var(--line)}.site-index a{border:0;font-weight:600}`;
-  return buildExportDocument(title, bodyHtml, siteCss, config.layout);
+  return buildExportDocument(title, bodyHtml, siteCss, config.layout, exportLanguage());
 }
 
 async function renderMarkdownForSite(
@@ -4218,6 +4043,7 @@ async function renderMarkdownForSite(
     (src) => resolveSiteImage(sourcePath, src),
     config.templateId,
     config.layout,
+    exportLanguage(),
   );
 }
 
@@ -4357,7 +4183,7 @@ async function exportBilingual(): Promise<void> {
     originalContainer.innerHTML = renderMarkdownFragment(current.source);
     const translatedContainer = document.createElement('div');
     translatedContainer.className = 'markdown-body';
-    translatedContainer.innerHTML = renderMarkdownFragment(current.markdown);
+    translatedContainer.innerHTML = renderMarkdownSafeFragment(current.markdown);
     decoratePreviewNodes([originalContainer, translatedContainer], options);
     await Promise.all([
       renderAllMermaid(originalContainer, options),
@@ -4378,6 +4204,7 @@ async function exportBilingual(): Promise<void> {
       translatedHtml,
       originalLabel: t('原文'),
       translatedLabel: t('译文 · {language}', { language: current.target }),
+      lang: exportLanguage(),
     });
     const name = bilingualFileName(fileName, current.target);
     if (inDesktop()) {
@@ -4473,24 +4300,19 @@ applyAllSettings();
 renderRecentList(recentList, recentFiles, inDesktop());
 updateFileName();
 translateStaticDom();
-applyLicenseState(licenseState);
+licensePanel?.applyState(currentLicenseState());
 if (initialTab.cursor !== undefined) editor.setCursor(initialTab.cursor);
 renderNow();
 captureHistoryForActive('auto');
 syncMenuChecks();
 statusBar.updateSaveState();
 
-if (
-  licenseState.status === 'licensed' &&
-  (typeof navigator === 'undefined' || navigator.onLine !== false)
-) {
-  void licenseController
-    .validate()
-    .then((next) => {
-      if (next.status !== licenseState.status) applyLicenseState(next);
-    })
-    .catch(() => undefined);
-}
+void licensePanel?.revalidate();
+window.addEventListener('focus', () => void licensePanel?.revalidate());
+window.addEventListener('online', () => void licensePanel?.revalidate());
+window.setInterval(() => {
+  if (!document.hidden) void licensePanel?.revalidate();
+}, LICENSE_RECHECK_INTERVAL_MS);
 requestAnimationFrame(() => {
   editor.view.scrollDOM.scrollTop = initialTab.scrollTop ?? 0;
 });

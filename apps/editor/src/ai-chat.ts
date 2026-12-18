@@ -52,6 +52,8 @@ export interface AiChatController {
   close(): void;
   isOpen(): boolean;
   clear(): void;
+  /** 切换文档时调用：中止当前请求并清空历史，避免上一份文档的内容被带入新文档的提问 */
+  resetForDocumentSwitch(): void;
   send(): Promise<void>;
 }
 
@@ -621,7 +623,14 @@ export function createAiChat(options: AiChatOptions): AiChatController {
     messagesEl.classList.remove('ai-chat-smooth');
     resetInputHeight();
     updateSendButton();
+    updateClearButton();
     syncEmptyState();
+  }
+
+  function resetForDocumentSwitch(): void {
+    confirmingClear = false;
+    clear();
+    updateDocumentName();
   }
 
   function isOpen(): boolean {
@@ -685,5 +694,5 @@ export function createAiChat(options: AiChatOptions): AiChatController {
   updateClearButton();
   syncEmptyState();
 
-  return { open, close, isOpen, clear, send };
+  return { open, close, isOpen, clear, resetForDocumentSwitch, send };
 }

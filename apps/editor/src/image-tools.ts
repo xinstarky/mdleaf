@@ -72,7 +72,9 @@ function sanitizeBaseName(raw: string, stripExtension: boolean): string {
   base = base.replace(/-+/gu, '-');
   base = base.replace(/^[.-]+|[.-]+$/gu, '');
   base = base.slice(0, 60);
-  if (base === '' || WINDOWS_RESERVED_NAME.test(base)) return 'image';
+  // Windows 把 `con.tar.png` 这类名字按第一个点之前的部分判定为保留设备名
+  const stem = base.split('.')[0] ?? base;
+  if (base === '' || WINDOWS_RESERVED_NAME.test(stem)) return 'image';
   return base;
 }
 

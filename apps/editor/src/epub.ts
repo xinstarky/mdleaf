@@ -130,7 +130,25 @@ function isDisplayMath(element: Element): boolean {
   );
 }
 
-function prepareEpubClone(preview: HTMLElement): HTMLElement {
+interface EpubLanguage {
+  /** HTML/XHTML 与 OPF 使用的语言标记 */
+  lang: string;
+  /** 导航页标题与目录标签 */
+  toc: string;
+  /** Mermaid 图表占位文本 */
+  diagram: string;
+  /** 标题为空时的回退书名 */
+  untitled: string;
+}
+
+function resolveEpubLanguage(lang?: string): EpubLanguage {
+  if (lang === 'en') {
+    return { lang: 'en', toc: 'Contents', diagram: '[Diagram]', untitled: 'Untitled' };
+  }
+  return { lang: 'zh', toc: '目录', diagram: '[图表]', untitled: '未命名' };
+}
+
+function prepareEpubClone(preview: HTMLElement, labels: EpubLanguage): HTMLElement {
   const clone = preview.cloneNode(true) as HTMLElement;
   for (const element of clone.querySelectorAll(
     '.heading-anchor, .code-copy, .code-head, .diagram-error',
@@ -143,7 +161,7 @@ function prepareEpubClone(preview: HTMLElement): HTMLElement {
     element.removeAttribute('data-tex');
   }
   for (const element of clone.querySelectorAll('pre.mermaid')) {
-    element.textContent = '[图表]';
+    element.textContent = labels.diagram;
   }
   for (const meta of clone.querySelectorAll('meta')) {
     const equiv = (meta.getAttribute('http-equiv') ?? '').trim().toLowerCase();
@@ -198,10 +216,10 @@ function makeUuid(): string {
   return [8, 4, 4, 4, 12].map((length) => Array.from({ length }, () => hex()).join('')).join('-');
 }
 
-function contentXhtml(title: string, body: string): string {
+function contentXhtml(title: string, body: string, lang: string): string {
   return `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE html>
-<html xmlns="${XHTML_NS}" xml:lang="zh" lang="zh">
+<html xmlns="${XHTML_NS}" xml:lang="${lang}" lang="${lang}">
 <head>
 <meta charset="utf-8"/>
 <title>${escapeText(title)}</title>
@@ -213,7 +231,7 @@ ${body}
 </html>`;
 }
 
-function navXhtml(title: string, entries: readonly NavEntry[]): string {
+function navXhtml(title: string, entries: readonly NavEntry[], labels: EpubLanguage): string {
   const items =
     entries.length === 0
       ? `<li><a href="content.xhtml">${escapeText(title)}</a></li>`
@@ -225,15 +243,15 @@ function navXhtml(title: string, entries: readonly NavEntry[]): string {
           .join('\n');
   return `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE html>
-<html xmlns="${XHTML_NS}" xmlns:epub="http://www.idpf.org/2007/ops" xml:lang="zh" lang="zh">
+<html xmlns="${XHTML_NS}" xmlns:epub="http://www.idpf.org/2007/ops" xml:lang="${labels.lang}" lang="${labels.lang}">
 <head>
 <meta charset="utf-8"/>
-<title>目录</title>
+<title>${escapeText(labels.toc)}</title>
 <link rel="stylesheet" type="text/css" href="style.css"/>
 </head>
 <body>
 <nav epub:type="toc" id="toc">
-<h1>目录</h1>
+<h1>${escapeText(labels.toc)}</h1>
 <ol>
 ${items}
 </ol>
@@ -247,6 +265,7 @@ function contentOpf(
   identifier: string,
   modified: string,
   images: readonly EpubImageEntry[],
+  lang: string,
 ): string {
   const imageItems = images
     .map(
@@ -259,7 +278,7 @@ function contentOpf(
 <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
 <dc:identifier id="bookid">${escapeText(identifier)}</dc:identifier>
 <dc:title>${escapeText(title)}</dc:title>
-<dc:language>zh</dc:language>
+<dc:language>${escapeText(lang)}</dc:language>
 <meta property="dcterms:modified">${modified}</meta>
 </metadata>
 <manifest>
@@ -290,6 +309,8 @@ interface EpubImageEntry {
 export interface EpubBuildOptions {
   /** 把文档里的本地图片引用解析成 data URL；返回 null 时保留原相对路径。 */
   resolveImage?: (src: string) => Promise<string | null>;
+  /** 文档语言（'en' 输出英文语言标记与界面标签，其余按中文处理） */
+  lang?: string;
 }
 
 const IMAGE_EXTENSIONS: Record<string, string> = {
@@ -342,8 +363,9 @@ export async function buildEpub(
   title: string,
   options: EpubBuildOptions = {},
 ): Promise<Uint8Array> {
-  const clone = prepareEpubClone(preview);
-  const safeTitle = title.trim() === '' ? '未命名' : title;
+  const labels = resolveEpubLanguage(options.lang);
+  const clone = prepareEpubClone(preview, labels);
+  const safeTitle = title.trim() === '' ? labels.untitled : title;
   const entries: NavEntry[] = [];
   for (const heading of clone.querySelectorAll('h1, h2, h3')) {
     const id = heading.getAttribute('id') ?? '';
@@ -384,12 +406,17 @@ export async function buildEpub(
     { name: 'META-INF/container.xml', data: encoder.encode(CONTAINER_XML) },
     {
       name: 'OEBPS/content.opf',
-      data: encoder.encode(contentOpf(safeTitle, `urn:uuid:${makeUuid()}`, modified, images)),
+      data: encoder.encode(
+        contentOpf(safeTitle, `urn:uuid:${makeUuid()}`, modified, images, labels.lang),
+      ),
     },
-    { name: 'OEBPS/nav.xhtml', data: encoder.encode(navXhtml(safeTitle, entries)) },
+    {
+      name: 'OEBPS/nav.xhtml',
+      data: encoder.encode(navXhtml(safeTitle, entries, labels)),
+    },
     {
       name: 'OEBPS/content.xhtml',
-      data: encoder.encode(contentXhtml(safeTitle, serializeChildren(clone))),
+      data: encoder.encode(contentXhtml(safeTitle, serializeChildren(clone), labels.lang)),
     },
     { name: 'OEBPS/style.css', data: encoder.encode(EPUB_CSS) },
     ...images.map((image) => ({ name: `OEBPS/${image.path}`, data: image.data })),

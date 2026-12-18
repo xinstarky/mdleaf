@@ -179,7 +179,9 @@ export function buildExportDocument(
   bodyHtml: string,
   extraCss?: string,
   layout?: ExportLayoutOptions,
+  lang?: string,
 ): string {
+  const htmlLang = lang === 'en' ? 'en' : 'zh-CN';
   const header = layout?.header?.trim() ?? '';
   const footer = layout?.footer?.trim() ?? '';
   const paper = layout?.paper === undefined ? undefined : findExportPaper(layout.paper);
@@ -193,7 +195,7 @@ export function buildExportDocument(
   const footerHtml =
     footer === '' ? '' : `\n<footer class="export-footer">${escapeHtml(footer)}</footer>`;
   return `<!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="${htmlLang}">
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -208,7 +210,7 @@ ${headerHtml}${bodyHtml}${footerHtml}
 `;
 }
 
-function buildTocHtml(cleaned: HTMLElement): string {
+function buildTocHtml(cleaned: HTMLElement, lang?: string): string {
   const headings = [...cleaned.querySelectorAll('h1, h2, h3')];
   const used = new Set<string>();
   for (const element of cleaned.querySelectorAll('[id]')) {
@@ -233,7 +235,8 @@ function buildTocHtml(cleaned: HTMLElement): string {
       return `<li${levelClass}><a href="#${escapeHtml(id)}">${escapeHtml(text)}</a></li>`;
     })
     .join('');
-  return `<nav class="export-toc"><strong>目录</strong><ul>${items}</ul></nav>`;
+  const label = lang === 'en' ? 'Contents' : '目录';
+  return `<nav class="export-toc"><strong>${label}</strong><ul>${items}</ul></nav>`;
 }
 
 export async function standaloneHtml(
@@ -242,16 +245,17 @@ export async function standaloneHtml(
   resolveImage?: ImageDataResolver,
   templateId: ExportTemplateId = 'default',
   layout?: ExportLayoutOptions,
+  lang?: string,
 ): Promise<string> {
   const clone = preview.cloneNode(true) as HTMLElement;
   if (resolveImage !== undefined) await inlineImages(clone, resolveImage);
   const cleaned = cleanClone(clone);
   const content =
     layout?.includeToc === true
-      ? `${buildTocHtml(cleaned)}\n${cleaned.innerHTML}`
+      ? `${buildTocHtml(cleaned, lang)}\n${cleaned.innerHTML}`
       : cleaned.innerHTML;
   const template = findExportTemplate(templateId);
-  return buildExportDocument(title, `<main>\n${content}</main>`, template?.css, layout);
+  return buildExportDocument(title, `<main>\n${content}</main>`, template?.css, layout, lang);
 }
 
 /** 清理一段离屏渲染容器并返回可嵌入导出物的 HTML（供双语导出等非 previewEl 场景复用）。 */

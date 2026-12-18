@@ -1,5 +1,11 @@
 import type { BlockRule, ParentNode, Plugin, Text } from '@mdleaf/core';
-import { createProcessor, MdError, NestingLimitError, TokenizerStallError } from '@mdleaf/core';
+import {
+  createProcessor,
+  gfm,
+  MdError,
+  NestingLimitError,
+  TokenizerStallError,
+} from '@mdleaf/core';
 import { describe, expect, it } from 'vitest';
 
 describe('健壮性', () => {
@@ -134,6 +140,52 @@ describe('健壮性', () => {
     const started = Date.now();
     expect(processor.toHtml(source)).toContain('[');
     expect(Date.now() - started).toBeLessThan(3000);
+  });
+
+  it('实体名命中 Object.prototype 时按普通文本处理，不崩溃', () => {
+    const processor = createProcessor();
+    for (const name of ['constructor', 'toString', 'valueOf', 'hasOwnProperty']) {
+      expect(() => processor.toHtml(`&${name};`)).not.toThrow();
+      expect(processor.toHtml(`&${name};`)).toContain(`&amp;${name};`);
+    }
+  });
+
+  it('大量连续引用定义不爆调用栈且保持线性', () => {
+    const count = 60_000;
+    const source = `${Array.from({ length: count }, (_, index) => `[k${String(index)}]: /u${String(index)}`).join('\n')}\n`;
+    const processor = createProcessor();
+    const started = Date.now();
+    expect(() => processor.toHtml(source)).not.toThrow();
+    expect(Date.now() - started).toBeLessThan(3000);
+  });
+
+  it('大量 GFM 自动链接不会因展开参数爆栈', () => {
+    const processor = createProcessor({ plugins: [gfm()] });
+    const source = 'a@b.co '.repeat(20_000);
+    const started = Date.now();
+    expect(() => processor.toHtml(source)).not.toThrow();
+    expect(Date.now() - started).toBeLessThan(3000);
+  });
+
+  it('未闭合的内联 HTML 注释 / 处理指令不会退化为 O(n²)', () => {
+    const processor = createProcessor();
+    const started = Date.now();
+    expect(processor.toHtml(`x${'<!--'.repeat(20_000)}`)).toContain('&lt;!--');
+    expect(processor.toHtml(`x${'<?'.repeat(20_000)}`)).toContain('&lt;?');
+    expect(Date.now() - started).toBeLessThan(3000);
+  });
+
+  it('行内深嵌套解析阶段抛 MdError，而不是裸 RangeError', () => {
+    const processor = createProcessor();
+    const source = `${'*a '.repeat(4000)} a${'*'.repeat(4000)}`;
+    let caught: unknown;
+    try {
+      processor.toHtml(source);
+    } catch (error) {
+      caught = error;
+    }
+    expect(caught).toBeInstanceOf(MdError);
+    expect(caught).not.toBeInstanceOf(RangeError);
   });
 
   it('NUL 字符被替换为 U+FFFD，且不破坏 offset', () => {

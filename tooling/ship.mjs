@@ -68,6 +68,26 @@ if (branch !== 'main') {
   process.exit(1);
 }
 
+// 提前校验版本标签：已有标签必须指向当前 HEAD（允许发布中断后的重跑），
+// 否则说明修改代码后忘记升级 package.json 版本号，继续发布会把新产物挂到旧标签上
+const packageVersion = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).version;
+const versionTag = `v${packageVersion}`;
+const existingTagCommit = spawnSync('git', ['rev-list', '-n', '1', `refs/tags/${versionTag}`], {
+  cwd: root,
+  encoding: 'utf8',
+});
+const headBefore = capture('git', ['rev-parse', 'HEAD']);
+if (
+  existingTagCommit.status === 0 &&
+  existingTagCommit.stdout.trim() !== '' &&
+  existingTagCommit.stdout.trim() !== headBefore
+) {
+  console.error(
+    `标签 ${versionTag} 已存在且不指向当前提交（${existingTagCommit.stdout.trim().slice(0, 7)} ≠ ${headBefore.slice(0, 7)}）。请先升级 package.json 版本号再发布。`,
+  );
+  process.exit(1);
+}
+
 if (!skipBuild) {
   const launcher = join(root, 'mdleaf.exe');
   if (existsSync(launcher)) {
@@ -82,13 +102,17 @@ if (!skipBuild) {
   }
 }
 
-console.log('→ lint / typecheck / test / specs / no-dom / unused / version:check');
+console.log(
+  '→ lint / typecheck / test / test:e2e / specs / no-dom / unused / audit / version:check',
+);
 runPnpm(['lint']);
 runPnpm(['typecheck']);
 runPnpm(['test']);
+runPnpm(['test:e2e']);
 runPnpm(['check:specs']);
 runPnpm(['check:no-dom']);
 runPnpm(['check:unused']);
+runPnpm(['check:audit']);
 runPnpm(['version:check']);
 
 console.log('→ 生成第三方许可证清单');
@@ -118,11 +142,59 @@ if (skipBuild) {
   runPnpm(['--filter', '@mdleaf/desktop', 'exec', 'tauri', 'build', '--bundles', 'nsis']);
 }
 
-console.log('→ 同步根目录 mdleaf.exe');
-run(process.execPath, ['tooling/sync-desktop.mjs']);
+const releaseExe = join(root, 'apps/desktop/src-tauri/target/release/mdleaf-desktop.exe');
+if (skipBuild && !existsSync(releaseExe)) {
+  console.log('→ 跳过同步 mdleaf.exe（--skip-build 且本地没有已构建的 release 可执行文件）');
+} else {
+  console.log('→ 同步根目录 mdleaf.exe');
+  run(process.execPath, ['tooling/sync-desktop.mjs']);
+}
 
 console.log('→ 提交改动');
-run('git', ['add', '-A']);
+// 只暂存已跟踪文件的改动 + 白名单目录下的新文件；未跟踪的素材/本机文件（promo/、*.miora 等）不自动提交
+const STAGE_PREFIXES = ['apps/', 'packages/', 'tooling/', 'e2e/', 'docs/', '.gitea/'];
+const STAGE_FILES = new Set([
+  '.gitignore',
+  '.gitattributes',
+  '.editorconfig',
+  'LICENSE',
+  'README.md',
+  'README.en.md',
+  'PRIVACY.md',
+  'SECURITY.md',
+  'CHANGELOG.md',
+  'THIRD-PARTY-NOTICES.md',
+  'package.json',
+  'pnpm-lock.yaml',
+  'pnpm-workspace.yaml',
+  'biome.json',
+  'knip.jsonc',
+  'vitest.config.ts',
+  'playwright.config.ts',
+  'tsconfig.base.json',
+]);
+const isStageable = (path) =>
+  STAGE_FILES.has(path) || STAGE_PREFIXES.some((prefix) => path.startsWith(prefix));
+run('git', ['add', '-u']);
+const untracked = capture('git', ['ls-files', '--others', '--exclude-standard'])
+  .split('\n')
+  .map((line) => line.trim())
+  .filter((line) => line !== '');
+const skipped = [];
+let addedCount = 0;
+for (const path of untracked) {
+  if (isStageable(path)) {
+    run('git', ['add', '--', path]);
+    addedCount += 1;
+  } else {
+    skipped.push(path);
+  }
+}
+if (addedCount > 0) console.log(`  已暂存 ${addedCount} 个新文件`);
+if (skipped.length > 0) {
+  console.log('  以下未跟踪文件不在暂存白名单，已跳过（如确需提交请手动 git add）：');
+  for (const path of skipped) console.log(`    - ${path}`);
+}
 const staged = spawnSync('git', ['diff', '--cached', '--quiet'], { cwd: root });
 if (staged.status === 0) {
   console.log('  没有需要提交的代码改动');
@@ -130,13 +202,21 @@ if (staged.status === 0) {
   run('git', ['commit', '-m', message]);
 }
 
-const version = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).version;
-const tag = `v${version}`;
+const tag = versionTag;
 const tagExists =
   spawnSync('git', ['rev-parse', '--verify', `refs/tags/${tag}`], { cwd: root }).status === 0;
 if (!tagExists) {
   console.log(`→ 创建标签 ${tag}`);
   run('git', ['tag', '-a', tag, '-m', `Mdleaf ${tag}`]);
+} else {
+  const tagCommit = capture('git', ['rev-list', '-n', '1', `refs/tags/${tag}`]);
+  const headAfter = capture('git', ['rev-parse', 'HEAD']);
+  if (tagCommit !== headAfter) {
+    console.error(
+      `标签 ${tag} 已存在但不指向新提交（${tagCommit.slice(0, 7)} ≠ ${headAfter.slice(0, 7)}）。请升级版本号后重试。`,
+    );
+    process.exit(1);
+  }
 }
 
 console.log('→ 推送到本地 Gitea（origin/main）与标签');

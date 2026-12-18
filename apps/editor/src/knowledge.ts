@@ -236,9 +236,34 @@ export function createKnowledgeIndex(
     return byKey !== 0 ? byKey : left.entry.path.localeCompare(right.entry.path);
   });
   const byFullKey = new Map<string, IndexedEntry>();
+  const byRelativeNoExt = new Map<string, IndexedEntry>();
   for (const item of indexed) {
     if (!byFullKey.has(item.fullKey)) byFullKey.set(item.fullKey, item);
+    if (!byRelativeNoExt.has(item.relativeNoExt)) {
+      byRelativeNoExt.set(item.relativeNoExt, item);
+    }
   }
+
+  /** 把 `./a`、`../b` 或相对当前文档的同目录链接解析成相对 root 的无扩展名路径键 */
+  const relativeTargetKey = (target: string, fromPath: string | undefined): string | null => {
+    if (fromPath === undefined || fromPath.trim() === '') return null;
+    const raw = target.trim().replace(/\\/gu, '/');
+    if (raw === '') return null;
+    const fromRelative = relativeOf(root, fromPath).replace(/\\/gu, '/');
+    const baseSegments = raw.startsWith('/') ? [] : fromRelative.split('/').slice(0, -1);
+    const segments = [...baseSegments];
+    for (const part of raw.split('/')) {
+      if (part === '' || part === '.') continue;
+      if (part === '..') {
+        if (segments.length === 0) return null;
+        segments.pop();
+        continue;
+      }
+      segments.push(part);
+    }
+    if (segments.length === 0) return null;
+    return stripMarkdownExtension(segments.join('/')).toLowerCase();
+  };
 
   const resolveIndexed = (target: string): IndexedEntry | null => {
     const key = normalizeLinkTarget(target);
@@ -256,7 +281,13 @@ export function createKnowledgeIndex(
   };
 
   const resolveLink = (target: string, fromPath?: string): KnowledgeEntry | null => {
-    void fromPath;
+    // 先按来源文档的目录解析同目录 / 相对路径链接（`[[note]]`、`[[./a]]`、`[[../b]]`），
+    // 命中后再回退到全局的相对路径、文件名、标题与后缀匹配
+    const relativeKey = relativeTargetKey(target, fromPath);
+    if (relativeKey !== null) {
+      const relativeMatch = byRelativeNoExt.get(relativeKey);
+      if (relativeMatch !== undefined) return relativeMatch.entry;
+    }
     return resolveIndexed(target)?.entry ?? null;
   };
 
@@ -278,8 +309,8 @@ export function createKnowledgeIndex(
       .filter((item) => {
         if (item.fullKey === targetKey) return false;
         return item.entry.links.some((link) => {
-          const resolved = resolveIndexed(link);
-          return resolved !== null && resolved.fullKey === targetKey;
+          const resolved = resolveLink(link, item.entry.path);
+          return resolved !== null && pathKey(resolved.path) === targetKey;
         });
       })
       .map((item) => item.entry);

@@ -63,8 +63,15 @@ function finalizeParagraph(ctx: FinalizeContext, block: OpenBlock): boolean {
       };
       return node;
     });
-    if (at >= 0) siblings.splice(at, 0, ...definitions);
-    else siblings.push(...definitions);
+    // 不展开成函数参数：海量定义会触发 `RangeError: Maximum call stack size exceeded`
+    if (at >= 0) {
+      const tail = siblings.slice(at);
+      siblings.length = at;
+      for (const node of definitions) siblings.push(node);
+      for (const node of tail) siblings.push(node);
+    } else {
+      for (const node of definitions) siblings.push(node);
+    }
   }
 
   if (remaining.length === 0) return false;

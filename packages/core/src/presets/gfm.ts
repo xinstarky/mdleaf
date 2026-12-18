@@ -382,7 +382,11 @@ const autolinkPostProcess: InlinePostProcess = (node, ctx) => {
   }
   if (cursor < value.length) replacements.push(makeText(value.slice(cursor), base + cursor, ctx));
 
-  siblings.splice(at, 1, ...replacements);
+  // 不用 splice(at, 1, ...replacements)：大量自动链接展开为参数会爆调用栈
+  const tail = siblings.slice(at + 1);
+  siblings.length = at;
+  for (const item of replacements) siblings.push(item);
+  for (const item of tail) siblings.push(item);
 };
 
 function makeText(value: string, offset: number, ctx: Parameters<InlinePostProcess>[1]): Node {

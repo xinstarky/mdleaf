@@ -181,15 +181,27 @@ function referenceRule(): InlineRule {
   };
 }
 
-function stripDefinitions(root: ParentNode, defs: FootnoteDefs): void {
-  const set = new Set(defs.values());
-  const walk = (node: ParentNode): void => {
-    node.children = node.children.filter((child) => !set.has(child as FootnoteDefinitionNode));
-    for (const child of node.children) {
-      if ((child as Partial<ParentNode>).children !== undefined) walk(child as ParentNode);
-    }
-  };
-  walk(root);
+/**
+ * 生成用于渲染的新树：去掉定义节点原位副本，其余节点共享（只复制包含定义的容器路径）。
+ * 不能原地修改传入的解析树——它被增量缓存持有，下一轮还要从保留区恢复定义表；
+ * 原地 `stripDefinitions` + `defs.clear()` 会让后续增量解析永远退回全量。
+ */
+function withoutDefinitions(node: Node, defs: ReadonlySet<FootnoteDefinitionNode>): Node | null {
+  if (defs.has(node as FootnoteDefinitionNode)) return null;
+  const children = (node as Partial<ParentNode>).children;
+  if (!Array.isArray(children)) return node;
+  let changed = false;
+  const nextChildren: Node[] = [];
+  for (const child of children) {
+    const next = withoutDefinitions(child, defs);
+    if (next !== child) changed = true;
+    if (next !== null) nextChildren.push(next);
+  }
+  if (!changed) return node;
+  return {
+    ...(node as unknown as Record<string, unknown>),
+    children: nextChildren,
+  } as unknown as Node;
 }
 
 /**
@@ -293,7 +305,10 @@ export function footnote(options: FootnoteOptions = {}): Plugin {
           }
         });
 
-        stripDefinitions(tree, defs);
+        // 返回一棵新的渲染树：去掉定义节点原位副本、把定义挂到末尾合成小节；
+        // 原解析树保持完整（保留定义表与节点），供下一轮增量解析复用。
+        const rendered = withoutDefinitions(tree, new Set(defs.values()));
+        if (rendered === null) return;
         // 合成的脚注小节没有自己的源码范围：给它一个文档末尾的**零宽落点**，
         // 并标记 data.synthetic，让 validateTree 对这段合成子树豁免包含性/排序检查
         // （里面的定义仍保留真实源码区间，供点击定位使用）。
@@ -304,8 +319,8 @@ export function footnote(options: FootnoteOptions = {}): Plugin {
           data: { synthetic: true },
           children: ordered,
         };
-        tree.children.push(section as unknown as Node);
-        defs.clear();
+        (rendered as Root).children.push(section as unknown as Node);
+        return rendered as Root;
       },
     ],
   };

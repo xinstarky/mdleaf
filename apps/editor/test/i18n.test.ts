@@ -50,7 +50,6 @@ describe('i18n', () => {
 
   it('Frontmatter 表单文案有英文映射', () => {
     setUiLanguage('en');
-    expect(t('暂无文档信息')).toBe('No document info');
     expect(t('添加文档信息')).toBe('Add document info');
     expect(t('标签')).toBe('Tags');
     expect(t('日期')).toBe('Date');
@@ -254,14 +253,6 @@ describe('i18n', () => {
     );
     expect(t('已创建工作区：{name}', { name: 'Notes' })).toBe('Workspace created: Notes');
     expect(t('请输入工作区名称')).toBe('Please enter a workspace name');
-    expect(t('工作区名称无效')).toBe('Invalid workspace name');
-    expect(t('工作区名称不能以空格或 . 结尾')).toBe(
-      'Workspace name cannot end with a space or dot',
-    );
-    expect(t('工作区名称包含非法字符')).toBe('Workspace name contains invalid characters');
-    expect(t('该位置已存在同名文件夹：{name}', { name: 'Notes' })).toBe(
-      'A folder with the same name already exists here: Notes',
-    );
   });
 
   it('解析语言偏好', () => {
@@ -867,11 +858,7 @@ describe('i18n', () => {
     expect(t('无标签')).toBe('No tags');
     expect(t('工作区标签')).toBe('Workspace tags');
     expect(t('反向链接')).toBe('Backlinks');
-    expect(t('暂无反向链接')).toBe('No backlinks');
     expect(t('暂无标签与反向链接')).toBe('No tags or backlinks');
-    expect(t('打开工作区后可查看全部标签与反向链接')).toBe(
-      'Open a workspace to see all tags and backlinks',
-    );
     expect(t('关系图…')).toBe('Graph…');
     expect(t('知识关系图')).toBe('Knowledge graph');
     expect(t('知识关系图…')).toBe('Knowledge graph…');

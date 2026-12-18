@@ -497,7 +497,7 @@ describe('activateLicense', () => {
       activatedAt: nowValue,
     });
 
-    const laterState = await initLicense(deps(storage, nowValue + 30 * DAY));
+    const laterState = await initLicense(deps(storage, nowValue + 29 * DAY));
     expect(laterState.status).toBe('licensed');
   });
 
@@ -807,6 +807,156 @@ describe('deactivateLicense 与 validateLicense', () => {
       const saved = JSON.parse(storage.data.get(STORAGE_KEY) ?? '{}') as { license?: unknown };
       expect(saved.license).toBeDefined();
     }
+  });
+});
+
+describe('离线有效期、令牌续期与试用锚点', () => {
+  it('令牌 exp 过期后进入只读并标记 license_expired，但保留本地授权记录', async () => {
+    const nowValue = 1_700_000_000_000;
+    const deviceId = 'dev-exp';
+    const token = await makeToken({
+      deviceId,
+      iat: nowValue - 31 * DAY,
+      mutate: (payload) => {
+        payload.exp = nowValue - DAY;
+      },
+    });
+    const storage = licensedStorage({ firstRunAt: 0, lastSeenAt: nowValue, deviceId, token });
+    const state = await initLicense(deps(storage, nowValue));
+    expect(state.status).toBe('expired');
+    expect(state.error).toBe('license_expired');
+    expect(state.email).toBe(EMAIL);
+    const saved = JSON.parse(storage.data.get(STORAGE_KEY) ?? '{}') as StoredLicenseState;
+    expect(saved.license?.key).toBe(VALID_KEY);
+  });
+
+  it('旧版无 exp 令牌按最近校验时间 + 30 天计算离线有效期', async () => {
+    const nowValue = 1_700_000_000_000;
+    const deviceId = 'dev-legacy';
+    const token = await makeToken({ deviceId, iat: nowValue - 40 * DAY });
+    const storage = memoryStorage(
+      storedJson({
+        firstRunAt: 0,
+        lastSeenAt: nowValue,
+        deviceId,
+        license: {
+          email: EMAIL,
+          key: VALID_KEY,
+          token,
+          licenseId: 'lic_test',
+          activatedAt: nowValue - 40 * DAY,
+          validatedAt: nowValue - 5 * DAY,
+        },
+      }),
+    );
+    const state = await initLicense(deps(storage, nowValue));
+    expect(state.status).toBe('licensed');
+
+    const tooLate = await initLicense(deps(storage, nowValue + 25 * DAY));
+    expect(tooLate.status).toBe('expired');
+    expect(tooLate.error).toBe('license_expired');
+  });
+
+  it('validate 成功时用服务端新令牌续期并恢复 licensed', async () => {
+    const nowValue = 1_700_000_000_000;
+    const deviceId = 'dev-refresh';
+    const expiredToken = await makeToken({
+      deviceId,
+      iat: nowValue - 31 * DAY,
+      mutate: (payload) => {
+        payload.exp = nowValue - DAY;
+      },
+    });
+    const storage = licensedStorage({
+      firstRunAt: 0,
+      lastSeenAt: nowValue,
+      deviceId,
+      token: expiredToken,
+    });
+    const freshToken = await makeToken({
+      deviceId,
+      iat: nowValue,
+      mutate: (payload) => {
+        payload.exp = nowValue + 30 * DAY;
+      },
+    });
+    const fetchImpl: LicenseFetch = async (input) => {
+      expect(input).toBe('https://license.test/api/license/validate');
+      return jsonResponse({ valid: true, token: freshToken });
+    };
+    const before = await initLicense(deps(storage, nowValue));
+    expect(before.status).toBe('expired');
+
+    const next = await validateLicense(deps(storage, nowValue, { fetchImpl }));
+    expect(next.status).toBe('licensed');
+    expect(next.error).toBeUndefined();
+    const saved = JSON.parse(storage.data.get(STORAGE_KEY) ?? '{}') as StoredLicenseState;
+    expect(saved.license?.token).toBe(freshToken);
+    expect(saved.license?.validatedAt).toBe(nowValue);
+
+    // 续期后的令牌在 29 天后仍可离线使用
+    const later = await initLicense(deps(storage, nowValue + 29 * DAY));
+    expect(later.status).toBe('licensed');
+  });
+
+  it('validate 返回非法令牌时不覆盖旧令牌', async () => {
+    const nowValue = 1_700_000_000_000;
+    const deviceId = 'dev-bad-refresh';
+    const token = await makeToken({ deviceId, iat: nowValue });
+    const storage = licensedStorage({ firstRunAt: 0, lastSeenAt: nowValue, deviceId, token });
+    const fetchImpl: LicenseFetch = async () =>
+      jsonResponse({ valid: true, token: 'mdlf.invalid.token' });
+    const next = await validateLicense(deps(storage, nowValue, { fetchImpl }));
+    expect(next.status).toBe('licensed');
+    const saved = JSON.parse(storage.data.get(STORAGE_KEY) ?? '{}') as StoredLicenseState;
+    expect(saved.license?.token).toBe(token);
+  });
+
+  it('试用锚点写入并在本机数据被清空后恢复 firstRunAt', async () => {
+    const nowValue = 1_700_000_000_000;
+    let anchorValue: number | null = null;
+    const anchor = {
+      read: async () => anchorValue,
+      write: async (value: number) => {
+        anchorValue = value;
+      },
+    };
+    const storage = memoryStorage();
+    const started = await startTrial(deps(storage, nowValue, { anchor }));
+    expect(started.status).toBe('trial');
+    expect(anchorValue).toBe(nowValue);
+
+    // 清空 localStorage（模拟删除数据）后仍从锚点恢复试用起点
+    const cleared = memoryStorage();
+    const fiveDaysLater = nowValue + 5 * DAY;
+    const restored = await initLicense(deps(cleared, fiveDaysLater, { anchor }));
+    expect(restored.status).toBe('trial');
+    expect(restored.daysLeft).toBe(9);
+    expect(restored.firstRunAt).toBe(nowValue);
+
+    // 把本机 firstRunAt 改早（回拨）也不能延长试用
+    const rolledBack = memoryStorage(
+      storedJson({ firstRunAt: fiveDaysLater, lastSeenAt: fiveDaysLater, deviceId: 'dev-x' }),
+    );
+    const guarded = await initLicense(deps(rolledBack, fiveDaysLater, { anchor }));
+    expect(guarded.firstRunAt).toBe(nowValue + 5 * DAY);
+    expect(anchorValue).toBe(nowValue + 5 * DAY);
+  });
+
+  it('锚点读取失败时不影响正常启动', async () => {
+    const nowValue = 1_700_000_000_000;
+    const anchor = {
+      read: async (): Promise<number | null> => {
+        throw new Error('registry unavailable');
+      },
+      write: async () => {
+        throw new Error('registry unavailable');
+      },
+    };
+    const storage = memoryStorage();
+    const state = await startTrial(deps(storage, nowValue, { anchor }));
+    expect(state.status).toBe('trial');
+    expect(state.firstRunAt).toBe(nowValue);
   });
 });
 

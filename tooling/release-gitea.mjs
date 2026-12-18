@@ -11,8 +11,7 @@
  *                    GITEA_TOKEN_FILE 或 ~/.config/mdleaf/gitea-token
  *
  * 只上传与当前标签版本对应的 NSIS 安装包（文件名以 Mdleaf_<version> 开头），
- * 旧版本安装包会被忽略；更新 Release 时移除不在本次产物清单中的旧附件（如
- * mdleaf-portable.html、.msi）。
+ * 旧版本安装包会被忽略；更新 Release 时移除不在本次产物清单中的旧附件。
  *
  * --skip-assets 只创建/更新 Release 说明，不上传附件。
  */
@@ -239,20 +238,58 @@ async function main() {
   console.log(`→ 创建/更新 Gitea Release：${repo} ${tag}`);
   let release = await getReleaseByTag();
   if (release === undefined) {
-    // git 先推送标签时 Gitea 会生成一条 API 不可见的 tag-only 记录，直接创建 Release 会冲突；
-    // 记下标签指向的提交，删掉该记录后由创建 Release 重新建标签。
+    // 先直接创建 Release；只有遇到 git 先推送标签留下的 tag-only 记录冲突时，
+    // 才删除该标签记录并重试（避免创建失败时远端标签已经被删掉）。
     let targetCommitish = '';
     const tagResponse = await fetch(`${apiBase}/tags/${encodeURIComponent(tag)}`, { headers });
+    let tagExists = false;
     if (tagResponse.ok) {
+      tagExists = true;
       const tagInfo = await tagResponse.json();
       const sha = tagInfo?.commit?.sha;
       if (typeof sha === 'string') targetCommitish = sha;
+    } else if (tagResponse.status !== 404) {
+      await readFailure(tagResponse);
+    }
+    const postRelease = async () => {
+      const response = await fetch(`${apiBase}/releases`, {
+        method: 'POST',
+        headers: { ...headers, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          tag_name: tag,
+          name,
+          body,
+          draft: false,
+          prerelease: false,
+          ...(targetCommitish !== '' ? { target_commitish: targetCommitish } : {}),
+        }),
+      });
+      if (response.ok) return response;
+      let text = '';
+      try {
+        text = await response.text();
+      } catch {
+        text = '';
+      }
+      const error = new Error(
+        `Gitea 创建 Release 失败：HTTP ${response.status} ${response.statusText}\n${text.slice(0, 300)}`,
+      );
+      throw error;
+    };
+    try {
+      release = await (await postRelease()).json();
+    } catch (firstError) {
+      if (!tagExists) throw firstError;
+      const firstMessage = firstError instanceof Error ? firstError.message : String(firstError);
+      console.log(
+        `  创建 Release 失败（${firstMessage.split('\n')[0]}），尝试删除 tag-only 记录后重试：${tag}`,
+      );
       const deleteTagResponse = await fetch(`${apiBase}/tags/${encodeURIComponent(tag)}`, {
         method: 'DELETE',
         headers,
       });
       // 部分 Gitea 版本未开放 DELETE 标签路由（返回 404 路由不存在 / 405），
-      // 但允许直接针对已推送的标签创建 Release；此时忽略删除失败并继续创建。
+      // 但允许直接针对已推送的标签创建 Release；此时忽略删除失败并继续重试创建。
       if (
         deleteTagResponse.status !== 204 &&
         !deleteTagResponse.ok &&
@@ -261,23 +298,15 @@ async function main() {
       ) {
         await readFailure(deleteTagResponse);
       }
-    } else if (tagResponse.status !== 404) {
-      await readFailure(tagResponse);
+      try {
+        release = await (await postRelease()).json();
+      } catch (retryError) {
+        const detail = retryError instanceof Error ? retryError.message : String(retryError);
+        fail(
+          `创建 Release 失败，且远端标签 ${tag} 可能已被移除；请执行 git push origin ${tag} 恢复标签后重试。\n${detail}`,
+        );
+      }
     }
-    const response = await fetch(`${apiBase}/releases`, {
-      method: 'POST',
-      headers: { ...headers, 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        tag_name: tag,
-        name,
-        body,
-        draft: false,
-        prerelease: false,
-        ...(targetCommitish !== '' ? { target_commitish: targetCommitish } : {}),
-      }),
-    });
-    if (!response.ok) await readFailure(response);
-    release = await response.json();
   } else {
     const response = await fetch(`${apiBase}/releases/${release.id}`, {
       method: 'PATCH',
@@ -294,12 +323,19 @@ async function main() {
   }
 
   const assets = collectAssets(tag.replace(/^v/u, ''));
-  const assetsResponse = await fetch(`${apiBase}/releases/${release.id}/assets?limit=50`, {
-    headers,
-  });
-  if (!assetsResponse.ok) await readFailure(assetsResponse);
-  const existing = await assetsResponse.json();
-  const existingAssets = Array.isArray(existing) ? existing : [];
+  // 分页拉取全部附件，避免 50 条之后的旧附件永远不被清理
+  const existingAssets = [];
+  for (let page = 1; page <= 100; page += 1) {
+    const assetsResponse = await fetch(
+      `${apiBase}/releases/${release.id}/assets?limit=50&page=${page}`,
+      { headers },
+    );
+    if (!assetsResponse.ok) await readFailure(assetsResponse);
+    const batch = await assetsResponse.json();
+    if (!Array.isArray(batch) || batch.length === 0) break;
+    existingAssets.push(...batch);
+    if (batch.length < 50) break;
+  }
   const expectedNames = new Set(assets.map((asset) => asset.name));
   for (const asset of existingAssets) {
     if (expectedNames.has(asset.name)) continue;

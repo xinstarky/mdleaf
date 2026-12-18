@@ -107,7 +107,11 @@ export function decodeEntity(text: string, pos: number): DecodedEntity | null {
   while (cursor < text.length && isAsciiAlphanumeric(text.charCodeAt(cursor))) cursor += 1;
   if (text.charCodeAt(cursor) !== CODE_SEMICOLON) return null;
 
-  const mapped = NAMED[text.slice(start, cursor)];
+  // 必须用 hasOwn 判断：`&constructor;` / `&toString;` 这类名字会命中 Object.prototype，
+  // 直接把函数值当实体文本返回并在后续处理中崩溃
+  const name = text.slice(start, cursor);
+  if (!Object.hasOwn(NAMED, name)) return null;
+  const mapped = NAMED[name];
   if (mapped === undefined) return null;
   return { value: mapped, end: cursor + 1 };
 }

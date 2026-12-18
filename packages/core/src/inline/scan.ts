@@ -356,6 +356,47 @@ function scanEmailAutolink(text: string, pos: number): Autolink | null {
 }
 
 /**
+ * 原始 HTML 片段结束符的「缺失」缓存：一旦某个结束符（`-->` / `]]>` / `?>` / `>`）
+ * 从某位置起再也找不到，就把该起点记下来，后续更靠后的同类搜索直接判失败。
+ * 否则 `<!--<!--…` 这类未闭合输入会让每个 `<` 都扫到文末，退化成 O(n²)。
+ * 按文本内容重置；tokenizer 对同一段文本反复调用时命中缓存。
+ */
+interface TerminatorMisses {
+  text: string | null;
+  commentFrom: number;
+  cdataFrom: number;
+  piFrom: number;
+  declarationFrom: number;
+}
+
+const terminatorMisses: TerminatorMisses = {
+  text: null,
+  commentFrom: Number.POSITIVE_INFINITY,
+  cdataFrom: Number.POSITIVE_INFINITY,
+  piFrom: Number.POSITIVE_INFINITY,
+  declarationFrom: Number.POSITIVE_INFINITY,
+};
+
+function findTerminator(
+  text: string,
+  needle: string,
+  from: number,
+  key: 'commentFrom' | 'cdataFrom' | 'piFrom' | 'declarationFrom',
+): number {
+  if (terminatorMisses.text !== text) {
+    terminatorMisses.text = text;
+    terminatorMisses.commentFrom = Number.POSITIVE_INFINITY;
+    terminatorMisses.cdataFrom = Number.POSITIVE_INFINITY;
+    terminatorMisses.piFrom = Number.POSITIVE_INFINITY;
+    terminatorMisses.declarationFrom = Number.POSITIVE_INFINITY;
+  }
+  if (from >= terminatorMisses[key]) return -1;
+  const found = text.indexOf(needle, from);
+  if (found < 0) terminatorMisses[key] = Math.min(terminatorMisses[key], from);
+  return found;
+}
+
+/**
  * 原始 HTML 行内片段：开标签、闭标签、注释、处理指令、声明、CDATA。
  * 返回片段结束下标；不匹配返回 -1。
  */
@@ -366,17 +407,17 @@ export function scanHtmlTag(text: string, pos: number): number {
   if (next === 33 /* ! */) {
     if (text.startsWith('!--', pos + 1)) return scanHtmlComment(text, pos);
     if (text.startsWith('![CDATA[', pos + 1)) {
-      const end = text.indexOf(']]>', pos + 9);
+      const end = findTerminator(text, ']]>', pos + 9, 'cdataFrom');
       return end < 0 ? -1 : end + 3;
     }
     if (isAsciiAlpha(text.charCodeAt(pos + 2))) {
-      const end = text.indexOf('>', pos + 2);
+      const end = findTerminator(text, '>', pos + 2, 'declarationFrom');
       return end < 0 ? -1 : end + 1;
     }
     return -1;
   }
   if (next === 63 /* ? */) {
-    const end = text.indexOf('?>', pos + 2);
+    const end = findTerminator(text, '?>', pos + 2, 'piFrom');
     return end < 0 ? -1 : end + 2;
   }
   if (next === 47 /* / */) return scanClosingTag(text, pos);
@@ -387,7 +428,7 @@ function scanHtmlComment(text: string, pos: number): number {
   // CommonMark 0.31.2：`<!-->` 与 `<!--->` 本身就是合法（空）注释
   if (text.startsWith('<!-->', pos)) return pos + 5;
   if (text.startsWith('<!--->', pos)) return pos + 6;
-  const end = text.indexOf('-->', pos + 4);
+  const end = findTerminator(text, '-->', pos + 4, 'commentFrom');
   return end < 0 ? -1 : end + 3;
 }
 

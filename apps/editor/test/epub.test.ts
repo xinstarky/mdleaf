@@ -180,4 +180,21 @@ describe('buildEpub', () => {
     const opf = decode('OEBPS/content.opf');
     expect(opf).toContain('<item id="img-1" href="images/img-1.png" media-type="image/png"/>');
   });
+
+  it('英文导出使用 en 语言标记、Contents 目录与英文图表占位', async () => {
+    const entries = parseZip(await buildEpub(samplePreview(), '', { lang: 'en' }));
+    const read = (name: string): string => {
+      const entry = entries.find((item) => item.name === name);
+      if (entry === undefined) throw new Error(`missing ${name}`);
+      return new TextDecoder().decode(entry.data);
+    };
+    expect(read('OEBPS/content.opf')).toContain('<dc:language>en</dc:language>');
+    expect(read('OEBPS/content.opf')).toContain('<dc:title>Untitled</dc:title>');
+    expect(read('OEBPS/content.xhtml')).toContain('xml:lang="en" lang="en"');
+    expect(read('OEBPS/content.xhtml')).toContain('[Diagram]');
+    const nav = read('OEBPS/nav.xhtml');
+    expect(nav).toContain('xml:lang="en" lang="en"');
+    expect(nav).toContain('<h1>Contents</h1>');
+    expect(nav).not.toContain('目录');
+  });
 });

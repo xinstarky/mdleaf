@@ -31,11 +31,15 @@ pnpm version:check         # 发布前检查
 
 ## 本地发布流程（`pnpm ship`）
 
-仓库不再使用远程 CI 或自动发布工作流，发布统一在本地通过 `pnpm ship` 完成：
+仓库附带 Gitea Actions 检查工作流（`.gitea/workflows/ci.yml`），但自动发布不使用远程工作流，发布统一在本地通过 `pnpm ship` 完成：
 
-`pnpm ship "说明"` 会执行 lint / typecheck / test / check:specs / no-dom / knip / 版本检查、重新生成 `THIRD-PARTY-NOTICES.md`、Rust fmt / clippy / test，然后构建 Tauri release（含 NSIS 安装包）、同步根目录 `mdleaf.exe`、提交、推送 `main` 与 `vX.Y.Z` 标签到本地 Gitea 的 `origin`（`ssh://git@127.0.0.1:2222/xinstarky/mdleaf.git`），并在推送后自动创建/更新 Gitea Release，上传 `mdleaf.exe`、与当前版本对应的 NSIS 安装包、`LICENSE`、`THIRD-PARTY-NOTICES.md` 与 `SHA256SUMS.txt`（旧版本安装包会被忽略），并自动清理不在本次产物清单中的旧 Release 附件（如 `mdleaf-portable.html`、`.msi`）。
+`pnpm ship "说明"` 会执行 lint / typecheck / test / test:e2e / check:specs / no-dom / knip / check:audit / 版本检查、重新生成 `THIRD-PARTY-NOTICES.md`、Rust fmt / clippy / test，然后构建 Tauri release（含 NSIS 安装包）、同步根目录 `mdleaf.exe`、提交、推送 `main` 与 `vX.Y.Z` 标签到本地 Gitea 的 `origin`（`ssh://git@127.0.0.1:2222/xinstarky/mdleaf.git`），并在推送后自动创建/更新 Gitea Release，上传 `mdleaf.exe`、与当前版本对应的 NSIS 安装包、`LICENSE`、`THIRD-PARTY-NOTICES.md` 与 `SHA256SUMS.txt`（旧版本安装包会被忽略），并自动清理不在本次产物清单中的旧 Release 附件。
 
-`--skip-build` 跳过桌面端构建与附件上传，仍更新 Release 说明（从 `CHANGELOG.md` 提取对应版本段落），照常执行检查、同步 `mdleaf.exe`、提交与推送，适合只改文档或脚本时使用。
+`--skip-build` 跳过桌面端构建与附件上传，仍更新 Release 说明（从 `CHANGELOG.md` 提取对应版本段落），照常执行检查、提交与推送，适合只改文档或脚本时使用；本地存在已构建的 release 可执行文件时也会同步 `mdleaf.exe`，干净工作区则跳过这一步。
+
+提交阶段只暂存已跟踪文件的改动，以及源码 / 文档 / 脚本白名单目录下的新文件；`promo/`、`*.miora` 等未列入白名单的未跟踪文件会给出警告并跳过，避免把素材或本机文件误提交。
+
+`release-gitea.mjs` 创建 Release 时不再预先删除远端标签：先直接创建；仅当遇到 tag-only 记录冲突时才删除该记录并重试，重试仍失败会在错误信息里提示用 `git push origin vX.Y.Z` 恢复标签。
 
 也可以手动创建/更新某个标签的 Release 并上传附件（`--skip-assets` 只更新说明，不上传）：
 
@@ -84,7 +88,7 @@ pnpm --filter @mdleaf/desktop exec tauri build --bundles nsis
 
 ## 本地 Gitea 位置与备份
 
-仓库自 v0.18.0 起以单一干净初始提交重建，旧历史中的废弃主机地址与账号引用已移除。源码仓库现托管在本机私有 Gitea：
+源码仓库托管在本机私有 Gitea，旧历史中的废弃主机地址与账号引用已移除：
 
 - Web 地址：<http://localhost:3000/xinstarky/mdleaf>
 - 数据目录：`D:\gitea`

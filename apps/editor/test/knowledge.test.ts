@@ -139,6 +139,21 @@ describe('createKnowledgeIndex', () => {
     expect(sameIndex.resolveLink('c/Other')?.path).toBe('/docs/c/Other.md');
   });
 
+  it('resolveLink 依据来源文档解析同目录与相对路径链接', () => {
+    const entries = [
+      entry({ path: 'C:\\Docs\\a\\Note.md', title: 'A' }),
+      entry({ path: 'C:\\Docs\\b\\Note.md', title: 'B' }),
+      entry({ path: 'C:\\Docs\\b\\index.md', title: 'Index' }),
+      entry({ path: 'C:\\Docs\\top.md', title: 'Top' }),
+    ];
+    const local = createKnowledgeIndex(entries, 'C:\\Docs');
+    expect(local.resolveLink('Note', 'C:\\Docs\\b\\index.md')?.path).toBe('C:\\Docs\\b\\Note.md');
+    expect(local.resolveLink('./Note', 'C:\\Docs\\a\\index.md')?.path).toBe('C:\\Docs\\a\\Note.md');
+    expect(local.resolveLink('../top', 'C:\\Docs\\b\\index.md')?.path).toBe('C:\\Docs\\top.md');
+    // 越出根目录的相对路径不回退到全局匹配
+    expect(local.resolveLink('../../top', 'C:\\Docs\\b\\index.md')).toBeNull();
+  });
+
   it('解析结果为自身时返回自身', () => {
     expect(index.resolveLink('Alpha', alpha.path)?.path).toBe(alpha.path);
   });

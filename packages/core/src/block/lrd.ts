@@ -138,9 +138,17 @@ function joinLines(
 }
 
 function locate(joined: Joined, offset: number): { line: number; rawPos: number; lineEnd: number } {
-  let line = joined.starts.length - 1;
-  while (line > 0 && joined.starts[line]! > offset) line -= 1;
-  const base = joined.starts[line]!;
+  // starts 严格递增：二分找最大满足 starts[line] <= offset 的行，避免每条定义线性回扫成 O(n²)
+  const starts = joined.starts;
+  let low = 0;
+  let high = starts.length - 1;
+  while (low < high) {
+    const mid = (low + high + 1) >>> 1;
+    if (starts[mid]! <= offset) low = mid;
+    else high = mid - 1;
+  }
+  const line = low;
+  const base = starts[line]!;
   const rawStart = joined.rawStarts[line]!;
   const rawEnd = joined.rawEnds[line]!;
   return {

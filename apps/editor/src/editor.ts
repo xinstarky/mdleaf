@@ -471,6 +471,11 @@ function insertTable(view: EditorView): void {
   view.focus();
 }
 
+/** 转义链接文字/图片替代文本中的 Markdown 定界符，避免 `[draft].png` 之类名称破坏语法 */
+function escapeLinkLabel(value: string): string {
+  return value.replace(/[\\[\]]/gu, '\\$&');
+}
+
 export function createEditor(options: EditorOptions): EditorHandle {
   let currentLineNumbers = options.lineNumbers;
   let currentSpellcheck = options.spellcheck;
@@ -847,14 +852,16 @@ export function createEditor(options: EditorOptions): EditorHandle {
     },
     insertLink(text: string, url: string, title: string): void {
       if (notifyReadOnly()) return;
-      const label = text.length > 0 ? text : t('链接文字');
+      const rawLabel = text.length > 0 ? text : t('链接文字');
+      const label = escapeLinkLabel(rawLabel);
       const safeUrl = /[\s()<>]/.test(url) ? `<${url}>` : url;
       const titlePart = title.length > 0 ? ` "${title.replaceAll('"', '\\"')}"` : '';
       replaceSelection(`[${label}](${safeUrl}${titlePart})`, 1, 1 + label.length);
     },
     insertImage(alt: string, src: string): void {
       if (notifyReadOnly()) return;
-      replaceSelection(`![${alt}](${src})`, 2, 2 + alt.length);
+      const label = escapeLinkLabel(alt);
+      replaceSelection(`![${label}](${src})`, 2, 2 + label.length);
     },
     replaceAllText(search: string, replacement: string): number {
       if (notifyReadOnly()) return 0;

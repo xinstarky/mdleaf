@@ -60,8 +60,18 @@ function scanFrontmatter(markdown: string): ScannedFrontmatter | null {
   const open = first.text.trim();
   if (open !== '---' && open !== '+++') return null;
   const second = lines[1]!;
-  const looksLikeData = /^[A-Za-z_][A-Za-z0-9_.-]*\s*[:=]/u.test(second.text.trim());
-  if (!looksLikeData && second.text.trim() !== open) return null;
+  // 跳过开头空行与 `#` 注释行，与内核 frontmatter 插件保持同一判定
+  let probe = 1;
+  while (probe < lines.length) {
+    const candidate = lines[probe]!.text.trim();
+    if (candidate !== '' && !candidate.startsWith('#')) break;
+    probe += 1;
+  }
+  if (probe >= lines.length) return null;
+  const skippedAny = probe > 1;
+  const firstData = lines[probe]!.text.trim();
+  const looksLikeData = /^[A-Za-z_][A-Za-z0-9_.-]*\s*[:=]/u.test(firstData);
+  if (!looksLikeData && !(firstData === open && !skippedAny)) return null;
 
   let closeIndex = -1;
   for (let i = 1; i < lines.length; i += 1) {

@@ -30,22 +30,51 @@ function isSynthetic(node: Node): boolean {
   return node.data?.synthetic === true;
 }
 
+/** 统计源码区间内的换行数：`\n`、`\r\n` 各算一次，单独的 `\r` 也算一次 */
+function countLineBreaks(source: string, from: number, to: number): number {
+  let breaks = 0;
+  const end = Math.min(to, source.length);
+  for (let index = Math.max(0, from); index < end; index++) {
+    const code = source.charCodeAt(index);
+    if (code === 10) breaks += 1;
+    else if (code === 13 && source.charCodeAt(index + 1) !== 10) breaks += 1;
+  }
+  return breaks;
+}
+
+/**
+ * 从候选切点继续回退，直到「保留区最后一块的末尾」与切点之间确实隔着空行（≥2 个换行）。
+ * 只回退一块仍不够：段落、引用、列表、表格都可能懒续行——只要它与重解析尾部之间只有
+ * 单个换行，尾部的新文字就会被它吸进去（`para\n***` + `x` → 整段仍是一个段落）。
+ */
+function safeCut(children: readonly Node[], candidate: number, previousSource: string): number {
+  let cut = candidate;
+  for (let index = children.length - 1; index >= 0; index--) {
+    const child = children[index]!;
+    const end = range(child).end;
+    if (end > cut) continue;
+    if (countLineBreaks(previousSource, end, cut) >= 2) return cut;
+    cut = range(child).start;
+    if (cut <= 0) return 0;
+  }
+  return cut;
+}
+
 export function cutOffset(root: Root, edit: SourceEdit, previousSource: string): number {
   const children = root.children.filter((child) => !isSynthetic(child));
+  if (children.length === 0) return 0;
   for (let index = 0; index < children.length; index++) {
     if (range(children[index]!).end > edit.start) {
-      return range(children[Math.max(0, index - 1)]!).start;
+      const candidate = range(children[Math.max(0, index - 1)]!).start;
+      return safeCut(children, candidate, previousSource);
     }
   }
-  const last = children[children.length - 1];
-  if (last === undefined) return 0;
+  const last = children[children.length - 1]!;
   // 追加在文档末尾：只有最后一块之后确实隔着空行，新文字才接不进它，可以全部复用
-  const end = range(last).end;
-  let breaks = 0;
-  for (let index = end; index < previousSource.length; index++) {
-    if (previousSource.charCodeAt(index) === 10) breaks += 1;
+  if (countLineBreaks(previousSource, range(last).end, previousSource.length) >= 2) {
+    return previousSource.length;
   }
-  return breaks >= 2 ? previousSource.length : range(last).start;
+  return safeCut(children, range(last).start, previousSource);
 }
 
 /** 保留区：所有完全排在 `cut` 之前的顶层块（合成块不参与复用，每次由 transform 重建） */
@@ -118,10 +147,5 @@ export function shiftOffsets(node: Node, base: number): void {
 export function lineOffsetFor(source: string, kept: readonly Node[], cut: number): number {
   const last = kept[kept.length - 1];
   if (last === undefined) return 0;
-  const from = range(last).end;
-  let breaks = 0;
-  for (let index = from; index < cut; index++) {
-    if (source.charCodeAt(index) === 10) breaks += 1;
-  }
-  return last.position.end.line + breaks - 1;
+  return last.position.end.line + countLineBreaks(source, range(last).end, cut) - 1;
 }

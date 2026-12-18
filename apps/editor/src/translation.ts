@@ -442,7 +442,18 @@ export async function chatCompletion(options: ChatCompletionOptions): Promise<st
       throw new TranslationError('network', 'Could not reach the translation service');
     }
 
-    const raw = await response.text();
+    let raw: string;
+    try {
+      raw = await response.text();
+    } catch (error) {
+      if (timedOut) {
+        throw new TranslationError('timeout', 'Translation request timed out');
+      }
+      if (signal?.aborted === true || (error instanceof Error && error.name === 'AbortError')) {
+        throw new TranslationError('aborted', 'Translation request was cancelled');
+      }
+      throw new TranslationError('network', 'Could not read the translation response');
+    }
     if (!response.ok) {
       let detail = '';
       try {
@@ -816,7 +827,18 @@ export async function listModels(options: ListModelsOptions): Promise<string[]> 
       throw new TranslationError('network', 'Could not reach the translation service');
     }
 
-    const raw = await response.text();
+    let raw: string;
+    try {
+      raw = await response.text();
+    } catch (error) {
+      if (timedOut) {
+        throw new TranslationError('timeout', 'Translation request timed out');
+      }
+      if (signal?.aborted === true || (error instanceof Error && error.name === 'AbortError')) {
+        throw new TranslationError('aborted', 'Translation request was cancelled');
+      }
+      throw new TranslationError('network', 'Could not read the translation response');
+    }
     if (!response.ok) {
       let detail = '';
       try {

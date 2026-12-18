@@ -161,6 +161,17 @@ describe('translate-settings', () => {
     expect(ctx.modelInput.placeholder).toBe('输入模型 ID');
   });
 
+  it('从一个已配置的服务商切换到另一个时清空旧 API Key', () => {
+    const ctx = setup();
+    ctx.baseUrlInput.value = 'https://api.deepseek.com';
+    ctx.modelInput.value = 'deepseek-chat';
+    ctx.apiKeyInput.value = 'sk-deepseek';
+    ctx.buttonById('openai').click();
+    expect(ctx.baseUrlInput.value).toBe('https://api.openai.com/v1');
+    expect(ctx.apiKeyInput.value).toBe('');
+    expect(ctx.modelInput.value).toBe('');
+  });
+
   it('按 API 地址匹配服务商，同一服务商切换模型仍保持激活', () => {
     const ctx = setup();
     ctx.baseUrlInput.value = 'https://api.deepseek.com/';

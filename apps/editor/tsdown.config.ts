@@ -11,6 +11,9 @@ export default defineConfig({
   minify: true,
   platform: 'browser',
   target: 'es2022',
+  define: {
+    __MDLEAF_LICENSE_API_URL__: JSON.stringify(process.env.MDLEAF_LICENSE_API_URL ?? ''),
+  },
   // 浏览器产物：workspace 依赖与 CodeMirror / KaTeX / highlight.js 全部打进单文件
   deps: {
     alwaysBundle: () => true,

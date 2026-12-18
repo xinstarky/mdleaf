@@ -1,6 +1,6 @@
 import { createNode } from '../ast/create.js';
 import { normalizeLabel } from '../block/lrd.js';
-import { TokenizerStallError } from '../errors.js';
+import { NestingLimitError, TokenizerStallError } from '../errors.js';
 import type {
   DelimiterRule,
   InlinePostProcess,
@@ -54,7 +54,16 @@ interface LinkTail {
 }
 
 export function parseInline(source: InlineSource, config: InlineConfig): Node[] {
-  return resolveList(tokenize(source, config), config, source);
+  return resolveList(tokenize(source, config), config, source, 0);
+}
+
+/**
+ * 行内嵌套（链接 / 图片 / 强调子链表）的解析递归上限。
+ * 与渲染护栏同量级但更保守：materializeSubLists 每层约消耗两帧栈，
+ * 默认 2048 层远低于实测爆栈点（约 4000 层），把裸 RangeError 换成可识别的 NestingLimitError。
+ */
+function inlineDepthLimit(maxNesting: number): number {
+  return Math.min(Math.max(maxNesting * 4, 512), 2048);
 }
 
 interface PostProcessConfig {
@@ -96,20 +105,34 @@ export function applyInlinePostProcesses(tree: Node, config: PostProcessConfig):
  * 先把链接/图片标签的子链表解析完（标签内的强调不能与外层配对），
  * 再决议本层的分隔符，最后解析本层强调产生的子链表。
  */
-function resolveList(list: ItemList, config: InlineConfig, source: InlineSource): Node[] {
-  materializeSubLists(list, config, source);
+function resolveList(
+  list: ItemList,
+  config: InlineConfig,
+  source: InlineSource,
+  depth: number,
+): Node[] {
+  const limit = inlineDepthLimit(config.options.maxNesting);
+  if (depth > limit) {
+    throw new NestingLimitError(`行内嵌套超过上限 ${limit}`);
+  }
+  materializeSubLists(list, config, source, depth);
   resolveEmphasis(list, config.delimiterRules);
-  materializeSubLists(list, config, source);
+  materializeSubLists(list, config, source, depth);
   return buildTree(list, source);
 }
 
-function materializeSubLists(list: ItemList, config: InlineConfig, source: InlineSource): void {
+function materializeSubLists(
+  list: ItemList,
+  config: InlineConfig,
+  source: InlineSource,
+  depth: number,
+): void {
   for (let item = list.head; item !== null; item = item.next) {
     if (item.subList === null || item.node === null) continue;
     const sub = item.subList;
     item.subList = null;
     const node = item.node as ParentNode;
-    node.children = resolveList(sub, config, source);
+    node.children = resolveList(sub, config, source, depth + 1);
     if (node.type === 'image') {
       (node as Image).alt = toPlainText(node.children);
     }

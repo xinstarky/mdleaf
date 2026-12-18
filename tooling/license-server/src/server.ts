@@ -12,6 +12,7 @@ import {
   hashLicenseKey,
   isValidEmail,
   isValidLicenseKey,
+  LICENSE_TOKEN_TTL_MS,
   loadOrCreateDevKey,
   loadPrivateKeyPem,
   normalizeEmail,
@@ -54,6 +55,8 @@ export interface LicenseServerOptions {
   trustProxy?: boolean | undefined;
   /** 可注入时钟（毫秒时间戳），便于测试。 */
   now?: (() => number) | undefined;
+  /** 授权令牌有效期（毫秒）。默认 30 天；有效期内客户端可离线使用。 */
+  tokenTtlMs?: number | undefined;
 }
 
 export interface LicenseServerHandle {
@@ -280,6 +283,7 @@ export async function createServer(options: LicenseServerOptions): Promise<Licen
   const host = options.host ?? DEFAULT_HOST;
   const port = options.port ?? DEFAULT_PORT;
   const now = options.now ?? Date.now;
+  const tokenTtlMs = options.tokenTtlMs ?? LICENSE_TOKEN_TTL_MS;
   const trustProxy = options.trustProxy === true;
   const limiter = new IpRateLimiter(
     options.rateLimitMax ?? DEFAULT_RATE_LIMIT_MAX,
@@ -327,6 +331,7 @@ export async function createServer(options: LicenseServerOptions): Promise<Licen
       email: found.license.email,
       deviceId,
       iat: timestamp,
+      exp: timestamp + tokenTtlMs,
     });
     const devices = store
       .getActiveDevices(found.license.id)
@@ -366,11 +371,22 @@ export async function createServer(options: LicenseServerOptions): Promise<Licen
       sendError(res, 403, 'device_inactive', '本设备未激活或已解绑');
       return;
     }
+    // 每次校验成功都换发新令牌：活跃用户只要定期联网，就不会因令牌过期转入离线宽限
+    const token = signLicenseToken(privateKey, {
+      v: 1,
+      licenseId: found.license.id,
+      email: found.license.email,
+      deviceId,
+      iat: timestamp,
+      exp: timestamp + tokenTtlMs,
+    });
     const devices = store
       .getActiveDevices(found.license.id)
       .map((device) => toPublicDevice(device, deviceId));
     sendJson(res, 200, {
       valid: true,
+      token,
+      tokenExpiresAt: timestamp + tokenTtlMs,
       email: found.license.email,
       licenseId: found.license.id,
       maxDevices: MAX_DEVICES,

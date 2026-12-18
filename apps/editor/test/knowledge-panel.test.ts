@@ -60,14 +60,7 @@ describe('知识面板', () => {
     expect(sectionTitles(body)).toEqual(['当前标签']);
     const chips = [...body.querySelectorAll('.knowledge-chip')];
     expect(chips.map((chip) => chip.textContent)).toEqual(['#tag']);
-    for (const text of [
-      '工作区标签',
-      '反向链接',
-      '无标签',
-      '暂无反向链接',
-      '打开工作区后可查看全部标签与反向链接',
-      '暂无标签与反向链接',
-    ]) {
+    for (const text of ['工作区标签', '反向链接', '无标签', '暂无标签与反向链接']) {
       expect(body.textContent).not.toContain(text);
     }
     expect(body.querySelector('.knowledge-empty-row')).toBeNull();
@@ -88,7 +81,6 @@ describe('知识面板', () => {
     expect(row).not.toBeNull();
     expect(row?.querySelectorAll('.knowledge-empty')).toHaveLength(1);
     expect(row?.querySelector('.knowledge-empty')?.textContent).toBe('暂无标签与反向链接');
-    expect(body.textContent).not.toContain('打开工作区后可查看全部标签与反向链接');
 
     const action = row?.querySelector<HTMLButtonElement>('.knowledge-action');
     expect(action?.textContent).toBe('关系图…');
@@ -163,7 +155,6 @@ describe('知识面板', () => {
     panel.setIndex(null);
     expect(body.querySelector('.knowledge-link-list')).toBeNull();
     expect(sectionTitles(body)).toEqual([]);
-    expect(body.textContent).not.toContain('打开工作区后可查看全部标签与反向链接');
     expect(body.querySelector('.knowledge-empty-row')).not.toBeNull();
     expect(body.querySelector('.knowledge-empty')?.textContent).toBe('暂无标签与反向链接');
 

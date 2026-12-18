@@ -3,6 +3,7 @@ import { ensureTrialStarted } from './helpers.js';
 
 interface FakeFsWindow {
   __fakeWrites?: string[];
+  __fakeWriteStarts?: number[];
   showOpenFilePicker?: () => Promise<unknown[]>;
 }
 
@@ -23,13 +24,16 @@ async function installFakePicker(page: Page, slowWriteMs = 0): Promise<void> {
   await page.addInitScript((delay: number) => {
     const target = window as unknown as FakeFsWindow;
     const writes: string[] = [];
+    const writeStarts: number[] = [];
     target.__fakeWrites = writes;
+    target.__fakeWriteStarts = writeStarts;
     const handle = {
       kind: 'file',
       name: 'note.md',
       getFile: async () => new File(['# seed\n'], 'note.md', { type: 'text/markdown' }),
       createWritable: async () => ({
         write: async (contents: string) => {
+          writeStarts.push(Date.now());
           if (delay > 0) {
             await new Promise((resolve) => setTimeout(resolve, delay));
           }
@@ -161,7 +165,14 @@ test('慢速保存期间的修改会在保存结束后补写', async ({ page }) 
   await editor.click();
   await page.keyboard.press('Control+End');
   await page.keyboard.type('ONE');
-  await page.waitForTimeout(1600);
+  // 等第一次写入真正开始（而不是固定 sleep 赌防抖已触发），此时仍处于 2000ms 的慢写入窗口内
+  await expect
+    .poll(
+      async () =>
+        page.evaluate(() => (window as unknown as FakeFsWindow).__fakeWriteStarts?.length ?? 0),
+      { timeout: 5000 },
+    )
+    .toBe(1);
   await page.keyboard.type('TWO');
 
   await expect.poll(async () => (await fakeWrites(page)).length, { timeout: 8000 }).toBe(2);

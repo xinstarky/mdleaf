@@ -308,6 +308,26 @@ describe('ai-chat', () => {
     expect(request[1]?.content).toBe('新的问题');
   });
 
+  it('resetForDocumentSwitch 清空历史并刷新文档名，后续请求不携带旧对话', async () => {
+    const ctx = setup();
+    ctx.setDocName('A.md');
+    ctx.inputEl.value = 'A 的问题';
+    await ctx.controller.send();
+    expect(ctx.messagesEl.textContent).toContain('A 的问题');
+
+    ctx.setDocName('B.md');
+    ctx.controller.resetForDocumentSwitch();
+    expect(ctx.messagesEl.childElementCount).toBe(0);
+    expect(ctx.docNameEl.textContent).toBe('B.md');
+    expect(ctx.clearButton.disabled).toBe(true);
+
+    ctx.inputEl.value = 'B 的问题';
+    await ctx.controller.send();
+    const sent = ctx.stream.mock.calls.at(-1)?.[0] ?? [];
+    expect(sent.map((message) => message.role)).toEqual(['system', 'user']);
+    expect(JSON.stringify(sent)).not.toContain('A 的问题');
+  });
+
   it('clear 中止请求并清空消息与历史', async () => {
     const ctx = setup();
     let signal: AbortSignal | undefined;

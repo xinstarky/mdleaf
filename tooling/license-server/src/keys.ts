@@ -32,12 +32,20 @@ const LICENSE_TOKEN_PREFIX: string = 'mdlf';
 const LICENSE_KEY_REGEX: RegExp = /^MDLF(?:-[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{4}){4}$/;
 const EMAIL_REGEX: RegExp = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
+/** 授权令牌默认有效期：30 天。客户端在有效期内可离线使用，联网校验会换取新令牌。 */
+const LICENSE_TOKEN_TTL_DAYS: number = 30;
+
+/** 授权令牌默认有效期（毫秒）。 */
+export const LICENSE_TOKEN_TTL_MS: number = LICENSE_TOKEN_TTL_DAYS * 24 * 60 * 60 * 1000;
+
 export interface LicenseTokenPayload {
   v: 1;
   licenseId: string;
   email: string;
   deviceId: string;
   iat: number;
+  /** 过期时间（毫秒时间戳）；旧令牌没有该字段，由客户端按签发/校验时间推导。 */
+  exp?: number;
 }
 
 export interface DecodedLicenseToken {
@@ -249,7 +257,9 @@ export function decodeLicenseToken(token: string): DecodedLicenseToken | null {
     typeof candidate.licenseId !== 'string' ||
     typeof candidate.email !== 'string' ||
     typeof candidate.deviceId !== 'string' ||
-    typeof candidate.iat !== 'number'
+    typeof candidate.iat !== 'number' ||
+    (candidate.exp !== undefined &&
+      (typeof candidate.exp !== 'number' || !Number.isFinite(candidate.exp) || candidate.exp <= 0))
   ) {
     return null;
   }
@@ -259,14 +269,20 @@ export function decodeLicenseToken(token: string): DecodedLicenseToken | null {
     email: candidate.email,
     deviceId: candidate.deviceId,
     iat: candidate.iat,
+    ...(candidate.exp !== undefined ? { exp: candidate.exp } : {}),
   };
   return { payload, signedBytes, signature };
 }
 
-/** 使用公钥 PEM 或 KeyObject 验证令牌签名与 payload 结构。 */
-export function verifyLicenseToken(publicKey: KeyObject | string, token: string): boolean {
+/** 使用公钥 PEM 或 KeyObject 验证令牌签名、payload 结构与过期时间。 */
+export function verifyLicenseToken(
+  publicKey: KeyObject | string,
+  token: string,
+  nowMs: number = Date.now(),
+): boolean {
   const decoded = decodeLicenseToken(token);
   if (!decoded) return false;
+  if (decoded.payload.exp !== undefined && nowMs >= decoded.payload.exp) return false;
   try {
     const key = typeof publicKey === 'string' ? createPublicKey(publicKey) : publicKey;
     return verify('sha256', decoded.signedBytes, key, decoded.signature);

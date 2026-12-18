@@ -154,8 +154,11 @@ export class LicenseStore {
     if (dbPath !== ':memory:') {
       mkdirSync(dirname(dbPath), { recursive: true });
     }
-    this.db = new DatabaseSync(dbPath);
+    // CLI 与服务端可能同时访问同一数据库文件（发码/吊销/解绑与在线激活并发），
+    // 设置 busy timeout 让写入排队等待而不是立刻抛 SQLITE_BUSY；WAL 提升读写并发
+    this.db = new DatabaseSync(dbPath, { timeout: 5000 });
     this.db.exec('PRAGMA foreign_keys = ON;');
+    if (dbPath !== ':memory:') this.db.exec('PRAGMA journal_mode = WAL;');
     this.db.exec(SCHEMA_SQL);
   }
 
@@ -218,7 +221,8 @@ export class LicenseStore {
   listLicenses(options: ListLicensesOptions = {}): LicenseSummary[] {
     const select = `
       SELECT l.*,
-        (SELECT COUNT(*) FROM devices d WHERE d.license_id = l.id AND d.released_at IS NULL) AS active_devices
+        (SELECT COUNT(*) FROM devices d WHERE d.license_id = l.id AND d.released_at IS NULL
+           AND l.status = 'active') AS active_devices
       FROM licenses l
     `;
     let rows: RawRow[];
@@ -238,24 +242,29 @@ export class LicenseStore {
   /** 吊销匹配邮箱（及可选授权码哈希）的全部 active 授权，返回本次被吊销的记录。 */
   revokeLicenses(options: RevokeLicensesOptions): LicenseRecord[] {
     const revokedAt = isoNow(options.now);
-    const active = this.listActiveLicensesByEmail(options.email).filter(
-      (license) => options.keyHash === undefined || license.keyHash === options.keyHash,
-    );
-    if (active.length === 0) return [];
-    const update = this.db.prepare(
-      "UPDATE licenses SET status = 'revoked', revoked_at = ? WHERE id = ? AND status = 'active'",
-    );
+    // 查询与更新放在同一个写事务里：先 SELECT 再 BEGIN 会在并发吊销时把已被别人
+    // 吊销的记录也算进返回值，与实际 changes 不一致
     this.db.exec('BEGIN IMMEDIATE');
     try {
+      const active = this.listActiveLicensesByEmail(options.email).filter(
+        (license) => options.keyHash === undefined || license.keyHash === options.keyHash,
+      );
+      const update = this.db.prepare(
+        "UPDATE licenses SET status = 'revoked', revoked_at = ? WHERE id = ? AND status = 'active'",
+      );
+      const revoked: LicenseRecord[] = [];
       for (const license of active) {
-        update.run(revokedAt, license.id);
+        const result = update.run(revokedAt, license.id);
+        if (Number(result.changes) > 0) {
+          revoked.push({ ...license, status: 'revoked' as const, revokedAt });
+        }
       }
       this.db.exec('COMMIT');
+      return revoked;
     } catch (error) {
       this.db.exec('ROLLBACK');
       throw error;
     }
-    return active.map((license) => ({ ...license, status: 'revoked' as const, revokedAt }));
   }
 
   /** 列出某授权下的全部设备（含已释放），按激活先后排序。 */
@@ -397,31 +406,35 @@ export class LicenseStore {
   /** 按邮箱释放设备名额（可指定 deviceId 或释放全部）；返回本次实际释放的 deviceId 列表。 */
   releaseDevices(options: ReleaseDevicesOptions): string[] {
     const timestamp = isoNow(options.now);
-    const active = this.db
-      .prepare(
-        `SELECT d.id, d.device_id
-         FROM devices d JOIN licenses l ON l.id = d.license_id
-         WHERE l.email = ? AND d.released_at IS NULL
-         ORDER BY d.id ASC`,
-      )
-      .all(options.email) as RawRow[];
-    const targets = active.filter((row) => {
-      if (options.all === true) return true;
-      if (options.deviceId !== undefined) return asString(row.device_id) === options.deviceId;
-      return false;
-    });
-    if (targets.length === 0) return [];
-    const update = this.db.prepare('UPDATE devices SET released_at = ? WHERE id = ?');
+    // 同上：查询与释放同处一个写事务，返回值只包含本次真正被更新的设备
     this.db.exec('BEGIN IMMEDIATE');
     try {
+      const active = this.db
+        .prepare(
+          `SELECT d.id, d.device_id
+           FROM devices d JOIN licenses l ON l.id = d.license_id
+           WHERE l.email = ? AND d.released_at IS NULL
+           ORDER BY d.id ASC`,
+        )
+        .all(options.email) as RawRow[];
+      const targets = active.filter((row) => {
+        if (options.all === true) return true;
+        if (options.deviceId !== undefined) return asString(row.device_id) === options.deviceId;
+        return false;
+      });
+      const update = this.db.prepare(
+        'UPDATE devices SET released_at = ? WHERE id = ? AND released_at IS NULL',
+      );
+      const released: string[] = [];
       for (const row of targets) {
-        update.run(timestamp, Number(row.id));
+        const result = update.run(timestamp, Number(row.id));
+        if (Number(result.changes) > 0) released.push(asString(row.device_id));
       }
       this.db.exec('COMMIT');
+      return released;
     } catch (error) {
       this.db.exec('ROLLBACK');
       throw error;
     }
-    return targets.map((row) => asString(row.device_id));
   }
 }

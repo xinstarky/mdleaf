@@ -351,4 +351,31 @@ describe('增量解析随机测试（核心）', () => {
       doc = next;
     }
   });
+
+  it('追加文字可能让保留块懒续行时，增量与整篇逐字节一致', () => {
+    for (const base of ['para\n***', '> a\n---', '- a\n***', 'a\n===']) {
+      const next = `${base}x`;
+      const incremental = createProcessor();
+      incremental.parse(base);
+      const incTree = incremental.run(
+        incremental.parseIncremental(next, { start: base.length, oldEnd: base.length }),
+      );
+      const reference = createProcessor();
+      const refTree = reference.parse(next);
+      expect(incremental.render(incTree), JSON.stringify(next)).toBe(reference.render(refTree));
+    }
+  });
+
+  it('仅 CR 换行的文档，增量解析行号与整篇一致', () => {
+    const base = 'a\r\rb\r\r';
+    const next = `${base}c`;
+    const incremental = createProcessor();
+    incremental.parse(base);
+    const incTree = incremental.parseIncremental(next, {
+      start: base.length,
+      oldEnd: base.length,
+    });
+    const refTree = createProcessor().parse(next);
+    expect(shapeOf(incTree)).toEqual(shapeOf(refTree));
+  });
 });

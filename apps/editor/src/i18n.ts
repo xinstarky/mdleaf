@@ -30,10 +30,6 @@ const EN: Record<string, string> = {
   '已创建工作区：{name}': 'Workspace created: {name}',
   打开工作区失败: 'Could not open workspace',
   请输入工作区名称: 'Please enter a workspace name',
-  工作区名称无效: 'Invalid workspace name',
-  '工作区名称不能以空格或 . 结尾': 'Workspace name cannot end with a space or dot',
-  工作区名称包含非法字符: 'Workspace name contains invalid characters',
-  '该位置已存在同名文件夹：{name}': 'A folder with the same name already exists here: {name}',
   不能选择磁盘根目录或用户主目录作为工作区:
     'Cannot use a drive root or the home directory as a workspace',
   '打开文件夹…': 'Open folder…',
@@ -156,7 +152,6 @@ const EN: Record<string, string> = {
   预览: 'Preview',
   筛选标题: 'Filter headings',
   文档信息: 'Document info',
-  暂无文档信息: 'No document info',
   添加文档信息: 'Add document info',
   标签: 'Tags',
   日期: 'Date',
@@ -238,9 +233,6 @@ const EN: Record<string, string> = {
   '用 KaTeX 渲染 $…$ 与 $$…$$': 'Render $…$ and $$…$$ with KaTeX',
   '渲染 ```mermaid 代码块': 'Render ```mermaid blocks',
   编辑与预览互相跟随当前位置: 'Keep the editor and preview in sync',
-  显示大纲: 'Show outline',
-  在左侧显示标题树与文档信息: 'Show the heading tree and document info on the left',
-  '隐藏顶栏、标签栏、大纲与状态栏': 'Hide the toolbar, tab bar, outline and status bar',
   安全: 'Security',
   '关闭时 HTML 会转义显示。仅在信任文档内容时开启。':
     'Raw HTML is escaped when off. Enable only for trusted documents.',
@@ -310,8 +302,6 @@ const EN: Record<string, string> = {
   调整侧栏宽度: 'Resize sidebar',
   '拖动调整宽度，双击恢复': 'Drag to resize; double-click to reset',
   '尚未保存到文件，点击保存 (Ctrl+S)': 'Not saved to a file yet — click to save (Ctrl+S)',
-  '切换 GFM 扩展': 'Toggle GFM extensions',
-  切换滚动同步: 'Toggle scroll sync',
   搜索命令: 'Search commands',
   命令列表: 'Command list',
   关闭设置: 'Close settings',
@@ -336,7 +326,6 @@ const EN: Record<string, string> = {
   插入图片: 'Insert image',
   插入表格: 'Insert table',
   '查找与替换 (Ctrl+F / Ctrl+H)': 'Find & replace (Ctrl+F / Ctrl+H)',
-  '快捷键 (Ctrl+/)': 'Keyboard shortcuts (Ctrl+/)',
   '关闭标签页 (Ctrl+W)': 'Close tab (Ctrl+W)',
   '新建标签页 (Ctrl+T)': 'New tab (Ctrl+T)',
 
@@ -684,7 +673,6 @@ const EN: Record<string, string> = {
   调整面板宽度: 'Resize panel',
   输入问题: 'Enter a question',
   发送: 'Send',
-  请输入问题: 'Enter a question',
   'AI 提示词模板': 'AI prompt template',
   '关闭 AI 提示词模板': 'Close AI prompt template',
   '选择模板后会以当前选区（无选区时为全文）作为输入，结果支持流式输出、差异对比与确认应用。':
@@ -903,7 +891,6 @@ const EN: Record<string, string> = {
   '已导出 {html} 个 HTML、{pdf} 个 PDF': 'Exported {html} HTML and {pdf} PDF files',
   '{count} 个文件导出失败': '{count} files failed to export',
   '批量导出失败：{error}': 'Batch export failed: {error}',
-  导出文件夹选择已取消: 'Folder selection for export was cancelled',
 
   // ---------- 许可与激活 ----------
   许可: 'License',
@@ -939,6 +926,8 @@ const EN: Record<string, string> = {
   '同一授权最多可在 {max} 台设备上同时激活':
     'One license can be active on up to {max} devices at the same time',
   '本地授权信息无效，请重新激活': 'Stored license is invalid; please activate again',
+  '授权离线校验已过期，请联网后重新校验':
+    'Offline license check has expired; connect to the internet to verify again',
   '无法打开购买页面：{error}': 'Could not open the purchase page: {error}',
   授权码或邮箱不正确: 'Incorrect license key or email',
   '该授权已绑定 {max} 台设备，请先解绑其中一台':
@@ -970,9 +959,7 @@ const EN: Record<string, string> = {
   无标签: 'No tags',
   工作区标签: 'Workspace tags',
   反向链接: 'Backlinks',
-  暂无反向链接: 'No backlinks',
   暂无标签与反向链接: 'No tags or backlinks',
-  打开工作区后可查看全部标签与反向链接: 'Open a workspace to see all tags and backlinks',
   '关系图…': 'Graph…',
   知识关系图: 'Knowledge graph',
   '知识关系图…': 'Knowledge graph…',

@@ -198,4 +198,27 @@ describe('导出物的 CSP', () => {
     expect(html).toContain('onerror="window.__pwned=1"');
     expect(await policyOf(html)).not.toMatch(/script-src/u);
   });
+
+  it('按界面语言输出文档 lang 与目录标题', async () => {
+    const zh = await standaloneHtml('标题', preview(), undefined, 'default', {
+      includeToc: true,
+    });
+    expect(zh).toContain('<html lang="zh-CN">');
+    expect(zh).toContain('<strong>目录</strong>');
+
+    const en = await standaloneHtml(
+      'Title',
+      preview(),
+      undefined,
+      'default',
+      { includeToc: true },
+      'en',
+    );
+    expect(en).toContain('<html lang="en">');
+    expect(en).toContain('<strong>Contents</strong>');
+    expect(en).not.toContain('目录');
+    expect(buildExportDocument('T', '<main>x</main>', undefined, undefined, 'en')).toContain(
+      '<html lang="en">',
+    );
+  });
 });

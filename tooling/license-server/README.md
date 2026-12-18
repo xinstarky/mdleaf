@@ -5,7 +5,7 @@
 - 无任何第三方依赖，仅使用 Node 内置模块（`node:http`、`node:sqlite`、`node:crypto`、`node:util`）。
 - 源码为 TypeScript，由 Node 原生类型擦除直接运行（要求 Node 22.18+ / 24+ / 26+，无需构建步骤）。
 - 服务端只保存授权码的 SHA-256 哈希，不保存授权码明文；明文仅在 `issue` 时输出一次。
-- 绑定邮箱，同一授权最多 **2 台设备**同时激活；激活成功签发 ECDSA P-256 令牌，客户端可离线验签。
+- 绑定邮箱，同一授权最多 **2 台设备**同时激活；激活成功签发 ECDSA P-256 令牌（默认 30 天有效，`validate` 成功会换发新令牌），客户端可离线验签，并在启动时与运行期间定期联网复核。
 
 ## 目录结构
 
@@ -93,7 +93,7 @@ LICENSE_DEV_KEY=1 node tooling/license-server/src/server.ts
 
 ```bash
 # 发码（明文授权码仅输出这一次，请立即发给用户）
-node tooling/license-server/src/cli.ts issue --email user@example.com --note "淘宝订单 #123"
+node tooling/license-server/src/cli.ts issue --email user@example.com --note "订单号 #123"
 
 # 列出授权（可按邮箱过滤）
 node tooling/license-server/src/cli.ts list --email user@example.com
@@ -189,7 +189,7 @@ node tooling/license-server/src/cli.ts --db /var/lib/mdleaf/licenses.db list --j
 
 - 算法：ECDSA P-256（prime256v1）+ SHA-256，签名格式 DER。
 - 令牌：`mdlf.<base64url(UTF-8 JSON payload)>.<base64url(DER 签名)>`，base64url 无 padding。
-- payload：`{ "v": 1, "licenseId": "lic_xxx", "email": "规范化邮箱", "deviceId": "设备 id", "iat": 毫秒时间戳 }`。
+- payload：`{ "v": 1, "licenseId": "lic_xxx", "email": "规范化邮箱", "deviceId": "设备 id", "iat": 毫秒时间戳, "exp": 过期毫秒时间戳 }`。令牌默认有效期 30 天（`LICENSE_TOKEN_TTL_MS`，测试可用 `tokenTtlMs` 覆盖）；`validate` 每次成功都会换发新令牌（响应含 `token` 与 `tokenExpiresAt`），客户端据此支持离线使用并在到期后转入只读。
 - **签名对象**：payload 的 UTF-8 JSON 字节（即 base64url 解码后的 `payloadBytes`，包含字段顺序 `v, licenseId, email, deviceId, iat`）。
 - 客户端验签（WebCrypto）：
 
@@ -211,29 +211,49 @@ const ok = await crypto.subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, key, s
 
 ## 5. 客户端配置
 
-`apps/editor/src/license-config.ts`：
+客户端配置位于 `apps/editor/src/license-config.ts`：
 
-```ts
-export const LICENSE_API_URL = 'https://license.example.com'; // 正式 HTTPS 地址
-export const LICENSE_PUBLIC_KEY = '-----BEGIN PUBLIC KEY-----\n...'; // 由 generate-keys.mjs --sync-client 写入
-```
-
-修改 `LICENSE_API_URL` 为正式 HTTPS 域名后重新构建客户端。公钥通过 `generate-keys.mjs --sync-client` 自动写入 `LICENSE_PUBLIC_KEY`。
+- `LICENSE_API_URL`：正式 HTTPS 授权服务地址。**应使用自有域名**（如 `https://license.example.com`），不要使用裸 IP：受信任证书通常签发给域名，裸 IP 证书有效期极短，且更换服务器 IP 会让已发布客户端全部无法校验。部署时推荐用构建环境变量 `MDLEAF_LICENSE_API_URL=https://你的域名` 覆盖（`apps/editor/tsdown.config.ts` 在构建时注入），或直接修改 `apps/editor/src/license-config.ts` 后重新构建客户端；更换地址后旧客户端仍需联网迁移或发新版。
+- `LICENSE_PUBLIC_KEY`：由 `generate-keys.mjs --sync-client` 自动写入。
 
 ## 6. 部署建议（Nginx + HTTPS）
 
 1. 服务器安装 Node 22.18+（或 24/26），把私钥文件放到仅服务用户可读的位置（权限 0600），数据库放到如 `/var/lib/mdleaf/licenses.db`。
 2. 服务仅监听 `127.0.0.1:8787`（默认），由 Nginx 终止 TLS 并反向代理。
 3. 用 systemd 等守护进程管理并设置环境变量（至少 `LICENSE_DB_PATH` 绝对路径、`LICENSE_PRIVATE_KEY_PATH`、`LICENSE_TRUST_PROXY=1`）。
-4. Nginx 示例：
+4. systemd 单元示例：
+
+```ini
+[Unit]
+Description=Mdleaf License Server
+After=network.target
+
+[Service]
+Type=simple
+User=mdleaf
+WorkingDirectory=/opt/mdleaf
+Environment=LICENSE_HOST=127.0.0.1
+Environment=LICENSE_PORT=8787
+Environment=LICENSE_DB_PATH=/var/lib/mdleaf/licenses.db
+Environment=LICENSE_PRIVATE_KEY_PATH=/etc/mdleaf/private.pem
+Environment=LICENSE_TRUST_PROXY=1
+ExecStart=/usr/bin/node /opt/mdleaf/tooling/license-server/src/server.ts
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target
+```
+
+5. Nginx 示例（证书路径与 `server_name` 按实际域名或 IP 填写）：
 
 ```nginx
 server {
     listen 443 ssl http2;
-    server_name license.example.com;
+    server_name _;
 
-    ssl_certificate     /etc/letsencrypt/live/license.example.com/fullchain.pem;
-    ssl_certificate_key /etc/letsencrypt/live/license.example.com/privkey.pem;
+    ssl_certificate     /etc/ssl/mdleaf/fullchain.pem;
+    ssl_certificate_key /etc/ssl/mdleaf/privkey.pem;
 
     location / {
         proxy_pass http://127.0.0.1:8787;
@@ -246,13 +266,13 @@ server {
 
 server {
     listen 80;
-    server_name license.example.com;
+    server_name _;
     return 301 https://$host$request_uri;
 }
 ```
 
-5. 健康检查：`curl https://license.example.com/health` 应返回 `{"ok":true}`。
-6. 定期备份数据库文件；私钥离线备份，切勿放入代码仓库或公开渠道。若私钥泄露，立即用 `generate-keys.mjs --force` 轮换密钥并重新发布携带新公钥的客户端。
+6. 健康检查：`curl https://<授权服务地址>/health` 应返回 `{"ok":true}`。
+7. 定期备份数据库文件；私钥离线备份，切勿放入代码仓库或公开渠道。若私钥泄露，立即用 `generate-keys.mjs --force` 轮换密钥并重新发布携带新公钥的客户端。
 
 ## 7. 测试
 

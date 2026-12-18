@@ -12,6 +12,7 @@ import {
   slugify,
   standard,
   toc,
+  wikilink,
 } from '@mdleaf/plugins';
 import { describe, expect, it } from 'vitest';
 
@@ -366,5 +367,36 @@ describe('math 容器与跨行', () => {
   it('行内公式不能跨行', () => {
     const output = render('a $x\ny$ b\n');
     expect(output).not.toContain('data-tex');
+  });
+});
+
+describe('病态输入与安全回归', () => {
+  it('未闭合行内公式不会退化为 O(n²)', () => {
+    const processor = createProcessor({ plugins: [math()] });
+    const started = Date.now();
+    expect(processor.toHtml('$a '.repeat(12_000))).toContain('$a');
+    expect(Date.now() - started).toBeLessThan(3000);
+  });
+
+  it('未闭合双链不会退化为 O(n²)', () => {
+    const processor = createProcessor({ plugins: [wikilink()] });
+    const started = Date.now();
+    expect(processor.toHtml('[['.repeat(16_000))).toContain('[[');
+    expect(Date.now() - started).toBeLessThan(3000);
+  });
+
+  it('分隔线 + # 标题 + 分隔线不被误判为空 frontmatter', () => {
+    const processor = createProcessor({ plugins: [frontmatter()] });
+    const html = processor.toHtml('---\n# 标题\n---\n');
+    expect(html).toContain('<h1>标题</h1>');
+  });
+
+  it('frontmatter 的 __proto__ 等键不会改写结果对象原型', () => {
+    const processor = createProcessor({ plugins: [frontmatter()] });
+    const tree = processor.run(processor.parse('---\n__proto__: x\ntitle: ok\n---\n'));
+    const fm = extractFrontmatter(tree);
+    expect(fm?.fields.title).toBe('ok');
+    expect(Object.hasOwn(fm?.fields ?? {}, '__proto__')).toBe(false);
+    expect(Object.getPrototypeOf(fm?.fields ?? {})).toBe(Object.prototype);
   });
 });

@@ -252,8 +252,9 @@ class ProcessorImpl implements Processor {
     for (const transform of this.resolved!.transforms) {
       const next = transform(current, ctx);
       if (next !== undefined && next !== current) {
-        // 换树：把 env 关联迁移过去，否则后续 render / 增量恢复会找不到上下文
-        this.envs.delete(current);
+        // 换树：把 env 关联到新树，否则后续 render 会找不到上下文；
+        // 旧树也保留映射——增量缓存与 diagnostics 以解析树（incrementalState.root）为准，
+        // transform 返回的新树只是渲染视图，不应替换解析树。
         this.envs.set(next, env);
         current = next;
       }

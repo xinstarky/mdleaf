@@ -32,6 +32,20 @@ describe('findFrontmatterBlock / parseFrontmatter', () => {
     ]);
   });
 
+  it('开头有注释或空行时仍识别 frontmatter，不重复插入空块', () => {
+    const withComment = '---\n# 说明\ntitle: 手册\n---\n\n正文\n';
+    expect(parseFrontmatter(withComment)?.fields).toEqual([
+      { key: 'title', kind: 'text', value: '手册' },
+    ]);
+    expect(ensureFrontmatter(withComment)).toBe(withComment);
+    const withBlank = '---\n\ntitle: 手册\n---\n';
+    expect(parseFrontmatter(withBlank)?.fields).toEqual([
+      { key: 'title', kind: 'text', value: '手册' },
+    ]);
+    // 普通分隔线包围的标题不应误判为 frontmatter
+    expect(parseFrontmatter('---\n# 标题\n---\n')).toBeNull();
+  });
+
   it('空块被识别且没有字段', () => {
     const parsed = parseFrontmatter('---\n---\n\nbody');
     expect(parsed?.block.body).toBe('');

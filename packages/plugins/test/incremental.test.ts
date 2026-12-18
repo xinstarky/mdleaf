@@ -20,6 +20,12 @@ function assertSame(
   expect(validateTree(tree)).toEqual([]);
 }
 
+function firstDiff(a: string, b: string): number {
+  let index = 0;
+  while (index < a.length && index < b.length && a[index] === b[index]) index += 1;
+  return index;
+}
+
 const EDIT_PLUGINS = () => [gfm(), headingIds(), toc(), container(), footnote(), math()];
 
 describe('增量解析', () => {
@@ -242,6 +248,38 @@ describe('脚注增量一致性与位置（S6 任务5）', () => {
     expect(section.type).toBe('footnotes');
     expect(section.data?.synthetic).toBe(true);
     expect(section.position.start.offset).toBe(section.position.end.offset);
+  });
+
+  it('脚注文档的增量编辑确实走增量路径，不因定义表被清空退回全量解析', () => {
+    const base = '正文[^a] 引用。\n\n[^a]: 说明文字。\n\n尾段\n';
+    const cases = [
+      base.replace('尾段', '尾段改'),
+      `${base}\n补充段落\n`,
+      `${base}\n第二段[^a] 再引用。\n`,
+    ];
+    for (const next of cases) {
+      const incremental = createProcessor({ plugins: [footnote()] });
+      incremental.toHtml(base);
+      const editStart = firstDiff(base, next);
+      const html = incremental.toHtmlIncremental(next, {
+        start: editStart,
+        oldEnd: base.length,
+      });
+      expect(incremental.incrementalStats.incrementalParses).toBe(1);
+      expect(incremental.incrementalStats.fullParses).toBe(0);
+      expect(incremental.incrementalStats.reusedBlocks).toBeGreaterThanOrEqual(2);
+      expect(html).toBe(createProcessor({ plugins: [footnote()] }).toHtml(next));
+    }
+
+    // 改动定义正文时切点落在文档首块之前，允许退回全量解析，但输出必须一致
+    const defNext = base.replace('说明文字', '说明文字改');
+    const defProcessor = createProcessor({ plugins: [footnote()] });
+    defProcessor.toHtml(base);
+    const defHtml = defProcessor.toHtmlIncremental(defNext, {
+      start: firstDiff(base, defNext),
+      oldEnd: base.length,
+    });
+    expect(defHtml).toBe(createProcessor({ plugins: [footnote()] }).toHtml(defNext));
   });
 });
 
