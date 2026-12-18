@@ -87,19 +87,17 @@ export function createFrontmatterForm(options: FrontmatterFormOptions): Frontmat
   };
 
   const buildEmpty = (): void => {
-    const empty = document.createElement('p');
-    empty.className = 'frontmatter-empty';
-    empty.textContent = t('暂无文档信息');
+    // 空状态只保留一个紧凑按钮，不再显示占位文案
     const button = document.createElement('button');
     button.type = 'button';
-    button.className = 'frontmatter-action';
-    button.textContent = t('添加文档信息');
+    button.className = 'frontmatter-action frontmatter-action-empty';
+    button.textContent = `＋ ${t('添加文档信息')}`;
     button.addEventListener('click', () => {
       const next = ensureFrontmatter(options.getMarkdown());
       options.applyMarkdown(next);
       renderNow(next);
     });
-    container.replaceChildren(empty, button);
+    container.replaceChildren(button);
   };
 
   const buildForm = (parsed: ParsedFrontmatter): void => {
@@ -180,12 +178,15 @@ export function createFrontmatterForm(options: FrontmatterFormOptions): Frontmat
       dl.append(dt, dd);
     }
 
-    // 新增自定义字段
-    const newDt = document.createElement('dt');
-    newDt.textContent = t('添加字段');
-    const newDd = document.createElement('dd');
+    // 新增自定义字段：默认收起，点击小按钮展开
+    const toggle = document.createElement('button');
+    toggle.type = 'button';
+    toggle.className = 'frontmatter-add-toggle';
+    toggle.setAttribute('aria-expanded', 'false');
+    toggle.textContent = `＋ ${t('添加字段')}`;
     const addRow = document.createElement('div');
     addRow.className = 'frontmatter-add-row';
+    addRow.hidden = true;
     const keyInput = createInput('frontmatter-new-key', t('字段名'), '');
     const valueInput = createInput('frontmatter-new-value', t('字段值'), '');
     const addButton = document.createElement('button');
@@ -218,6 +219,12 @@ export function createFrontmatterForm(options: FrontmatterFormOptions): Frontmat
       valueInput.value = '';
     };
 
+    toggle.addEventListener('click', () => {
+      const expanding = addRow.hidden;
+      addRow.hidden = !expanding;
+      toggle.setAttribute('aria-expanded', String(expanding));
+      if (expanding) keyInput.focus();
+    });
     addButton.addEventListener('click', commitAdd);
     valueInput.addEventListener('keydown', (event) => {
       if (event.key !== 'Enter') return;
@@ -226,10 +233,7 @@ export function createFrontmatterForm(options: FrontmatterFormOptions): Frontmat
     });
 
     addRow.append(keyInput, valueInput, addButton);
-    newDd.append(addRow);
-    dl.append(newDt, newDd);
-
-    container.replaceChildren(dl);
+    container.replaceChildren(dl, toggle, addRow);
   };
 
   const renderNow = (markdown: string): void => {

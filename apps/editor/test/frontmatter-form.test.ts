@@ -34,16 +34,18 @@ function dispatchChange(input: HTMLInputElement, value: string): void {
 }
 
 describe('frontmatter-form 空状态', () => {
-  it('无 frontmatter 时显示提示与添加按钮，点击后创建空块并渲染表单', () => {
+  it('无 frontmatter 时只显示添加按钮，点击后创建空块并渲染表单', () => {
     const { container, form, applyMarkdown, getMarkdown } = setup('# Hello');
     form.render('# Hello');
-    expect(container.querySelector('.frontmatter-empty')?.textContent).toBe('暂无文档信息');
+    expect(container.querySelector('.frontmatter-empty')).toBeNull();
+    expect(container.childElementCount).toBe(1);
     const button = container.querySelector<HTMLButtonElement>('.frontmatter-action');
-    expect(button?.textContent).toBe('添加文档信息');
+    expect(button?.classList.contains('frontmatter-action-empty')).toBe(true);
+    expect(button?.textContent).toBe('＋ 添加文档信息');
     button?.click();
     expect(applyMarkdown).toHaveBeenCalledTimes(1);
     expect(getMarkdown()).toBe('---\n---\n\n# Hello');
-    expect(container.querySelector('.frontmatter-empty')).toBeNull();
+    expect(container.querySelector('.frontmatter-action')).toBeNull();
     expect(container.querySelector('[data-frontmatter-field="title"]')).not.toBeNull();
     expect(container.querySelector('[data-frontmatter-field="tags"]')).not.toBeNull();
     expect(container.querySelector('[data-frontmatter-field="date"]')).not.toBeNull();
@@ -132,9 +134,30 @@ describe('frontmatter-form 编辑字段', () => {
     expect(getMarkdown()).toContain('keywords:');
   });
 
-  it('添加新自定义字段：非法 key 不应用并提示，合法 key 写入后清空输入', () => {
+  it('新增字段行默认收起，点击展开按钮后显示并聚焦，再次点击收起', () => {
+    const { container, form } = setup(doc);
+    form.render(doc);
+    const toggle = container.querySelector<HTMLButtonElement>('.frontmatter-add-toggle')!;
+    const addRow = container.querySelector<HTMLDivElement>('.frontmatter-add-row')!;
+    const keyInput = container.querySelector<HTMLInputElement>('.frontmatter-new-key')!;
+    expect(toggle.textContent).toBe('＋ 添加字段');
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    expect(addRow.hidden).toBe(true);
+
+    toggle.click();
+    expect(addRow.hidden).toBe(false);
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    expect(document.activeElement).toBe(keyInput);
+
+    toggle.click();
+    expect(addRow.hidden).toBe(true);
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+  });
+
+  it('添加新自定义字段：非法 key 不应用并提示，合法 key 写入后收起并清空输入', () => {
     const { container, form, applyMarkdown, notify, getMarkdown } = setup(doc);
     form.render(doc);
+    container.querySelector<HTMLButtonElement>('.frontmatter-add-toggle')!.click();
     const keyInput = container.querySelector<HTMLInputElement>('.frontmatter-new-key')!;
     const valueInput = container.querySelector<HTMLInputElement>('.frontmatter-new-value')!;
     const addButton = container.querySelector<HTMLButtonElement>('.frontmatter-add')!;
@@ -147,12 +170,24 @@ describe('frontmatter-form 编辑字段', () => {
       '字段名无效：请使用字母、数字、下划线、点或短横线',
       'error',
     );
+    expect(container.querySelector<HTMLDivElement>('.frontmatter-add-row')!.hidden).toBe(false);
+    expect(container.querySelector('.frontmatter-add-toggle')?.getAttribute('aria-expanded')).toBe(
+      'true',
+    );
 
     keyInput.value = 'category';
     valueInput.value = 'Tech';
     valueInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
     expect(applyMarkdown).toHaveBeenCalledTimes(1);
     expect(getMarkdown()).toContain('category: Tech');
+
+    // 添加成功后重新渲染为收起状态
+    const freshRow = container.querySelector<HTMLDivElement>('.frontmatter-add-row')!;
+    expect(freshRow.hidden).toBe(true);
+    expect(container.querySelector('.frontmatter-add-toggle')?.getAttribute('aria-expanded')).toBe(
+      'false',
+    );
+    container.querySelector<HTMLButtonElement>('.frontmatter-add-toggle')!.click();
     const freshKey = container.querySelector<HTMLInputElement>('.frontmatter-new-key')!;
     const freshValue = container.querySelector<HTMLInputElement>('.frontmatter-new-value')!;
     expect(freshKey).not.toBe(keyInput);
@@ -163,6 +198,7 @@ describe('frontmatter-form 编辑字段', () => {
   it('添加与保留字段同名的键时更新旧值', () => {
     const { container, form, getMarkdown } = setup(doc);
     form.render(doc);
+    container.querySelector<HTMLButtonElement>('.frontmatter-add-toggle')!.click();
     const keyInput = container.querySelector<HTMLInputElement>('.frontmatter-new-key')!;
     const valueInput = container.querySelector<HTMLInputElement>('.frontmatter-new-value')!;
     const addButton = container.querySelector<HTMLButtonElement>('.frontmatter-add')!;

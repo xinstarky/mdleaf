@@ -964,6 +964,7 @@ const EN: Record<string, string> = {
   工作区标签: 'Workspace tags',
   反向链接: 'Backlinks',
   暂无反向链接: 'No backlinks',
+  暂无标签与反向链接: 'No tags or backlinks',
   打开工作区后可查看全部标签与反向链接: 'Open a workspace to see all tags and backlinks',
   '关系图…': 'Graph…',
   知识关系图: 'Knowledge graph',

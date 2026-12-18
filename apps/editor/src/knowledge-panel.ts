@@ -17,6 +17,8 @@ export interface KnowledgePanel {
   update(markdown: string, currentPath: string | null): void;
 }
 
+type TagGroup = { tag: string; entries: KnowledgeEntry[] };
+
 function baseName(path: string): string {
   const normalized = path.replace(/\\/gu, '/');
   return normalized.split('/').pop() ?? normalized;
@@ -67,13 +69,8 @@ export function createKnowledgePanel(options: KnowledgePanelOptions): KnowledgeP
   let currentPath: string | null = null;
   const expandedTags = new Set<string>();
 
-  function renderCurrentTags(parent: HTMLElement): void {
+  function renderCurrentTags(parent: HTMLElement, tags: string[]): void {
     parent.append(sectionTitle(t('当前标签')));
-    const tags = collectDocumentTags(markdown);
-    if (tags.length === 0) {
-      parent.append(emptyHint(t('无标签')));
-      return;
-    }
     const chips = chipsContainer();
     for (const tag of tags) {
       const chip = document.createElement('span');
@@ -84,17 +81,8 @@ export function createKnowledgePanel(options: KnowledgePanelOptions): KnowledgeP
     parent.append(chips);
   }
 
-  function renderWorkspaceTags(parent: HTMLElement, currentIndex: WorkspaceKnowledge | null): void {
+  function renderWorkspaceTags(parent: HTMLElement, groups: TagGroup[]): void {
     parent.append(sectionTitle(t('工作区标签')));
-    if (currentIndex === null) {
-      parent.append(emptyHint(t('打开工作区后可查看全部标签与反向链接')));
-      return;
-    }
-    const groups = currentIndex.tagGroups();
-    if (groups.length === 0) {
-      parent.append(emptyHint(t('无标签')));
-      return;
-    }
     const wrapper = document.createElement('div');
     wrapper.className = 'knowledge-tag-list';
     for (const group of groups) {
@@ -124,17 +112,8 @@ export function createKnowledgePanel(options: KnowledgePanelOptions): KnowledgeP
     parent.append(wrapper);
   }
 
-  function renderBacklinks(parent: HTMLElement, currentIndex: WorkspaceKnowledge | null): void {
+  function renderBacklinks(parent: HTMLElement, links: KnowledgeEntry[]): void {
     parent.append(sectionTitle(t('反向链接')));
-    if (currentPath === null || currentIndex === null) {
-      parent.append(emptyHint(t('暂无反向链接')));
-      return;
-    }
-    const links = currentIndex.backlinks(currentPath);
-    if (links.length === 0) {
-      parent.append(emptyHint(t('暂无反向链接')));
-      return;
-    }
     const list = document.createElement('div');
     list.className = 'knowledge-link-list';
     list.setAttribute('role', 'list');
@@ -146,17 +125,32 @@ export function createKnowledgePanel(options: KnowledgePanelOptions): KnowledgeP
     parent.append(list);
   }
 
-  function render(): void {
-    body.replaceChildren();
-    renderCurrentTags(body);
-    renderWorkspaceTags(body, index);
-    renderBacklinks(body, index);
+  function actionButton(): HTMLButtonElement {
     const action = document.createElement('button');
     action.type = 'button';
     action.className = 'knowledge-action';
     action.textContent = t('关系图…');
     action.addEventListener('click', () => options.onOpenGraph());
-    body.append(action);
+    return action;
+  }
+
+  function render(): void {
+    body.replaceChildren();
+    // 只渲染有内容的区块；三个区块都为空时合并成一行紧凑提示
+    const tags = collectDocumentTags(markdown);
+    const groups = index === null ? [] : index.tagGroups();
+    const backlinks = currentPath === null || index === null ? [] : index.backlinks(currentPath);
+    if (tags.length === 0 && groups.length === 0 && backlinks.length === 0) {
+      const row = document.createElement('div');
+      row.className = 'knowledge-empty-row';
+      row.append(emptyHint(t('暂无标签与反向链接')), actionButton());
+      body.append(row);
+      return;
+    }
+    if (tags.length > 0) renderCurrentTags(body, tags);
+    if (index !== null && groups.length > 0) renderWorkspaceTags(body, groups);
+    if (backlinks.length > 0) renderBacklinks(body, backlinks);
+    body.append(actionButton());
   }
 
   function setIndex(next: WorkspaceKnowledge | null): void {

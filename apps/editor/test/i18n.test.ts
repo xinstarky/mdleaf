@@ -870,6 +870,7 @@ describe('i18n', () => {
     expect(t('工作区标签')).toBe('Workspace tags');
     expect(t('反向链接')).toBe('Backlinks');
     expect(t('暂无反向链接')).toBe('No backlinks');
+    expect(t('暂无标签与反向链接')).toBe('No tags or backlinks');
     expect(t('打开工作区后可查看全部标签与反向链接')).toBe(
       'Open a workspace to see all tags and backlinks',
     );

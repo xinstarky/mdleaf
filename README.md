@@ -2,7 +2,7 @@
 
 [English](README.en.md) · 中文
 
-当前版本：**v1.1.8** · 变更记录见 [CHANGELOG.md](CHANGELOG.md)。
+当前版本：**v1.1.9** · 变更记录见 [CHANGELOG.md](CHANGELOG.md)。
 
 零运行时依赖的 TypeScript Markdown 内核（**CommonMark 0.31.2** + **GFM**）+ 官方插件 + CLI + Tauri 2 桌面编辑器（Windows，中英双语界面）。架构为统一 AST 微内核 + 插件挂点。
 
