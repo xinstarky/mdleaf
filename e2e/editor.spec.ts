@@ -245,16 +245,15 @@ test('侧栏可拖拽调宽、持久化并双击恢复默认宽度', async ({ pa
   await expect.poll(async () => Math.round((await panel.boundingBox())?.width ?? 0)).toBe(252);
 });
 
-test('侧栏收起按钮与顶栏按钮切换显示状态', async ({ page }) => {
+test('顶栏大纲按钮切换侧栏显示状态', async ({ page }) => {
   const panel = page.locator('#outline-panel');
   const toggle = page.locator('#outline-toggle');
-  const collapse = page.locator('#outline-collapse');
   const panes = page.locator('#panes');
 
   await expect(toggle).toHaveAttribute('aria-pressed', 'true');
   await expect(panel).toBeVisible();
 
-  await collapse.click();
+  await toggle.click();
   await expect(panel).toBeHidden();
   await expect(toggle).toHaveAttribute('aria-pressed', 'false');
   const expandedWidth = await panes.evaluate((el) => el.getBoundingClientRect().width);
@@ -287,7 +286,7 @@ test('窄屏下侧栏以抽屉方式打开与收起', async ({ page }) => {
   );
   expect(overflow).toBeLessThanOrEqual(0);
 
-  await page.locator('#outline-collapse').click();
+  await toggle.click();
   await expect(page.locator('body')).not.toHaveClass(/outline-open/u);
   await expect(toggle).toHaveAttribute('aria-pressed', 'false');
 });

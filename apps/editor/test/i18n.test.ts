@@ -45,7 +45,6 @@ describe('i18n', () => {
   it('侧栏调宽与收起文案有英文映射', () => {
     setUiLanguage('en');
     expect(t('调整侧栏宽度')).toBe('Resize sidebar');
-    expect(t('收起侧栏')).toBe('Collapse sidebar');
     expect(t('拖动调整宽度，双击恢复')).toBe('Drag to resize; double-click to reset');
   });
 
@@ -352,12 +351,6 @@ describe('i18n', () => {
     );
     expect(document.getElementById('outline-resizer')?.getAttribute('title')).toBe(
       'Drag to resize; double-click to reset',
-    );
-    expect(document.getElementById('outline-collapse')?.getAttribute('aria-label')).toBe(
-      'Collapse sidebar',
-    );
-    expect(document.getElementById('outline-collapse')?.getAttribute('title')).toBe(
-      'Collapse sidebar',
     );
 
     // 用户内容保持原样

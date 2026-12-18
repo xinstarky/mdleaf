@@ -1456,13 +1456,6 @@ body.sidebar-resizing .panes {
   text-transform: uppercase;
 }
 
-.panel-head-actions {
-  display: flex;
-  flex: 0 0 auto;
-  align-items: center;
-  gap: 4px;
-}
-
 .panel-count {
   display: inline-flex;
   align-items: center;
@@ -1478,34 +1471,6 @@ body.sidebar-resizing .panes {
   display: none;
 }
 
-.panel-collapse {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 24px;
-  height: 24px;
-  padding: 0;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--fg-subtle);
-  cursor: pointer;
-  transition: background 0.12s ease, color 0.12s ease;
-}
-
-.panel-collapse:hover {
-  background: var(--surface-2);
-  color: var(--fg);
-}
-
-.panel-collapse:active {
-  background: var(--surface-3);
-}
-
-.panel-collapse:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 1px;
-}
 
 .outline-search {
   display: block;
@@ -4383,7 +4348,7 @@ kbd {
 /* ============ 大纲抽屉遮罩 ============ */
 .backdrop {
   position: fixed;
-  inset: var(--appbar-h) 0 var(--statusbar-h);
+  inset: calc(var(--titlebar-h) + var(--appbar-h)) 0 var(--statusbar-h);
   z-index: 35;
   background: rgba(15, 17, 21, 0.28);
   backdrop-filter: blur(1px);

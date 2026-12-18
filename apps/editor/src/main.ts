@@ -263,7 +263,6 @@ import {
   noticeClose,
   noticeText,
   outlineBackdrop,
-  outlineCollapse,
   outlineCount,
   outlineEl,
   outlineFilter,
@@ -2741,19 +2740,6 @@ function toggleOutlineDrawer(): void {
   syncOutlineToggle();
 }
 
-function collapseOutlineSidebar(): void {
-  if (narrowLayout()) {
-    closeOutlineDrawer();
-    return;
-  }
-  if (!settings.outline) return;
-  settings.outline = false;
-  saveSettings(settings);
-  applyOutlineSetting();
-  syncSettingsUI();
-  syncMenuChecks();
-}
-
 function renderThemeButton(): void {
   themeButton.innerHTML = icon(theme === 'dark' ? 'moon' : 'sun');
   const action = t(theme === 'dark' ? '切换到浅色模式' : '切换到深色模式');
@@ -4531,7 +4517,6 @@ tabbar.addEventListener('keydown', (event) => {
 });
 
 outlineToggle.addEventListener('click', toggleOutlineDrawer);
-outlineCollapse.addEventListener('click', collapseOutlineSidebar);
 outlineBackdrop.addEventListener('click', closeOutlineDrawer);
 
 document.querySelectorAll<HTMLButtonElement>('[data-cmd]').forEach((button) => {

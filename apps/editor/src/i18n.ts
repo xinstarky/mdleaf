@@ -301,7 +301,6 @@ const EN: Record<string, string> = {
   'Markdown 编辑器': 'Markdown editor',
   调整编辑器与预览的宽度: 'Resize the editor and preview',
   调整侧栏宽度: 'Resize sidebar',
-  收起侧栏: 'Collapse sidebar',
   '拖动调整宽度，双击恢复': 'Drag to resize; double-click to reset',
   '尚未保存到文件，点击保存 (Ctrl+S)': 'Not saved to a file yet — click to save (Ctrl+S)',
   '切换 GFM 扩展': 'Toggle GFM extensions',

@@ -30,7 +30,6 @@ export const viewButtons: HTMLButtonElement[] = [
   ...document.querySelectorAll<HTMLButtonElement>('.segmented [data-view]'),
 ];
 export const outlineToggle: HTMLButtonElement = byId<HTMLButtonElement>('outline-toggle');
-export const outlineCollapse: HTMLButtonElement = byId<HTMLButtonElement>('outline-collapse');
 export const outlineResizer: HTMLDivElement = byId<HTMLDivElement>('outline-resizer');
 export const outlineEl: HTMLDivElement = byId<HTMLDivElement>('outline');
 export const outlineFilter: HTMLInputElement = byId<HTMLInputElement>('outline-filter');
