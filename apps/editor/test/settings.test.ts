@@ -7,6 +7,7 @@ import {
   loadSettings,
   normalizeWritingGoal,
   resolvedTheme,
+  saveSettings,
 } from '../src/settings.js';
 
 describe('settings', () => {
@@ -281,17 +282,38 @@ describe('settings', () => {
     expect(stored(long)).toHaveLength(CUSTOM_THEME_MAX_LENGTH);
   });
 
+  it('侧栏宽度默认 252，越界夹紧在 200–480，可保存并恢复', () => {
+    expect(DEFAULT_SETTINGS.outlineWidth).toBe(252);
+    expect(loadSettings().outlineWidth).toBe(252);
+
+    const stored = (outlineWidth: unknown): number => {
+      localStorage.setItem('mdleaf.settings.v2', JSON.stringify({ outlineWidth }));
+      return loadSettings().outlineWidth;
+    };
+    expect(stored(320)).toBe(320);
+    expect(stored(100)).toBe(200);
+    expect(stored(999)).toBe(480);
+    expect(stored('300')).toBe(252);
+    expect(stored(null)).toBe(252);
+
+    const settings = { ...DEFAULT_SETTINGS, outlineWidth: 360 };
+    saveSettings(settings);
+    expect(loadSettings().outlineWidth).toBe(360);
+  });
+
   it('applyAppearance 设置阅读排版变量并写入/清除自定义主题样式', () => {
     const settings = {
       ...DEFAULT_SETTINGS,
       readingFontSize: 18,
       readingLineHeight: 2.1,
+      outlineWidth: 332,
       customCss: ':root { --accent: #e11d48; }',
     };
     applyAppearance(settings);
     const rootStyle = document.documentElement.style;
     expect(rootStyle.getPropertyValue('--reading-font-size')).toBe('18px');
     expect(rootStyle.getPropertyValue('--reading-line-height')).toBe('2.1');
+    expect(rootStyle.getPropertyValue('--outline-width')).toBe('332px');
     const style = document.getElementById(CUSTOM_THEME_STYLE_ID);
     expect(style?.textContent).toBe(':root { --accent: #e11d48; }');
 

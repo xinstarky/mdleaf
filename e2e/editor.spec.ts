@@ -207,3 +207,87 @@ test('刷新页面后从会话恢复编辑内容', async ({ page }) => {
   await expect(page.locator('#preview h1')).toContainText('会话恢复');
   await expect(page.locator('.cm-content')).toContainText('会话恢复');
 });
+
+test('侧栏可拖拽调宽、持久化并双击恢复默认宽度', async ({ page }) => {
+  const panel = page.locator('#outline-panel');
+  const resizer = page.locator('#outline-resizer');
+  const shell = page.locator('#shell');
+
+  const initial = await panel.boundingBox();
+  expect(initial).not.toBeNull();
+  expect(initial?.width ?? 0).toBeGreaterThan(248);
+  expect(initial?.width ?? 0).toBeLessThan(256);
+
+  const box = await resizer.boundingBox();
+  expect(box).not.toBeNull();
+  const startX = (box?.x ?? 0) + (box?.width ?? 0) / 2;
+  const startY = (box?.y ?? 0) + (box?.height ?? 0) / 2;
+  await page.mouse.move(startX, startY);
+  await page.mouse.down();
+  await page.mouse.move(startX + 80, startY, { steps: 6 });
+  await page.mouse.up();
+
+  await expect
+    .poll(async () => Math.round((await panel.boundingBox())?.width ?? 0))
+    .toBe(Math.round((initial?.width ?? 0) + 80));
+  const shellColumn = await shell.evaluate((el) =>
+    Number.parseFloat(getComputedStyle(el).gridTemplateColumns),
+  );
+  expect(Math.round(shellColumn)).toBe(Math.round((initial?.width ?? 0) + 80));
+
+  await page.reload();
+  await expect(page.locator('.cm-content')).toBeVisible();
+  await expect
+    .poll(async () => Math.round((await panel.boundingBox())?.width ?? 0))
+    .toBe(Math.round((initial?.width ?? 0) + 80));
+
+  await resizer.dblclick();
+  await expect.poll(async () => Math.round((await panel.boundingBox())?.width ?? 0)).toBe(252);
+});
+
+test('侧栏收起按钮与顶栏按钮切换显示状态', async ({ page }) => {
+  const panel = page.locator('#outline-panel');
+  const toggle = page.locator('#outline-toggle');
+  const collapse = page.locator('#outline-collapse');
+  const panes = page.locator('#panes');
+
+  await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+  await expect(panel).toBeVisible();
+
+  await collapse.click();
+  await expect(panel).toBeHidden();
+  await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+  const expandedWidth = await panes.evaluate((el) => el.getBoundingClientRect().width);
+  const shellWidth = await page
+    .locator('#shell')
+    .evaluate((el) => el.getBoundingClientRect().width);
+  expect(Math.abs(expandedWidth - shellWidth)).toBeLessThan(2);
+
+  await toggle.click();
+  await expect(panel).toBeVisible();
+  await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+  await expect.poll(async () => Math.round((await panel.boundingBox())?.width ?? 0)).toBe(252);
+});
+
+test('窄屏下侧栏以抽屉方式打开与收起', async ({ page }) => {
+  await page.setViewportSize({ width: 900, height: 700 });
+  const panel = page.locator('#outline-panel');
+  const toggle = page.locator('#outline-toggle');
+
+  await expect(page.locator('body')).not.toHaveClass(/outline-open/u);
+  await toggle.click();
+  await expect(page.locator('body')).toHaveClass(/outline-open/u);
+  await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+  await expect.poll(async () => Math.abs((await panel.boundingBox())?.x ?? 999)).toBeLessThan(2);
+  const box = await panel.boundingBox();
+  expect(Math.round(box?.width ?? 0)).toBe(252);
+
+  const overflow = await page.evaluate(
+    () => document.documentElement.scrollWidth - window.innerWidth,
+  );
+  expect(overflow).toBeLessThanOrEqual(0);
+
+  await page.locator('#outline-collapse').click();
+  await expect(page.locator('body')).not.toHaveClass(/outline-open/u);
+  await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+});

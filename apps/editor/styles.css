@@ -39,6 +39,12 @@
   --reading-font-size: 16px;
   --reading-line-height: 1.8;
   --split-left: 50%;
+  /* 统一布局尺寸：标题栏 / 顶栏 / 标签栏 / 状态栏与左侧栏宽度 */
+  --titlebar-h: 38px;
+  --appbar-h: 56px;
+  --tabbar-h: 34px;
+  --statusbar-h: 30px;
+  --outline-width: 252px;
 }
 
 [data-theme="dark"] {
@@ -451,7 +457,7 @@ button {
 .titlebar {
   position: relative;
   z-index: 45;
-  flex: 0 0 38px;
+  flex: 0 0 var(--titlebar-h);
   display: flex;
   align-items: center;
   gap: 4px;
@@ -698,8 +704,8 @@ body:not([data-desktop="true"]) .desktop-only {
   display: flex;
   align-items: flex-end;
   gap: 3px;
-  min-height: 34px;
-  padding: 5px 10px 0;
+  min-height: var(--tabbar-h);
+  padding: 5px 12px 0;
   background: var(--surface-2);
   border-bottom: 1px solid var(--line);
   overflow-x: auto;
@@ -936,7 +942,7 @@ html[data-focus="on"] .outline-panel {
   display: none !important;
 }
 
-/* 大纲列被移除后，.panes 仍会被放进原来的 252px 网格列，这里改成单列 */
+/* 大纲列被移除后，.panes 仍会被放进原来的侧栏网格列，这里改成单列 */
 html[data-focus="on"] .shell {
   grid-template-columns: minmax(0, 1fr);
 }
@@ -965,7 +971,7 @@ html[data-focus="on"] .shell {
 .appbar {
   position: relative;
   z-index: 30;
-  flex: 0 0 56px;
+  flex: 0 0 var(--appbar-h);
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: center;
@@ -1065,6 +1071,21 @@ html[data-focus="on"] .shell {
 
 .icon-button:active {
   background: var(--surface-3);
+}
+
+.icon-button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+#outline-toggle[aria-pressed="true"] {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+#outline-toggle[aria-pressed="true"]:hover {
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  color: var(--accent);
 }
 
 .segmented {
@@ -1340,7 +1361,7 @@ html[data-focus="on"] .shell {
 .shell {
   flex: 1 1 auto;
   display: grid;
-  grid-template-columns: 252px minmax(0, 1fr);
+  grid-template-columns: var(--outline-width) minmax(0, 1fr);
   min-height: 0;
 }
 
@@ -1353,14 +1374,65 @@ html[data-outline="off"] .outline-panel {
 }
 
 .outline-panel {
+  position: relative;
   display: flex;
   flex-direction: column;
   min-width: 0;
   min-height: 0;
-  overflow: hidden;
+  overflow: visible;
   padding: 14px 10px 12px;
   border-right: 1px solid var(--line);
   background: color-mix(in srgb, var(--bg) 72%, var(--surface));
+}
+
+/* 右侧拖拽分隔条：跨出面板边界便于抓取，悬停/聚焦/拖动时显示指示条 */
+.outline-resizer {
+  position: absolute;
+  top: 0;
+  right: -4px;
+  bottom: 0;
+  z-index: 6;
+  width: 8px;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.outline-resizer::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 2px;
+  height: 38px;
+  border-radius: 999px;
+  background: var(--line-strong);
+  opacity: 0;
+  transform: translate(-50%, -50%);
+  transition: opacity 0.15s ease, background 0.15s ease;
+}
+
+.outline-resizer:hover::after,
+.outline-resizer:focus-visible::after,
+body.sidebar-resizing .outline-resizer::after {
+  opacity: 1;
+  background: var(--accent);
+}
+
+.outline-resizer:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+  border-radius: 4px;
+}
+
+body.sidebar-resizing,
+body.sidebar-resizing * {
+  cursor: col-resize !important;
+  user-select: none !important;
+}
+
+body.sidebar-resizing .cm-editor,
+body.sidebar-resizing .panes {
+  pointer-events: none;
 }
 
 .outline-panel > .panel-head,
@@ -1384,12 +1456,55 @@ html[data-outline="off"] .outline-panel {
   text-transform: uppercase;
 }
 
+.panel-head-actions {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 4px;
+}
+
 .panel-count {
+  display: inline-flex;
+  align-items: center;
+  min-height: 20px;
   padding: 1px 7px;
   border-radius: 999px;
   background: var(--surface-2);
   color: var(--fg-subtle);
   font-size: 10.5px;
+}
+
+.panel-count:empty {
+  display: none;
+}
+
+.panel-collapse {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--fg-subtle);
+  cursor: pointer;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+
+.panel-collapse:hover {
+  background: var(--surface-2);
+  color: var(--fg);
+}
+
+.panel-collapse:active {
+  background: var(--surface-3);
+}
+
+.panel-collapse:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
 }
 
 .outline-search {
@@ -2023,6 +2138,7 @@ html[data-outline="off"] .outline-panel {
   padding: 8px clamp(12px, 2vw, 18px);
   border-bottom: 1px solid var(--line);
   background: var(--preview-bg);
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--fg) 4%, transparent);
 }
 
 .preview-toolbar-group {
@@ -2145,8 +2261,14 @@ body[data-view="preview"] .divider {
 }
 
 .divider:hover,
-body.resizing .divider {
+body.resizing .divider,
+.divider:focus-visible {
   background: var(--accent);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 35%, transparent);
+}
+
+.divider:focus-visible {
+  outline: none;
 }
 
 body.resizing {
@@ -2241,7 +2363,7 @@ body.resizing .cm-editor {
 
 /* ============ 状态栏 ============ */
 .statusbar {
-  flex: 0 0 30px;
+  flex: 0 0 var(--statusbar-h);
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -4233,7 +4355,7 @@ kbd {
 /* ============ 大纲抽屉遮罩 ============ */
 .backdrop {
   position: fixed;
-  inset: 56px 0 30px;
+  inset: var(--appbar-h) 0 var(--statusbar-h);
   z-index: 35;
   background: rgba(15, 17, 21, 0.28);
   backdrop-filter: blur(1px);
@@ -4883,17 +5005,22 @@ pre.mermaid svg {
 
   .outline-panel {
     position: fixed;
-    top: 94px;
-    bottom: 30px;
+    top: calc(var(--titlebar-h) + var(--appbar-h));
+    bottom: var(--statusbar-h);
     left: 0;
     z-index: 40;
-    width: 280px;
+    width: var(--outline-width);
     max-width: calc(100vw - 64px);
+    overflow: hidden;
     border-right: 1px solid var(--line);
     background: var(--surface);
     box-shadow: var(--shadow-lg);
     transform: translateX(-100%);
     transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .outline-resizer {
+    display: none;
   }
 
   body.outline-open .outline-panel {
@@ -4939,11 +5066,11 @@ pre.mermaid svg {
   }
 
   .backdrop {
-    inset: 94px 0 30px;
+    inset: calc(var(--titlebar-h) + var(--appbar-h)) 0 var(--statusbar-h);
   }
 
   .outline-panel {
-    top: 94px;
+    top: calc(var(--titlebar-h) + var(--appbar-h));
   }
 }
 
@@ -6005,9 +6132,9 @@ body.presenting {
 /* ---------- AI 文档问答侧边栏 ---------- */
 .ai-chat-panel {
   position: fixed;
-  top: 128px;
+  top: calc(var(--titlebar-h) + var(--appbar-h) + var(--tabbar-h));
   right: 0;
-  bottom: 30px;
+  bottom: var(--statusbar-h);
   width: min(400px, 100vw);
   max-width: 100vw;
   z-index: 200;

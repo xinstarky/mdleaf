@@ -51,6 +51,7 @@ export interface Settings {
   mermaid: boolean;
   syncScroll: boolean;
   outline: boolean;
+  outlineWidth: number;
   focusMode: boolean;
   alwaysOnTop: boolean;
   closeToTray: boolean;
@@ -88,6 +89,7 @@ export const DEFAULT_SETTINGS: Settings = {
   mermaid: true,
   syncScroll: true,
   outline: true,
+  outlineWidth: 252,
   focusMode: false,
   alwaysOnTop: false,
   closeToTray: false,
@@ -157,6 +159,7 @@ function normalize(raw: unknown): Settings {
     mermaid: asBool(value.mermaid, DEFAULT_SETTINGS.mermaid),
     syncScroll: asBool(value.syncScroll, DEFAULT_SETTINGS.syncScroll),
     outline: asBool(value.outline, DEFAULT_SETTINGS.outline),
+    outlineWidth: clamp(value.outlineWidth, 200, 480, DEFAULT_SETTINGS.outlineWidth),
     focusMode: asBool(value.focusMode, DEFAULT_SETTINGS.focusMode),
     alwaysOnTop: asBool(value.alwaysOnTop, DEFAULT_SETTINGS.alwaysOnTop),
     closeToTray: asBool(value.closeToTray, DEFAULT_SETTINGS.closeToTray),
@@ -249,6 +252,7 @@ export function applyAppearance(settings: Settings): void {
   root.style.setProperty('--reading-font-size', `${settings.readingFontSize}px`);
   root.style.setProperty('--reading-line-height', String(settings.readingLineHeight));
   root.style.setProperty('--split-left', `${settings.splitRatio * 100}%`);
+  root.style.setProperty('--outline-width', `${settings.outlineWidth}px`);
   applyCustomThemeCss(settings.customCss);
 }
 

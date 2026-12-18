@@ -263,9 +263,11 @@ import {
   noticeClose,
   noticeText,
   outlineBackdrop,
+  outlineCollapse,
   outlineCount,
   outlineEl,
   outlineFilter,
+  outlineResizer,
   outlineToggle,
   panesEl,
   presentationClose,
@@ -491,6 +493,7 @@ import {
 } from './settings.js';
 import { createSettingsNav, type SettingsNavController } from './settings-nav.js';
 import { bindEditorShortcuts } from './shortcuts.js';
+import { createSidebarResize } from './sidebar-resize.js';
 import { createSpeechController, markdownToSpeech, type SpeechState } from './speech.js';
 import { createSplitDrag } from './split-drag.js';
 import {
@@ -2263,6 +2266,16 @@ createSplitDrag({
   onCommit: () => saveSettings(settings),
 });
 
+const sidebarResize = createSidebarResize({
+  handle: outlineResizer,
+  getWidth: () => settings.outlineWidth,
+  setWidth: (width) => {
+    settings.outlineWidth = width;
+    document.documentElement.style.setProperty('--outline-width', `${width}px`);
+  },
+  onCommit: () => saveSettings(settings),
+});
+
 /* ---------------- 渲染 ---------------- */
 
 function processorSettingsKey(): string {
@@ -2651,9 +2664,23 @@ function setView(mode: ViewMode, persist = true): void {
   syncMenuChecks();
 }
 
+function outlineVisible(): boolean {
+  if (narrowLayout()) {
+    return settings.outline && document.body.classList.contains('outline-open');
+  }
+  return settings.outline;
+}
+
+function syncOutlineToggle(): void {
+  const visible = outlineVisible();
+  outlineToggle.setAttribute('aria-pressed', String(visible));
+  outlineToggle.classList.toggle('active', visible);
+}
+
 function applyOutlineSetting(): void {
   document.documentElement.dataset.outline = settings.outline ? 'on' : 'off';
   if (!settings.outline) closeOutlineDrawer();
+  syncOutlineToggle();
 }
 
 function applyFocusMode(): void {
@@ -2678,6 +2705,7 @@ function narrowLayout(): boolean {
 function closeOutlineDrawer(): void {
   document.body.classList.remove('outline-open');
   outlineBackdrop.hidden = true;
+  syncOutlineToggle();
 }
 
 function toggleOutlineDrawer(): void {
@@ -2693,10 +2721,26 @@ function toggleOutlineDrawer(): void {
     settings.outline = true;
     saveSettings(settings);
     applyOutlineSetting();
+    syncSettingsUI();
+    syncMenuChecks();
   }
   const open = !document.body.classList.contains('outline-open');
   document.body.classList.toggle('outline-open', open);
   outlineBackdrop.hidden = !open;
+  syncOutlineToggle();
+}
+
+function collapseOutlineSidebar(): void {
+  if (narrowLayout()) {
+    closeOutlineDrawer();
+    return;
+  }
+  if (!settings.outline) return;
+  settings.outline = false;
+  saveSettings(settings);
+  applyOutlineSetting();
+  syncSettingsUI();
+  syncMenuChecks();
 }
 
 function renderThemeButton(): void {
@@ -2805,6 +2849,9 @@ function applySettingChange(key: keyof Settings): void {
       break;
     case 'splitRatio':
       document.documentElement.style.setProperty('--split-left', `${settings.splitRatio * 100}%`);
+      break;
+    case 'outlineWidth':
+      applyAppearance(settings);
       break;
     case 'writingGoal':
       statusBar.updateStats(editor.getValue());
@@ -2963,6 +3010,7 @@ function applyAllSettings(): void {
   if (!settings.autosave) cancelAutosave();
   updateThemeButton();
   setView(settings.view, false);
+  sidebarResize.syncBounds();
   syncSettingsUI();
   syncMenuChecks();
   previewTranslation.syncTarget(currentTargetLanguage(), false);
@@ -4469,6 +4517,7 @@ tabbar.addEventListener('keydown', (event) => {
 });
 
 outlineToggle.addEventListener('click', toggleOutlineDrawer);
+outlineCollapse.addEventListener('click', collapseOutlineSidebar);
 outlineBackdrop.addEventListener('click', closeOutlineDrawer);
 
 document.querySelectorAll<HTMLButtonElement>('[data-cmd]').forEach((button) => {
@@ -4860,6 +4909,8 @@ window.addEventListener('beforeunload', (event) => {
 
 window.addEventListener('resize', () => {
   if (!narrowLayout()) closeOutlineDrawer();
+  sidebarResize.syncBounds();
+  syncOutlineToggle();
 });
 
 document.addEventListener('click', (event) => {
