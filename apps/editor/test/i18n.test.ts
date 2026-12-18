@@ -86,6 +86,23 @@ describe('i18n', () => {
     expect(t('AI 文档问答')).toBe('AI Document Q&A');
     expect(t('AI 文档问答…')).toBe('AI Document Q&A…');
     expect(t('关闭 AI 文档问答')).toBe('Close AI document Q&A');
+    expect(t('当前文档')).toBe('Current document');
+    expect(t('向当前文档提问')).toBe('Ask about the current document');
+    expect(t('我会仅根据当前文档内容回答，并记住本次对话上下文。')).toBe(
+      'I answer only based on the current document and remember the context of this conversation.',
+    );
+    expect(t('试试这样问')).toBe('Try asking');
+    expect(t('总结这篇文档的核心内容')).toBe('Summarize the core content of this document');
+    expect(t('列出文档中的关键要点')).toBe('List the key points in the document');
+    expect(t('文档里有哪些结论或待办？')).toBe('What conclusions or to-dos are in the document?');
+    expect(t('针对当前文档提问…')).toBe('Ask about the current document…');
+    expect(t('Enter 发送 · Shift+Enter 换行')).toBe('Enter to send · Shift+Enter for new line');
+    expect(t('回到底部')).toBe('Back to bottom');
+    expect(t('正在思考…')).toBe('Thinking…');
+    expect(t('确认清空当前对话吗？')).toBe('Clear the current conversation?');
+    expect(t('调整面板宽度')).toBe('Resize panel');
+    expect(t('复制')).toBe('Copy');
+    expect(t('已复制')).toBe('Copied');
     expect(t('输入问题')).toBe('Enter a question');
     expect(t('发送')).toBe('Send');
     expect(t('停止')).toBe('Stop');
@@ -99,6 +116,64 @@ describe('i18n', () => {
     expect(t('每行一条「名称=提示词」，同名覆盖内置模板')).toBe(
       'One “name=prompt” per line; matching names override built-in templates',
     );
+  });
+
+  it('AI 文档问答面板静态文案会翻译，消息区与文档名不被误翻', () => {
+    const body = /<body[^>]*>([\s\S]*)<\/body>/iu.exec(indexHtml)?.[1] ?? '';
+    document.body.innerHTML = body.replace(/<(link|script)\b[^>]*>/giu, '');
+    document
+      .getElementById('ai-chat-messages')
+      ?.insertAdjacentHTML('beforeend', '<div class="ai-chat-markdown">保存</div>');
+    const docName = document.getElementById('ai-chat-doc-name');
+    if (docName !== null) docName.textContent = '保存';
+
+    setUiLanguage('en');
+    translateStaticDom();
+
+    expect(document.getElementById('ai-chat-panel')?.getAttribute('aria-label')).toBe(
+      'AI Document Q&A',
+    );
+    expect(document.querySelector('#ai-chat-panel h2')?.textContent).toBe('AI Document Q&A');
+    expect(document.querySelector('#ai-chat-doc .ai-chat-doc-label')?.textContent).toBe(
+      'Current document',
+    );
+    expect(document.getElementById('ai-chat-empty')?.textContent).toContain(
+      'Ask about the current document',
+    );
+    expect(document.getElementById('ai-chat-empty')?.textContent).toContain(
+      'I answer only based on the current document and remember the context of this conversation.',
+    );
+    expect(document.querySelector('#ai-chat-panel .ai-chat-head-btn')?.textContent).toBe('Clear');
+    expect(document.querySelector('#ai-chat-panel .ai-chat-head-btn')?.getAttribute('title')).toBe(
+      'Clear chat',
+    );
+    const suggestions = [...document.querySelectorAll('.ai-chat-suggestion')].map(
+      (node) => node.textContent,
+    );
+    expect(suggestions).toEqual([
+      'Summarize the core content of this document',
+      'List the key points in the document',
+      'What conclusions or to-dos are in the document?',
+    ]);
+    expect(document.getElementById('ai-chat-input')?.getAttribute('placeholder')).toBe(
+      'Ask about the current document…',
+    );
+    expect(document.getElementById('ai-chat-hint')?.textContent).toBe(
+      'Enter to send · Shift+Enter for new line',
+    );
+    expect(document.getElementById('ai-chat-jump')?.getAttribute('aria-label')).toBe(
+      'Back to bottom',
+    );
+    expect(document.getElementById('ai-chat-resizer')?.getAttribute('aria-label')).toBe(
+      'Resize panel',
+    );
+    expect(document.getElementById('ai-chat-resizer')?.getAttribute('title')).toBe(
+      'Drag to resize; double-click to reset',
+    );
+
+    // 动态消息与文档名属于用户/运行时内容，不会被翻译
+    expect(document.querySelector('#ai-chat-messages .ai-chat-markdown')?.textContent).toBe('保存');
+    expect(docName?.textContent).toBe('保存');
   });
 
   it('文档模板文案有英文映射', () => {

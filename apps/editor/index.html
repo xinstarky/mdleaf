@@ -1099,20 +1099,48 @@
   </dialog>
 
   <aside id="ai-chat-panel" class="ai-chat-panel" aria-label="AI 文档问答" hidden>
+    <div id="ai-chat-resizer" class="ai-chat-resizer" role="separator" aria-orientation="vertical" aria-label="调整面板宽度" title="拖动调整宽度，双击恢复" tabindex="0"></div>
     <header class="ai-chat-head">
-      <h2>AI 文档问答</h2>
+      <div class="ai-chat-head-title">
+        <div class="ai-chat-head-row">
+          <span class="ai-chat-head-icon" data-icon="sparkles" data-icon-size="16" aria-hidden="true"></span>
+          <h2>AI 文档问答</h2>
+        </div>
+        <div id="ai-chat-doc" class="ai-chat-doc">
+          <span class="ai-chat-doc-label">当前文档</span>
+          <span class="ai-chat-doc-sep" aria-hidden="true">·</span>
+          <span id="ai-chat-doc-name" class="ai-chat-doc-name" data-no-translate>未命名.md</span>
+        </div>
+      </div>
       <div class="ai-chat-head-actions">
-        <button type="button" id="ai-chat-clear" class="workspace-action" title="清空对话">清空</button>
+        <button type="button" id="ai-chat-clear" class="ai-chat-head-btn" title="清空对话" aria-label="清空对话" disabled>清空</button>
         <button type="button" id="ai-chat-close" class="icon-button" aria-label="关闭 AI 文档问答"><span data-icon="x"></span></button>
       </div>
     </header>
-    <div id="ai-chat-messages" class="ai-chat-messages" role="log" aria-live="polite" data-no-translate></div>
+    <div class="ai-chat-body">
+      <div id="ai-chat-messages" class="ai-chat-messages" role="log" aria-live="polite" data-no-translate></div>
+      <div id="ai-chat-empty" class="ai-chat-empty">
+        <div class="ai-chat-empty-icon" aria-hidden="true"><span data-icon="sparkles" data-icon-size="22"></span></div>
+        <h3>向当前文档提问</h3>
+        <p class="ai-chat-empty-desc">我会仅根据当前文档内容回答，并记住本次对话上下文。</p>
+        <p class="ai-chat-empty-label">试试这样问</p>
+        <div id="ai-chat-suggestions" class="ai-chat-suggestions">
+          <button type="button" class="ai-chat-suggestion" data-question="总结这篇文档的核心内容">总结这篇文档的核心内容</button>
+          <button type="button" class="ai-chat-suggestion" data-question="列出文档中的关键要点">列出文档中的关键要点</button>
+          <button type="button" class="ai-chat-suggestion" data-question="文档里有哪些结论或待办？">文档里有哪些结论或待办？</button>
+        </div>
+      </div>
+      <button type="button" id="ai-chat-jump" class="ai-chat-jump" aria-label="回到底部" title="回到底部" hidden><span data-icon="chevron-down" data-icon-size="16"></span></button>
+    </div>
     <p id="ai-chat-status" class="ai-chat-status" role="status" hidden></p>
     <div class="ai-chat-compose">
-      <textarea id="ai-chat-input" class="setting-input ai-chat-input" rows="3" placeholder="针对当前文档提问…（Enter 发送，Shift+Enter 换行）" aria-label="输入问题"></textarea>
+      <textarea id="ai-chat-input" class="setting-input ai-chat-input" rows="2" placeholder="针对当前文档提问…" aria-label="输入问题"></textarea>
       <div class="ai-chat-actions">
-        <button type="button" id="ai-chat-stop" class="btn ghost small" hidden>停止</button>
-        <button type="button" id="ai-chat-send" class="btn primary small">发送</button>
+        <span id="ai-chat-hint" class="ai-chat-hint">Enter 发送 · Shift+Enter 换行</span>
+        <div class="ai-chat-action-buttons">
+          <button type="button" id="ai-chat-stop" class="btn ghost small" hidden>停止</button>
+          <button type="button" id="ai-chat-send" class="btn primary small" disabled>发送</button>
+        </div>
       </div>
     </div>
   </aside>
