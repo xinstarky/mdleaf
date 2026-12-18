@@ -243,6 +243,7 @@ import {
   lightboxClose,
   lightboxImage,
   linkCancel,
+  linkClose,
   linkDialog,
   linkForm,
   linkText,
@@ -678,6 +679,8 @@ dirty = initialTab.dirty;
 /* ---------------- 编辑器 ---------------- */
 
 let sync: SyncHandle | null = null;
+/** 右键菜单只移动光标，不应触发预览跟随滚动（否则滚动事件会立刻关闭菜单） */
+let suppressCaretSync = false;
 
 const editor: EditorHandle = createEditor({
   parent: editorHost,
@@ -698,7 +701,8 @@ const editor: EditorHandle = createEditor({
   onSelection: (offset, explicitSelection) => {
     statusBar.updateCursor(offset);
     statusBar.applySelectionStats();
-    if (settings.syncScroll && explicitSelection !== false) sync?.followCaret();
+    if (settings.syncScroll && explicitSelection !== false && !suppressCaretSync)
+      sync?.followCaret();
   },
   onScroll: () => {
     if (settings.syncScroll) sync?.followScroll();
@@ -893,6 +897,7 @@ const linkDialogBox = createLinkDialog({
   urlInput: linkUrl,
   titleInput: linkTitle,
   cancelButton: linkCancel,
+  closeButton: linkClose,
   editor,
 });
 
@@ -1994,7 +1999,12 @@ function prepareEditorContext(event: MouseEvent): void {
   if (pos === null) return;
   const { from, to } = editor.view.state.selection.main;
   if (pos < from || pos > to) {
-    editor.view.dispatch({ selection: { anchor: pos } });
+    suppressCaretSync = true;
+    try {
+      editor.view.dispatch({ selection: { anchor: pos } });
+    } finally {
+      suppressCaretSync = false;
+    }
   }
 }
 

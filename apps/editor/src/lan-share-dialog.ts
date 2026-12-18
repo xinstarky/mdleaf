@@ -113,6 +113,7 @@ export function createLanShareDialog(options: LanShareDialogOptions): LanShareDi
     },
     setGenerating(): void {
       elements.statusEl.hidden = false;
+      elements.statusEl.dataset.tone = 'muted';
       elements.statusEl.textContent = t('正在生成站点…');
       elements.urlsEl.hidden = true;
       elements.urlInput.value = '';
@@ -122,6 +123,7 @@ export function createLanShareDialog(options: LanShareDialogOptions): LanShareDi
     setInfo(info: LanShareInfo): void {
       elements.urlsEl.hidden = false;
       elements.statusEl.hidden = false;
+      elements.statusEl.dataset.tone = 'success';
       elements.statusEl.textContent = t('分享中');
       elements.urlInput.value = info.url;
       elements.localUrlInput.value = info.localUrl;
@@ -129,6 +131,7 @@ export function createLanShareDialog(options: LanShareDialogOptions): LanShareDi
     },
     setError(message: string): void {
       elements.statusEl.hidden = false;
+      elements.statusEl.dataset.tone = 'error';
       elements.statusEl.textContent = message;
       elements.urlsEl.hidden = true;
       elements.stopButton.textContent = t('停止分享');

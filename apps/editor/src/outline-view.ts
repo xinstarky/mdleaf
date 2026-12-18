@@ -37,7 +37,9 @@ export function createOutlineView(options: OutlineViewOptions): OutlineView {
       caret.innerHTML = icon('chevron-down', 13);
       if (isCollapsed) caret.classList.add('collapsed');
       caret.setAttribute('aria-expanded', String(!isCollapsed));
-      caret.setAttribute('aria-label', t(isCollapsed ? '展开子标题' : '折叠子标题'));
+      const caretLabel = t(isCollapsed ? '展开子标题' : '折叠子标题');
+      caret.setAttribute('aria-label', caretLabel);
+      caret.title = caretLabel;
     } else {
       caret.classList.add('empty');
     }

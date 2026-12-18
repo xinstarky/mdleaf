@@ -1,6 +1,6 @@
 import type { EditorHandle } from './editor.js';
 
-type LinkEditor = Pick<EditorHandle, 'getSelectedText' | 'insertLink'>;
+type LinkEditor = Pick<EditorHandle, 'getSelectedText' | 'insertLink' | 'focus'>;
 
 export interface LinkDialogOptions {
   dialog: HTMLDialogElement;
@@ -9,6 +9,7 @@ export interface LinkDialogOptions {
   urlInput: HTMLInputElement;
   titleInput: HTMLInputElement;
   cancelButton: HTMLButtonElement;
+  closeButton: HTMLButtonElement;
   editor: LinkEditor;
 }
 
@@ -18,7 +19,8 @@ export interface LinkDialog {
 
 /** 插入链接对话框：选中文本作为链接文字，提交后写回编辑器。 */
 export function createLinkDialog(options: LinkDialogOptions): LinkDialog {
-  const { dialog, form, textInput, urlInput, titleInput, cancelButton, editor } = options;
+  const { dialog, form, textInput, urlInput, titleInput, cancelButton, closeButton, editor } =
+    options;
 
   function open(): void {
     const selected = editor.getSelectedText();
@@ -43,6 +45,8 @@ export function createLinkDialog(options: LinkDialogOptions): LinkDialog {
     dialog.close();
   });
   cancelButton.addEventListener('click', () => dialog.close());
+  closeButton.addEventListener('click', () => dialog.close());
+  dialog.addEventListener('close', () => editor.focus());
 
   return { open };
 }

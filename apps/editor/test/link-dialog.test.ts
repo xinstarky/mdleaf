@@ -11,11 +11,14 @@ function setup(selected = '') {
   const urlInput = document.createElement('input');
   const titleInput = document.createElement('input');
   const cancelButton = document.createElement('button');
+  const closeButton = document.createElement('button');
   document.body.append(textInput, urlInput, titleInput);
   const insertLink = vi.fn();
+  const focus = vi.fn();
   const editor = {
     getSelectedText: () => selected,
     insertLink,
+    focus,
   };
   const linkDialog = createLinkDialog({
     dialog,
@@ -24,6 +27,7 @@ function setup(selected = '') {
     urlInput,
     titleInput,
     cancelButton,
+    closeButton,
     editor,
   });
   return {
@@ -36,7 +40,9 @@ function setup(selected = '') {
     urlInput,
     titleInput,
     cancelButton,
+    closeButton,
     insertLink,
+    focus,
   };
 }
 
@@ -84,5 +90,13 @@ describe('link-dialog', () => {
     linkDialog.open();
     cancelButton.click();
     expect(close).toHaveBeenCalledTimes(1);
+  });
+
+  it('右上角关闭按钮关闭对话框并把焦点还给编辑器', () => {
+    const { linkDialog, closeButton, close, focus } = setup();
+    linkDialog.open();
+    closeButton.click();
+    expect(close).toHaveBeenCalledTimes(1);
+    expect(focus).toHaveBeenCalledTimes(1);
   });
 });

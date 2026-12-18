@@ -126,7 +126,9 @@ export function createKnowledgeGraphDialog(
       index === null
         ? { nodes: [], edges: [] }
         : buildKnowledgeGraph(index, currentPath, CANVAS_WIDTH, CANVAS_HEIGHT);
-    if (index !== null && graph.nodes.length > 0) {
+    const hasGraph = index !== null && graph.nodes.length > 0;
+    elements.exportButton.disabled = !hasGraph;
+    if (hasGraph) {
       layoutKnowledgeGraph(graph, CANVAS_WIDTH, CANVAS_HEIGHT);
       renderGraph(elements.canvas, graph, options.onOpenFile);
     } else {

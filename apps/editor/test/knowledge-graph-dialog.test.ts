@@ -76,6 +76,7 @@ describe('知识关系图对话框', () => {
     expect(svg?.getAttribute('viewBox')).toBe('0 0 900 600');
     expect(ctx.canvas.querySelectorAll('.graph-node')).toHaveLength(3);
     expect(ctx.canvas.querySelectorAll('.graph-edge')).toHaveLength(1);
+    expect(ctx.exportButton.disabled).toBe(false);
 
     const nodes = [...ctx.canvas.querySelectorAll<SVGGElement>('.graph-node')];
     expect(nodes.map((node) => node.dataset.path)).toEqual([
@@ -158,10 +159,12 @@ describe('知识关系图对话框', () => {
     expect(ctx.showModal).toHaveBeenCalledTimes(1);
     expect(ctx.canvas.textContent).toContain('工作区暂无文档');
     expect(ctx.canvas.querySelector('svg')).toBeNull();
+    expect(ctx.exportButton.disabled).toBe(true);
 
     ctx.controller.close();
     ctx.controller.open(createKnowledgeIndex([], ROOT), null);
     expect(ctx.canvas.textContent).toContain('工作区暂无文档');
+    expect(ctx.exportButton.disabled).toBe(true);
   });
 
   it('打开时同步提示文案', () => {

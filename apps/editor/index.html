@@ -219,7 +219,7 @@
   <div id="notice" class="notice" role="alert" hidden>
     <span id="notice-text"></span>
     <button type="button" id="notice-action" class="notice-action" hidden></button>
-    <button type="button" id="notice-close" class="notice-close" aria-label="关闭提示">×</button>
+    <button type="button" id="notice-close" class="notice-close" title="关闭提示" aria-label="关闭提示">×</button>
   </div>
 
   <div id="license-banner" class="license-banner" role="alert" hidden>
@@ -375,7 +375,7 @@
     <form method="dialog" class="sheet-inner">
       <header class="sheet-head">
         <h2>设置</h2>
-        <button type="submit" class="icon-button" aria-label="关闭设置" value="close">
+        <button type="submit" class="icon-button" aria-label="关闭设置" value="close" title="关闭设置">
           <span data-icon="x"></span>
         </button>
       </header>
@@ -843,44 +843,44 @@
   <dialog id="shortcuts-dialog" class="dialog shortcuts-dialog" aria-label="快捷键">
     <header class="dialog-head">
       <h2>快捷键</h2>
-      <button type="button" class="icon-button" data-close aria-label="关闭快捷键">
+      <button type="button" class="icon-button" data-close aria-label="关闭快捷键" title="关闭快捷键">
         <span data-icon="x"></span>
       </button>
     </header>
     <div class="shortcut-grid">
       <div class="shortcut-section">
         <h3>文件</h3>
-        <p><span>新建标签页</span><kbd>Ctrl</kbd><kbd>N</kbd></p>
-        <p><span>打开</span><kbd>Ctrl</kbd><kbd>O</kbd></p>
-        <p><span>关闭标签页</span><kbd>Ctrl</kbd><kbd>W</kbd></p>
-        <p><span>保存</span><kbd>Ctrl</kbd><kbd>S</kbd></p>
-        <p><span>另存为</span><kbd>Ctrl</kbd><kbd>Shift</kbd><kbd>S</kbd></p>
-        <p><span>导出 HTML</span><kbd>Ctrl</kbd><kbd>Shift</kbd><kbd>E</kbd></p>
-        <p><span>打印预览 / PDF</span><kbd>Ctrl</kbd><kbd>P</kbd></p>
+        <p><span class="shortcut-label">新建标签页</span><span class="shortcut-keys"><kbd>Ctrl</kbd><kbd>N</kbd></span></p>
+        <p><span class="shortcut-label">打开</span><span class="shortcut-keys"><kbd>Ctrl</kbd><kbd>O</kbd></span></p>
+        <p><span class="shortcut-label">关闭标签页</span><span class="shortcut-keys"><kbd>Ctrl</kbd><kbd>W</kbd></span></p>
+        <p><span class="shortcut-label">保存</span><span class="shortcut-keys"><kbd>Ctrl</kbd><kbd>S</kbd></span></p>
+        <p><span class="shortcut-label">另存为</span><span class="shortcut-keys"><kbd>Ctrl</kbd><kbd>Shift</kbd><kbd>S</kbd></span></p>
+        <p><span class="shortcut-label">导出 HTML</span><span class="shortcut-keys"><kbd>Ctrl</kbd><kbd>Shift</kbd><kbd>E</kbd></span></p>
+        <p><span class="shortcut-label">打印预览 / PDF</span><span class="shortcut-keys"><kbd>Ctrl</kbd><kbd>P</kbd></span></p>
       </div>
       <div class="shortcut-section">
         <h3>格式</h3>
-        <p><span>加粗</span><kbd>Ctrl</kbd><kbd>B</kbd></p>
-        <p><span>斜体</span><kbd>Ctrl</kbd><kbd>I</kbd></p>
-        <p><span>行内代码</span><kbd>Ctrl</kbd><kbd>E</kbd></p>
-        <p><span>链接</span><kbd>Ctrl</kbd><kbd>K</kbd></p>
-        <p><span>删除线</span><kbd>Ctrl</kbd><kbd>Shift</kbd><kbd>X</kbd></p>
-        <p><span>标题 1–6</span><kbd>Alt</kbd><kbd>1…6</kbd></p>
-        <p><span>无序 / 有序 / 引用</span><kbd>Alt</kbd><kbd>U / O / Q</kbd></p>
+        <p><span class="shortcut-label">加粗</span><span class="shortcut-keys"><kbd>Ctrl</kbd><kbd>B</kbd></span></p>
+        <p><span class="shortcut-label">斜体</span><span class="shortcut-keys"><kbd>Ctrl</kbd><kbd>I</kbd></span></p>
+        <p><span class="shortcut-label">行内代码</span><span class="shortcut-keys"><kbd>Ctrl</kbd><kbd>E</kbd></span></p>
+        <p><span class="shortcut-label">链接</span><span class="shortcut-keys"><kbd>Ctrl</kbd><kbd>K</kbd></span></p>
+        <p><span class="shortcut-label">删除线</span><span class="shortcut-keys"><kbd>Ctrl</kbd><kbd>Shift</kbd><kbd>X</kbd></span></p>
+        <p><span class="shortcut-label">标题 1–6</span><span class="shortcut-keys"><kbd>Alt</kbd><kbd>1…6</kbd></span></p>
+        <p><span class="shortcut-label">无序 / 有序 / 引用</span><span class="shortcut-keys"><kbd>Alt</kbd><kbd>U / O / Q</kbd></span></p>
       </div>
       <div class="shortcut-section">
         <h3>视图</h3>
-        <p><span>切换标签页</span><kbd>Ctrl</kbd><kbd>Tab</kbd></p>
-        <p><span>命令面板</span><kbd>Ctrl</kbd><kbd>Shift</kbd><kbd>P</kbd></p>
-        <p><span>专注模式</span><kbd>Ctrl</kbd><kbd>Shift</kbd><kbd>F</kbd></p>
-        <p><span>查找与替换</span><kbd>Ctrl</kbd><kbd>F</kbd> / <kbd>H</kbd></p>
-        <p><span>设置</span><kbd>Ctrl</kbd><kbd>,</kbd></p>
-        <p><span>快捷键</span><kbd>Ctrl</kbd><kbd>/</kbd></p>
-        <p><span>缩进 / 反缩进</span><kbd>Tab</kbd><kbd>Shift</kbd><kbd>Tab</kbd></p>
-        <p><span>撤销 / 重做</span><kbd>Ctrl</kbd><kbd>Z / Y</kbd></p>
-        <p><span>全屏</span><kbd>F11</kbd></p>
-        <p><span>开始演示</span><kbd>F5</kbd></p>
-        <p><span>演示翻页</span><kbd>← ›</kbd> · <kbd>Esc</kbd></p>
+        <p><span class="shortcut-label">切换标签页</span><span class="shortcut-keys"><kbd>Ctrl</kbd><kbd>Tab</kbd></span></p>
+        <p><span class="shortcut-label">命令面板</span><span class="shortcut-keys"><kbd>Ctrl</kbd><kbd>Shift</kbd><kbd>P</kbd></span></p>
+        <p><span class="shortcut-label">专注模式</span><span class="shortcut-keys"><kbd>Ctrl</kbd><kbd>Shift</kbd><kbd>F</kbd></span></p>
+        <p><span class="shortcut-label">查找与替换</span><span class="shortcut-keys"><kbd>Ctrl</kbd><kbd>F</kbd> / <kbd>H</kbd></span></p>
+        <p><span class="shortcut-label">设置</span><span class="shortcut-keys"><kbd>Ctrl</kbd><kbd>,</kbd></span></p>
+        <p><span class="shortcut-label">快捷键</span><span class="shortcut-keys"><kbd>Ctrl</kbd><kbd>/</kbd></span></p>
+        <p><span class="shortcut-label">缩进 / 反缩进</span><span class="shortcut-keys"><kbd>Tab</kbd><kbd>Shift</kbd><kbd>Tab</kbd></span></p>
+        <p><span class="shortcut-label">撤销 / 重做</span><span class="shortcut-keys"><kbd>Ctrl</kbd><kbd>Z / Y</kbd></span></p>
+        <p><span class="shortcut-label">全屏</span><span class="shortcut-keys"><kbd>F11</kbd></span></p>
+        <p><span class="shortcut-label">开始演示</span><span class="shortcut-keys"><kbd>F5</kbd></span></p>
+        <p><span class="shortcut-label">演示翻页</span><span class="shortcut-keys"><kbd>← ›</kbd> · <kbd>Esc</kbd></span></p>
       </div>
     </div>
   </dialog>
@@ -919,7 +919,7 @@
           <h2>编辑表格</h2>
           <p class="table-subtitle">编辑表头与单元格内容、列对齐方式</p>
         </div>
-        <button type="button" id="table-close" class="icon-button" aria-label="关闭表格编辑器">
+        <button type="button" id="table-close" class="icon-button" aria-label="关闭表格编辑器" title="关闭表格编辑器">
           <span data-icon="x"></span>
         </button>
       </header>
@@ -943,7 +943,12 @@
 
   <dialog id="link-dialog" class="dialog" aria-label="插入链接">
     <form id="link-form">
-      <h2>插入链接</h2>
+      <header class="dialog-head">
+        <h2>插入链接</h2>
+        <button type="button" id="link-close" class="icon-button" title="关闭插入链接" aria-label="关闭插入链接">
+          <span data-icon="x"></span>
+        </button>
+      </header>
       <label class="field">
         <span>文字</span>
         <input id="link-text" type="text" placeholder="链接文字" autocomplete="off" />
@@ -967,7 +972,7 @@
     <form id="translate-form">
       <header class="dialog-head">
         <h2>翻译文档</h2>
-        <button type="button" id="translate-close" class="icon-button" aria-label="关闭翻译">
+        <button type="button" id="translate-close" class="icon-button" aria-label="关闭翻译" title="关闭翻译">
           <span data-icon="x"></span>
         </button>
       </header>
@@ -1025,7 +1030,7 @@
   <dialog id="batch-dialog" class="dialog batch-dialog" aria-label="批量翻译标签页">
     <header class="dialog-head">
       <h2>批量翻译标签页</h2>
-      <button type="button" id="batch-close" class="icon-button" aria-label="关闭批量翻译">
+      <button type="button" id="batch-close" class="icon-button" aria-label="关闭批量翻译" title="关闭批量翻译">
         <span data-icon="x"></span>
       </button>
     </header>
@@ -1053,7 +1058,7 @@
   <dialog id="ai-dialog" class="dialog translate-dialog" aria-label="AI 写作助手">
     <header class="dialog-head">
       <h2>AI 写作助手</h2>
-      <button type="button" id="ai-close" class="icon-button" aria-label="关闭 AI 写作助手">
+      <button type="button" id="ai-close" class="icon-button" aria-label="关闭 AI 写作助手" title="关闭 AI 写作助手">
         <span data-icon="x"></span>
       </button>
     </header>
@@ -1106,7 +1111,7 @@
       </div>
       <div class="ai-chat-head-actions">
         <button type="button" id="ai-chat-clear" class="ai-chat-head-btn" title="清空对话" aria-label="清空对话" disabled>清空</button>
-        <button type="button" id="ai-chat-close" class="icon-button" aria-label="关闭 AI 文档问答"><span data-icon="x"></span></button>
+        <button type="button" id="ai-chat-close" class="icon-button" aria-label="关闭 AI 文档问答" title="关闭 AI 文档问答"><span data-icon="x"></span></button>
       </div>
     </header>
     <div class="ai-chat-body">
@@ -1141,7 +1146,7 @@
   <dialog id="doc-template-dialog" class="dialog doc-template-dialog" aria-label="从模板新建">
     <header class="dialog-head">
       <h2>从模板新建</h2>
-      <button type="button" id="doc-template-close" class="icon-button" aria-label="关闭从模板新建"><span data-icon="x"></span></button>
+      <button type="button" id="doc-template-close" class="icon-button" aria-label="关闭从模板新建" title="关闭从模板新建"><span data-icon="x"></span></button>
     </header>
     <p class="export-theme-hint">选择模板并填写变量，创建一份新的 Markdown 文档；可在设置「编辑 → 自定义文档模板」中添加自己的模板。</p>
     <div class="field"><label for="doc-template-select">模板</label><select id="doc-template-select" class="setting-input"></select></div>
@@ -1155,7 +1160,7 @@
   <dialog id="export-theme-dialog" class="dialog export-theme-dialog" aria-label="导出主题 HTML">
     <header class="dialog-head">
       <h2>导出主题 HTML</h2>
-      <button type="button" id="export-theme-close" class="icon-button" aria-label="关闭导出主题 HTML">
+      <button type="button" id="export-theme-close" class="icon-button" aria-label="关闭导出主题 HTML" title="关闭导出主题 HTML">
         <span data-icon="x"></span>
       </button>
     </header>
@@ -1177,7 +1182,7 @@
   <dialog id="batch-export-dialog" class="dialog export-theme-dialog" aria-label="批量导出工作区">
     <header class="dialog-head">
       <h2>批量导出工作区</h2>
-      <button type="button" id="batch-export-close" class="icon-button" aria-label="关闭批量导出工作区"><span data-icon="x"></span></button>
+      <button type="button" id="batch-export-close" class="icon-button" aria-label="关闭批量导出工作区" title="关闭批量导出工作区"><span data-icon="x"></span></button>
     </header>
     <p class="export-theme-hint">把当前工作区中的全部 Markdown 文件导出到所选文件夹（保留相对目录结构）。PDF 由本机 Edge / Chrome 无头模式生成。</p>
     <div class="field">
@@ -1193,7 +1198,7 @@
   <dialog id="prompt-template-dialog" class="dialog export-theme-dialog" aria-label="AI 提示词模板">
     <header class="dialog-head">
       <h2>AI 提示词模板</h2>
-      <button type="button" id="prompt-template-close" class="icon-button" aria-label="关闭 AI 提示词模板"><span data-icon="x"></span></button>
+      <button type="button" id="prompt-template-close" class="icon-button" aria-label="关闭 AI 提示词模板" title="关闭 AI 提示词模板"><span data-icon="x"></span></button>
     </header>
     <p class="export-theme-hint">选择模板后会以当前选区（无选区时为全文）作为输入，结果支持流式输出、差异对比与确认应用。</p>
     <div class="field"><label for="prompt-template-select">模板</label><select id="prompt-template-select" class="setting-input"></select></div>
@@ -1207,7 +1212,7 @@
   <dialog id="static-site-dialog" class="dialog export-theme-dialog" aria-label="导出静态站点">
     <header class="dialog-head">
       <h2>导出静态站点</h2>
-      <button type="button" id="static-site-close" class="icon-button" aria-label="关闭导出静态站点"><span data-icon="x"></span></button>
+      <button type="button" id="static-site-close" class="icon-button" aria-label="关闭导出静态站点" title="关闭导出静态站点"><span data-icon="x"></span></button>
     </header>
     <p class="export-theme-hint">把当前工作区全部 Markdown 导出为单目录静态站点（保留目录结构，生成首页，双链自动转为 HTML 链接）。</p>
     <div class="field"><label for="static-site-title">站点标题</label><input id="static-site-title" class="setting-input" type="text" autocomplete="off" /></div>
@@ -1223,7 +1228,7 @@
   <dialog id="lan-share-dialog" class="dialog export-theme-dialog" aria-label="局域网分享">
     <header class="dialog-head">
       <h2>局域网分享</h2>
-      <button type="button" id="lan-share-close" class="icon-button" aria-label="关闭局域网分享"><span data-icon="x"></span></button>
+      <button type="button" id="lan-share-close" class="icon-button" aria-label="关闭局域网分享" title="关闭局域网分享"><span data-icon="x"></span></button>
     </header>
     <p id="lan-share-status" class="lan-share-status" role="status">正在生成站点…</p>
     <div id="lan-share-urls" class="lan-share-urls" hidden>
@@ -1244,7 +1249,7 @@
     <form id="image-rename-form">
       <header class="dialog-head">
         <h2>重命名图片</h2>
-        <button type="button" id="image-rename-close" class="icon-button" aria-label="关闭重命名图片">
+        <button type="button" id="image-rename-close" class="icon-button" aria-label="关闭重命名图片" title="关闭重命名图片">
           <span data-icon="x"></span>
         </button>
       </header>
@@ -1264,7 +1269,7 @@
     <form id="prompt-form">
       <header class="dialog-head">
         <h2 id="prompt-title"></h2>
-        <button type="button" id="prompt-close" class="icon-button" aria-label="关闭">
+        <button type="button" id="prompt-close" class="icon-button" aria-label="关闭" title="关闭">
           <span data-icon="x"></span>
         </button>
       </header>
@@ -1302,7 +1307,7 @@
   <dialog id="history-dialog" class="dialog history-dialog" aria-label="历史版本">
     <header class="dialog-head">
       <h2>历史版本</h2>
-      <button type="button" id="history-close" class="icon-button" aria-label="关闭历史版本">
+      <button type="button" id="history-close" class="icon-button" aria-label="关闭历史版本" title="关闭历史版本">
         <span data-icon="x"></span>
       </button>
     </header>
@@ -1323,7 +1328,7 @@
   <dialog id="csv-dialog" class="dialog csv-dialog" aria-label="CSV 转表格">
     <header class="dialog-head">
       <h2>CSV 转表格</h2>
-      <button type="button" id="csv-close" class="icon-button" aria-label="关闭 CSV 转表格">
+      <button type="button" id="csv-close" class="icon-button" aria-label="关闭 CSV 转表格" title="关闭 CSV 转表格">
         <span data-icon="x"></span>
       </button>
     </header>
@@ -1343,7 +1348,7 @@
   <dialog id="lint-dialog" class="dialog lint-dialog" aria-label="Markdown 检查">
     <header class="dialog-head">
       <h2>Markdown 检查</h2>
-      <button type="button" id="lint-close" class="icon-button" aria-label="关闭 Markdown 检查">
+      <button type="button" id="lint-close" class="icon-button" aria-label="关闭 Markdown 检查" title="关闭 Markdown 检查">
         <span data-icon="x"></span>
       </button>
     </header>
@@ -1358,7 +1363,7 @@
   <dialog id="knowledge-graph-dialog" class="dialog knowledge-graph-dialog" aria-label="知识关系图">
     <header class="dialog-head">
       <h2>知识关系图</h2>
-      <button type="button" id="knowledge-graph-close" class="icon-button" aria-label="关闭知识关系图"><span data-icon="x"></span></button>
+      <button type="button" id="knowledge-graph-close" class="icon-button" aria-label="关闭知识关系图" title="关闭知识关系图"><span data-icon="x"></span></button>
     </header>
     <p class="export-theme-hint">展示当前工作区文档之间的双链关系；点击节点可打开对应笔记。</p>
     <div id="knowledge-graph-canvas" class="knowledge-graph-canvas" data-no-translate></div>
@@ -1390,7 +1395,7 @@
   <div id="toasts" class="toasts" aria-live="polite" aria-atomic="false"></div>
   <div id="lightbox" class="lightbox" role="dialog" aria-modal="true" aria-label="图片预览" tabindex="-1" hidden>
     <img alt="" />
-    <button type="button" id="lightbox-close" class="lightbox-close" aria-label="关闭图片预览">×</button>
+    <button type="button" id="lightbox-close" class="lightbox-close" title="关闭图片预览" aria-label="关闭图片预览">×</button>
   </div>
   <input id="image-input" type="file" accept="image/*" hidden />
 

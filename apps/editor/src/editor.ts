@@ -173,7 +173,11 @@ const editorTheme = EditorView.theme({
   '.cm-activeLineGutter': { backgroundColor: 'transparent', color: 'var(--fg-muted)' },
   '.cm-selectionBackground': { backgroundColor: 'var(--selection)' },
   '&.cm-focused .cm-selectionBackground': { backgroundColor: 'var(--selection)' },
-  '& ::selection': { backgroundColor: 'var(--selection)' },
+  '&.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground': {
+    backgroundColor: 'var(--selection)',
+  },
+  '.cm-selectionLayer .cm-selectionBackground': { backgroundColor: 'var(--selection)' },
+  '& ::selection': { backgroundColor: 'var(--selection)', color: 'var(--selection-fg)' },
   '.cm-cursor, .cm-dropCursor': { borderLeftColor: 'var(--accent)', borderLeftWidth: '2px' },
   '.cm-placeholder': { color: 'var(--fg-subtle)', fontStyle: 'normal' },
   '.cm-panels': {

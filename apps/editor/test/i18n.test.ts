@@ -66,6 +66,11 @@ describe('i18n', () => {
     );
   });
 
+  it('插入链接对话框关闭按钮有英文映射', () => {
+    setUiLanguage('en');
+    expect(t('关闭插入链接')).toBe('Close insert link');
+  });
+
   it('AI 写作文案与设置分组有英文映射', () => {
     setUiLanguage('en');
     expect(t('AI 写作助手')).toBe('AI Writing Assistant');

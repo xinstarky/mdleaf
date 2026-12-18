@@ -114,6 +114,7 @@ export const linkText: HTMLInputElement = byId<HTMLInputElement>('link-text');
 export const linkUrl: HTMLInputElement = byId<HTMLInputElement>('link-url');
 export const linkTitle: HTMLInputElement = byId<HTMLInputElement>('link-title');
 export const linkCancel: HTMLButtonElement = byId<HTMLButtonElement>('link-cancel');
+export const linkClose: HTMLButtonElement = byId<HTMLButtonElement>('link-close');
 export const confirmDialog: HTMLDialogElement = byId<HTMLDialogElement>('confirm-dialog');
 export const trialDialog: HTMLDialogElement = byId<HTMLDialogElement>('trial-dialog');
 export const trialDialogText: HTMLParagraphElement =
