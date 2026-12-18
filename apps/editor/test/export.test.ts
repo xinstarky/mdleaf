@@ -1,6 +1,11 @@
 // @vitest-environment happy-dom
 import { describe, expect, it } from 'vitest';
-import { buildExportDocument, exportFileName, standaloneHtml } from '../src/export.js';
+import {
+  buildExportDocument,
+  exportFileName,
+  renderExportFragment,
+  standaloneHtml,
+} from '../src/export.js';
 
 function preview(): HTMLElement {
   const root = document.createElement('div');
@@ -131,6 +136,29 @@ describe('standalone HTML export', () => {
     const emptyLayout = await standaloneHtml('标题', preview(), undefined, 'default', {});
     expect(emptyLayout).toBe(withoutLayout);
     expect(buildExportDocument('标题', '<main>x</main>')).toContain('<main>x</main>');
+  });
+
+  it('移除原始 HTML 夹带的 meta refresh，避免导出文件被跳转', async () => {
+    const root = document.createElement('div');
+    root.innerHTML =
+      '<p>正文</p><meta http-equiv="Refresh" content="0;url=https://evil.example/"><meta name="x" content="y">';
+    const html = await standaloneHtml('标题', root);
+    expect(html).not.toMatch(/http-equiv="?refresh/i);
+    expect(html).not.toContain('evil.example');
+    expect(html).toContain('<p>正文</p>');
+  });
+
+  it('renderExportFragment 可清理离屏容器并展开公式、内嵌图片', async () => {
+    const root = document.createElement('div');
+    root.innerHTML =
+      '<span data-tex="x^2"></span><img src="assets/pic.png" data-original-src="assets/pic.png" class="zoomable"><meta http-equiv="refresh" content="0;url=https://evil.example/">';
+    const html = await renderExportFragment(root, async (src) =>
+      src === 'assets/pic.png' ? 'data:image/png;base64,AA==' : null,
+    );
+    expect(html).toContain('class="katex"');
+    expect(html).toContain('src="data:image/png;base64,AA=="');
+    expect(html).not.toMatch(/http-equiv="?refresh/i);
+    expect(html).not.toContain('class="zoomable"');
   });
 });
 

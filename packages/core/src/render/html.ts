@@ -3,7 +3,7 @@ import { encodeHref } from '../inline/url.js';
 import type { RenderContext, RendererMap, ResolvedOptions } from '../plugin/types.js';
 import type { SanitizePolicy } from '../sanitize/policy.js';
 import { isAttributeAllowed } from '../sanitize/policy.js';
-import { sanitizeUrl } from '../sanitize/url.js';
+import { isSrcsetAttribute, isUrlAttribute, sanitizeSrcset, sanitizeUrl } from '../sanitize/url.js';
 import type {
   CodeBlock,
   Heading,
@@ -185,6 +185,11 @@ class HtmlRenderer implements RenderContext {
       if (value === null || value === undefined || value === false) continue;
       if (policy !== null && !isAttributeAllowed(policy, tag, name)) continue;
       const text = value === true ? '' : String(value);
+      // 第二层防线：即使插件绕过 AST 消毒直接改写节点，URL 属性仍需通过协议白名单
+      if (policy !== null && value !== true) {
+        if (isUrlAttribute(name) && sanitizeUrl(text, policy) === null) continue;
+        if (isSrcsetAttribute(name) && sanitizeSrcset(text, policy) === null) continue;
+      }
       out += ` ${name}="${escapeHtml(text)}"`;
     }
     return out;

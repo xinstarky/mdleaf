@@ -101,6 +101,56 @@ describe('sanitizeCustomCss', () => {
     expect(sanitizeCustomCss(css)).toEqual({ css, removed: 0 });
   });
 
+  it('识别 CSS 转义写法绕过（@import、url、expression、behavior）', () => {
+    const importResult = sanitizeCustomCss(
+      '@\\69mport "https://evil.example/a.css";\n.a { color: red; }',
+    );
+    expect(importResult.css).not.toContain('mport');
+    expect(importResult.css).toContain('.a { color: red; }');
+    expect(importResult.removed).toBe(1);
+
+    const urlResult = sanitizeCustomCss('body { background: u\\72l(https://evil.example/p.png); }');
+    expect(urlResult.css).toBe('body { background: none; }');
+    expect(urlResult.removed).toBe(1);
+
+    const exprResult = sanitizeCustomCss('a { width: ex\\pression(alert(1)); }');
+    expect(exprResult.css).not.toContain('alert');
+    expect(exprResult.removed).toBe(1);
+
+    const declResult = sanitizeCustomCss('a { \\62ehavior: url(x.htc); color: blue; }');
+    expect(declResult.css).not.toContain('.htc');
+    expect(declResult.css).toContain('color: blue;');
+  });
+
+  it('拦截 image-set / -webkit-image-set 中的外部资源，保留 data:image', () => {
+    const external = sanitizeCustomCss(
+      'body { background-image: image-set("https://evil.example/p.png" 1x); }',
+    );
+    expect(external.css).toBe('body { background-image: none; }');
+    expect(external.removed).toBe(1);
+
+    const nested = sanitizeCustomCss(
+      'body { background: -webkit-image-set(url(https://evil.example/p.png) 1x); }',
+    );
+    expect(nested.css).toBe('body { background: none; }');
+    expect(nested.removed).toBe(1);
+
+    const unsafeInList = sanitizeCustomCss(
+      'body { background: image-set("data:image/png;base64,AAAA" 1x, "https://evil.example/p.png" 2x); }',
+    );
+    expect(unsafeInList.css).toBe('body { background: none; }');
+
+    const safe = 'background-image: image-set("data:image/png;base64,AAAA" 1x)';
+    expect(sanitizeCustomCss(safe)).toEqual({ css: safe, removed: 0 });
+
+    const safeNested = 'background-image: image-set(url(data:image/png;base64,AAAA) 1x)';
+    expect(sanitizeCustomCss(safeNested)).toEqual({ css: safeNested, removed: 0 });
+
+    // 普通自定义函数名里的 "url" 不应被误判
+    const customFn = 'width: myurl(10px)';
+    expect(sanitizeCustomCss(customFn)).toEqual({ css: customFn, removed: 0 });
+  });
+
   it('超过 64 KB 的输入会被截断处理', () => {
     const css = `.a { color: red; }\n${'x'.repeat(CUSTOM_THEME_MAX_LENGTH)}`;
     const result = sanitizeCustomCss(css);

@@ -247,6 +247,11 @@ export function createImageTools(options: ImageToolsOptions): ImageTools {
       /* 保留原始 src */
     }
     if (TRAVERSAL.test(decoded)) return null;
+    // UNC（`\\host\share`）、设备命名空间（`\\.\`、`\\?\`）与反斜杠根相对路径：
+    // Windows 下即使只做一次文件探测也可能向远端主机发起 SMB 请求，必须直接拒绝。
+    if (decoded.startsWith('\\') || decoded.startsWith('//')) return null;
+    // 盘符相对路径（如 `C:notes.png`）会随当前目录漂移，同样不当作普通相对图片
+    if (/^[A-Za-z]:(?![\\/])/u.test(decoded)) return null;
     return decoded;
   }
 
@@ -381,9 +386,12 @@ export function createImageTools(options: ImageToolsOptions): ImageTools {
     if (!canRenameImage(src)) throw new Error(t('当前图片无法重命名'));
     const currentPath = options.getCurrentPath();
     if (currentPath === null) throw new Error(t('当前图片无法重命名'));
-    const separatorIndex = Math.max(src.lastIndexOf('/'), src.lastIndexOf('\\'));
-    const dirPrefix = separatorIndex >= 0 ? src.slice(0, separatorIndex + 1) : '';
-    const oldFileName = src.slice(separatorIndex + 1);
+    // 预览里的 src 是渲染器百分号编码后的 href；文件系统操作与其后的替换都应基于解码后的路径
+    const decoded = decodeRelativeImageSrc(src);
+    if (decoded === null) throw new Error(t('当前图片无法重命名'));
+    const separatorIndex = Math.max(decoded.lastIndexOf('/'), decoded.lastIndexOf('\\'));
+    const dirPrefix = separatorIndex >= 0 ? decoded.slice(0, separatorIndex + 1) : '';
+    const oldFileName = decoded.slice(separatorIndex + 1);
     const newFileName = normalizeRenameFileName(input, oldFileName);
     if (newFileName === null) {
       throw new Error(t('请输入有效的图片文件名（如 note.png）'));
@@ -391,7 +399,7 @@ export function createImageTools(options: ImageToolsOptions): ImageTools {
     if (newFileName === oldFileName) return src;
     const newSrc = `${dirPrefix}${newFileName}`;
     const directory = directoryOf(currentPath);
-    const oldAbs = joinPath(directory, src);
+    const oldAbs = joinPath(directory, decoded);
     const newAbs = joinPath(directory, newSrc);
     if (await desktopBinaryExists(newAbs)) {
       throw new Error(t('同名图片已存在'));

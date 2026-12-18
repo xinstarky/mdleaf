@@ -1,7 +1,7 @@
 import { visit } from '../ast/visit.js';
 import type { Image, Link, Node } from '../types/node.js';
 import type { SanitizePolicy } from './policy.js';
-import { sanitizeUrl } from './url.js';
+import { isSrcsetAttribute, isUrlAttribute, sanitizeSrcset, sanitizeUrl } from './url.js';
 
 const ATTRIBUTE_NAME = /^[a-zA-Z_:][-a-zA-Z0-9_.:]*$/;
 const EVENT_HANDLER = /^on[a-z]/i;
@@ -62,6 +62,13 @@ export function sanitizeAst(tree: Node, policy: SanitizePolicy): void {
       if (!ATTRIBUTE_NAME.test(name)) continue;
       if (EVENT_HANDLER.test(name)) continue;
       if (allowed !== null && !allowed.has(name.toLowerCase())) continue;
+      // 插件节点没有内核标签白名单（allowed === null），但 URL 属性无论来自哪种节点
+      // 都必须走协议白名单，否则 `hProperties.href = "javascript:..."` 会原样渲染出去。
+      if (value !== null && value !== undefined && value !== false) {
+        const text = String(value);
+        if (isUrlAttribute(name) && sanitizeUrl(text, policy) === null) continue;
+        if (isSrcsetAttribute(name) && sanitizeSrcset(text, policy) === null) continue;
+      }
       kept[name] = value;
     }
     node.data = { ...node.data, hProperties: kept };

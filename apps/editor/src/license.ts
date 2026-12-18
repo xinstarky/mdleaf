@@ -222,8 +222,26 @@ function resolvePublicKey(deps: LicenseDeps): string {
   return deps.publicKey ?? LICENSE_PUBLIC_KEY;
 }
 
-function resolveApiUrl(deps: LicenseDeps): string {
-  return (deps.apiUrl ?? LICENSE_API_URL).replace(/\/+$/u, '');
+function isLoopbackHost(hostname: string): boolean {
+  const host = hostname.toLowerCase();
+  return host === 'localhost' || host === '127.0.0.1' || host === '::1' || host === '[::1]';
+}
+
+/**
+ * 解析授权服务地址。正式环境必须使用 HTTPS；仅允许本机回环走明文 HTTP（本地开发）。
+ * 非安全地址返回 null，调用方按网络错误处理且绝不发起请求，避免明文发送授权码与邮箱。
+ */
+function resolveApiUrl(deps: LicenseDeps): string | null {
+  const raw = (deps.apiUrl ?? LICENSE_API_URL).replace(/\/+$/u, '');
+  let parsed: URL;
+  try {
+    parsed = new URL(raw);
+  } catch {
+    return null;
+  }
+  if (parsed.protocol === 'https:') return raw;
+  if (parsed.protocol === 'http:' && isLoopbackHost(parsed.hostname)) return raw;
+  return null;
 }
 
 function resolveSubtle(deps: LicenseDeps): SubtleCrypto | undefined {
@@ -545,8 +563,10 @@ export async function activateLicense(
 
   const deviceId = input.deviceId ?? stored.deviceId;
   const deviceName = (input.deviceName ?? getDeviceName()).slice(0, 64);
+  const apiUrl = resolveApiUrl(deps);
+  if (apiUrl === null) return activateFailure('network_error', current);
   const response = await postJson(
-    `${resolveApiUrl(deps)}/api/license/activate`,
+    `${apiUrl}/api/license/activate`,
     { email, key, deviceId, deviceName },
     deps,
   );
@@ -600,8 +620,10 @@ export async function activateLicense(
 export async function deactivateLicense(deps: LicenseDeps = {}): Promise<DeactivateResult> {
   const { state: current, stored } = await prepareLicense(deps);
   if (stored.license === undefined) return { ok: true, state: current };
+  const apiUrl = resolveApiUrl(deps);
+  if (apiUrl === null) return { ok: false, code: 'network_error', state: current };
   const response = await postJson(
-    `${resolveApiUrl(deps)}/api/license/deactivate`,
+    `${apiUrl}/api/license/deactivate`,
     {
       email: stored.license.email,
       key: stored.license.key,
@@ -634,8 +656,10 @@ export async function deactivateLicense(deps: LicenseDeps = {}): Promise<Deactiv
 export async function validateLicense(deps: LicenseDeps = {}): Promise<LicenseState> {
   const { state: current, stored } = await prepareLicense(deps);
   if (stored.license === undefined) return current;
+  const apiUrl = resolveApiUrl(deps);
+  if (apiUrl === null) return current;
   const response = await postJson(
-    `${resolveApiUrl(deps)}/api/license/validate`,
+    `${apiUrl}/api/license/validate`,
     {
       email: stored.license.email,
       key: stored.license.key,

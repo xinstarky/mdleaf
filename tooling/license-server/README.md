@@ -72,9 +72,9 @@ LICENSE_DEV_KEY=1 node tooling/license-server/src/server.ts
 | `LICENSE_DB_PATH` | `license-data/licenses.db` | SQLite 数据库路径，相对进程 cwd；**建议使用绝对路径** |
 | `LICENSE_PRIVATE_KEY_PATH` | `tooling/license-server/keys/private.pem`（相对本包位置解析） | PKCS8 EC P-256 私钥 PEM；设置后相对 cwd 解析 |
 | `LICENSE_DEV_KEY` | 未设置 | 设为 `1` 时，私钥文件缺失会自动生成到上述路径（仅本地开发） |
-| `LICENSE_RATE_LIMIT_MAX` | `30` | `/api/license/activate` 每 IP 每窗口最大请求数；`0` 关闭限速 |
+| `LICENSE_RATE_LIMIT_MAX` | `30` | 每 IP 每窗口最大请求数：`activate` 单独一桶，`validate`/`deactivate` 共用另一桶；`0` 关闭限速 |
 | `LICENSE_RATE_LIMIT_WINDOW_MS` | `60000` | 限速窗口（毫秒） |
-| `LICENSE_TRUST_PROXY` | 未设置 | 设为 `1` 时取 `X-Forwarded-For` 首个地址作为客户端 IP（放在 Nginx 后时限速按真实 IP 计数） |
+| `LICENSE_TRUST_PROXY` | 未设置 | 设为 `1` 时取 `X-Forwarded-For` **最后一个**地址作为客户端 IP（Nginx 的 `$proxy_add_x_forwarded_for` 会把真实地址追加在末尾；不要取首项，否则客户端可伪造） |
 
 私钥文件缺失且未设置 `LICENSE_DEV_KEY=1` 时，服务启动失败并打印清晰错误后退出。
 

@@ -26,6 +26,7 @@ async function startTempServer(
     dbName?: string;
     devKey?: boolean;
     privateKeyPath?: string;
+    trustProxy?: boolean;
   } = {},
 ): Promise<LicenseServerHandle> {
   const privateKeyPath = options.privateKeyPath ?? join(tempDir, 'keys', 'private.pem');
@@ -40,6 +41,7 @@ async function startTempServer(
     devKey: options.devKey,
     rateLimitMax: options.rateLimitMax ?? 0,
     rateLimitWindowMs: options.rateLimitWindowMs ?? 60_000,
+    trustProxy: options.trustProxy,
     now: () => clock,
   });
 }
@@ -461,6 +463,72 @@ describe('吊销、限速与启动配置', () => {
       clock += 60_001;
       const fourth = await postJson('/api/license/activate', payload, limited.url);
       expect(fourth.status).toBe(200);
+    } finally {
+      await limited.close();
+    }
+  });
+
+  it('trustProxy 取 X-Forwarded-For 最后一项，客户端伪造首项无法绕过限速', async () => {
+    const limited = await startTempServer({
+      dbName: 'xff.db',
+      rateLimitMax: 1,
+      rateLimitWindowMs: 60_000,
+      trustProxy: true,
+    });
+    try {
+      const key = generateLicenseKey();
+      limited.store.issueLicense({
+        email: 'user@example.com',
+        keyHash: hashLicenseKey(key),
+        note: null,
+      });
+      const payload = { email: 'user@example.com', key, deviceId: 'd1' };
+      const postWithXff = (xff: string): Promise<Response> =>
+        fetch(`${limited.url}/api/license/activate`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': xff },
+          body: JSON.stringify(payload),
+        });
+
+      expect((await postWithXff('1.1.1.1, 2.2.2.2')).status).toBe(200);
+      // 伪造的首项不同，但可信反代追加的末项仍是 2.2.2.2 → 必须命中原有限速桶
+      expect((await postWithXff('9.9.9.9, 2.2.2.2')).status).toBe(429);
+      // 末项是新的真实地址 → 不受影响
+      expect((await postWithXff('1.1.1.1, 3.3.3.3')).status).toBe(200);
+    } finally {
+      await limited.close();
+    }
+  });
+
+  it('validate 与 deactivate 同样按 IP 限速，且与 activate 分桶', async () => {
+    const limited = await startTempServer({
+      dbName: 'protect-limit.db',
+      rateLimitMax: 2,
+      rateLimitWindowMs: 60_000,
+    });
+    try {
+      const key = generateLicenseKey();
+      limited.store.issueLicense({
+        email: 'user@example.com',
+        keyHash: hashLicenseKey(key),
+        note: null,
+      });
+      const payload = { email: 'user@example.com', key, deviceId: 'd1' };
+      // activate 用满自己的 2 次配额
+      expect((await postJson('/api/license/activate', payload, limited.url)).status).toBe(200);
+      expect((await postJson('/api/license/activate', payload, limited.url)).status).toBe(200);
+      expect((await postJson('/api/license/activate', payload, limited.url)).status).toBe(429);
+
+      // validate / deactivate 使用独立配额：前 2 次成功，第 3 次被限速
+      expect((await postJson('/api/license/validate', payload, limited.url)).status).toBe(200);
+      expect((await postJson('/api/license/deactivate', payload, limited.url)).status).toBe(200);
+      const blocked = await postJson('/api/license/validate', payload, limited.url);
+      expect(blocked.status).toBe(429);
+      expect(((await blocked.json()) as ApiErrorBody).code).toBe('rate_limited');
+
+      // 窗口滑过后恢复
+      clock += 60_001;
+      expect((await postJson('/api/license/validate', payload, limited.url)).status).toBe(403);
     } finally {
       await limited.close();
     }

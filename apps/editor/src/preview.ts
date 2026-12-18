@@ -293,8 +293,12 @@ function renderMath(container: HTMLElement): void {
   }
 }
 
-function renderMermaidElement(element: MermaidElement, options: PreviewOptions): Promise<void> {
-  if (!element.isConnected) return Promise.resolve();
+function renderMermaidElement(
+  element: MermaidElement,
+  options: PreviewOptions,
+  allowDetached = false,
+): Promise<void> {
+  if (!allowDetached && !element.isConnected) return Promise.resolve();
   const source = element.textContent ?? '';
   if (source.trim() === '') return Promise.resolve();
   element.__mermaidSource = source;
@@ -303,7 +307,15 @@ function renderMermaidElement(element: MermaidElement, options: PreviewOptions):
     (api) =>
       new Promise<void>((resolve) => {
         enqueueMermaid(async () => {
-          if (!element.isConnected) {
+          if (!allowDetached && !element.isConnected) {
+            resolve();
+            return;
+          }
+          // observer 回调与 renderAllMermaid 可能先后入队同一个节点，先渲染者生效
+          if (
+            element.classList.contains('mermaid-rendered') ||
+            element.classList.contains('mermaid-error')
+          ) {
             resolve();
             return;
           }
@@ -318,8 +330,8 @@ function renderMermaidElement(element: MermaidElement, options: PreviewOptions):
           const id = `mermaid-${Date.now()}-${mermaidCounter}`;
           try {
             const result = await api.render(id, source);
-            if (!element.isConnected) return;
-            const pane = element.closest<HTMLElement>('.preview-pane');
+            if (!allowDetached && !element.isConnected) return;
+            const pane = allowDetached ? null : element.closest<HTMLElement>('.preview-pane');
             const beforeRect = element.getBoundingClientRect();
             const paneTop = pane?.getBoundingClientRect().top ?? 0;
             const oldScrollTop = pane?.scrollTop ?? 0;
@@ -354,7 +366,12 @@ function renderMermaidElement(element: MermaidElement, options: PreviewOptions):
   );
 }
 
-/** 立即渲染容器内所有尚未渲染的图表，供导出 / 打印使用。 */
+/**
+ * 立即渲染容器内所有尚未渲染的图表，供导出 / 打印使用。
+ * 导出/静态站点使用游离（未挂载）的容器，因此这里允许渲染不可见节点；
+ * 同时绝不能断开全局懒加载 observer——否则主预览里已观察但尚未滚入视口的图表
+ * 会永远停留在源码状态（它们仍记录在 observedMermaid 中，不会再次被 observe）。
+ */
 export async function renderAllMermaid(
   container: HTMLElement,
   options: PreviewOptions,
@@ -362,9 +379,7 @@ export async function renderAllMermaid(
   if (!options.mermaid) return;
   const pending = within<MermaidElement>(container, 'pre.mermaid:not(.mermaid-rendered)');
   if (pending.length === 0) return;
-  mermaidObserver?.disconnect();
-  mermaidObserver = null;
-  await Promise.all(pending.map((element) => renderMermaidElement(element, options)));
+  await Promise.all(pending.map((element) => renderMermaidElement(element, options, true)));
 }
 
 function observeMermaid(container: HTMLElement, options: PreviewOptions): void {
@@ -391,10 +406,10 @@ function observeMermaid(container: HTMLElement, options: PreviewOptions): void {
           if (!entry.isIntersecting) continue;
           mermaidObserver?.unobserve(entry.target);
           observedMermaid.delete(entry.target);
-          void renderMermaidElement(
-            entry.target as MermaidElement,
-            mermaidRenderOptions ?? options,
-          );
+          const target = entry.target;
+          if (target.classList.contains('mermaid-rendered')) continue;
+          if (target.classList.contains('mermaid-error')) continue;
+          void renderMermaidElement(target as MermaidElement, mermaidRenderOptions ?? options);
         }
       },
       { rootMargin: '120px 0px' },

@@ -55,11 +55,26 @@ describe('serializeXhtml', () => {
       '<div><p title="a &quot;b&quot; &amp; c">x &lt; y &amp; z<br /><img src="a.png" alt="a&amp;b" /></p></div>',
     );
   });
+
+  it('清理非法注释、保留 SVG 大小写并跳过非法属性名', () => {
+    const root = document.createElement('div');
+    root.append(document.createComment(' a -- b -'));
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    const gradient = document.createElementNS('http://www.w3.org/2000/svg', 'linearGradient');
+    gradient.setAttribute('viewBox', '0 0 10 10');
+    gradient.setAttribute('1bad', 'x');
+    svg.append(gradient);
+    root.append(svg);
+    const xhtml = serializeXhtml(root);
+    expect(xhtml).toContain('<!-- a - - b - -->');
+    expect(xhtml).toContain('<linearGradient viewBox="0 0 10 10">');
+    expect(xhtml).not.toContain('1bad');
+  });
 });
 
 describe('buildEpub', () => {
-  it('生成 EPUB3 结构，mimetype 为第一条且不压缩', () => {
-    const entries = parseZip(buildEpub(samplePreview(), '书名 & <测试>'));
+  it('生成 EPUB3 结构，mimetype 为第一条且不压缩', async () => {
+    const entries = parseZip(await buildEpub(samplePreview(), '书名 & <测试>'));
     expect(entries[0]?.name).toBe('mimetype');
     expect(entries[0]?.method).toBe(0);
     expect((entries[0]?.flags ?? 0) & 0x0800).toBe(0x0800);
@@ -126,13 +141,43 @@ describe('buildEpub', () => {
     expect(decode('OEBPS/style.css')).toContain('body{');
   });
 
-  it('没有标题时 nav 回退到 content.xhtml', () => {
+  it('没有标题时 nav 回退到 content.xhtml', async () => {
     const root = document.createElement('div');
     root.innerHTML = '<p>只有正文</p>';
-    const entries = parseZip(buildEpub(root, '无标题书'));
+    const entries = parseZip(await buildEpub(root, '无标题书'));
     const nav = entries
       .filter((entry) => entry.name === 'OEBPS/nav.xhtml')
       .map((entry) => new TextDecoder().decode(entry.data))[0];
     expect(nav).toContain('href="content.xhtml">无标题书</a>');
+  });
+
+  it('解析本地图片并打入 OEBPS/images，同时清理 meta refresh', async () => {
+    const root = document.createElement('div');
+    root.innerHTML =
+      '<h1 id="a">A</h1><p><img src="assets/pic.png" alt="图" /></p><meta http-equiv="refresh" content="0;url=https://evil.example/">';
+    const pngBase64 = 'iVBORw0KGgo=';
+    const entries = parseZip(
+      await buildEpub(root, '图', {
+        resolveImage: async (src) =>
+          src === 'assets/pic.png' ? `data:image/png;base64,${pngBase64}` : null,
+      }),
+    );
+    const byName = new Map(entries.map((entry) => [entry.name, entry.data]));
+    const decode = (name: string): string =>
+      new TextDecoder().decode(byName.get(name) ?? new Uint8Array(0));
+
+    expect(byName.has('OEBPS/images/img-1.png')).toBe(true);
+    const binary = atob(pngBase64);
+    expect(Array.from(byName.get('OEBPS/images/img-1.png') ?? [])).toEqual(
+      Array.from(binary, (char) => char.charCodeAt(0)),
+    );
+
+    const content = decode('OEBPS/content.xhtml');
+    expect(content).toContain('<img src="images/img-1.png" alt="图" />');
+    expect(content).not.toMatch(/http-equiv="?refresh/i);
+    expect(content).not.toContain('evil.example');
+
+    const opf = decode('OEBPS/content.opf');
+    expect(opf).toContain('<item id="img-1" href="images/img-1.png" media-type="image/png"/>');
   });
 });

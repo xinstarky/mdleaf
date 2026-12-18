@@ -6,7 +6,7 @@
       "corpusSha256": "7d8e5814befec287ac116786d81ff14e0adc9b13295b4494649e995408fd871c",
       "kernelOrigin": "src",
       "kernelEntry": "packages/core/src/render/html.ts",
-      "kernelFingerprint": "7ff79a61e4a3fe682f587942da9631c71f84b53f2c1f0042257610c604735eac",
+      "kernelFingerprint": "f683bc7afe0bddb4935ee7f0d08e55c5ab7032e54a19f0325a03e511f5af56e9",
       "total": 670,
       "passed": 661,
       "failures": [
@@ -20,14 +20,14 @@
         475,
         477
       ],
-      "takenAt": "2026-12-15T14:46:16.136Z"
+      "takenAt": "2026-12-18T08:42:14.164Z"
     },
     {
       "corpus": "gfm-extensions.txt",
       "corpusSha256": "a2a45e98be9fca95f564f927265a0f63beea6cae5369d1cf4bde44caa51b2a3a",
       "kernelOrigin": "src",
       "kernelEntry": "packages/core/src/render/html.ts",
-      "kernelFingerprint": "7ff79a61e4a3fe682f587942da9631c71f84b53f2c1f0042257610c604735eac",
+      "kernelFingerprint": "f683bc7afe0bddb4935ee7f0d08e55c5ab7032e54a19f0325a03e511f5af56e9",
       "total": 30,
       "passed": 23,
       "failures": [
@@ -39,7 +39,7 @@
         29,
         30
       ],
-      "takenAt": "2026-12-15T14:46:16.148Z"
+      "takenAt": "2026-12-18T08:42:14.169Z"
     }
   ]
 }

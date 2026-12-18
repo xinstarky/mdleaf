@@ -72,10 +72,25 @@ function escapeAttr(text: string): string {
     .replace(/'/gu, '&apos;');
 }
 
+const SVG_NS = 'http://www.w3.org/2000/svg';
+const XML_NAME = /^[A-Za-z_][A-Za-z0-9_.-]*$/u;
+const XML_NS_NAME = /^(?:xml|xmlns)(?::[A-Za-z_][A-Za-z0-9_.-]*)?$/u;
+
+function isValidXmlName(name: string): boolean {
+  return XML_NAME.test(name) || XML_NS_NAME.test(name);
+}
+
+/** XML 注释不能包含 `--`，也不能以 `-` 结尾。 */
+function sanitizeComment(text: string): string {
+  let result = sanitizeXmlText(text).replace(/--/gu, '- -');
+  if (result.endsWith('-')) result += ' ';
+  return result;
+}
+
 /** 把 DOM 节点序列化为合法 XHTML 片段：空元素自闭合、属性与文本均转义。 */
 export function serializeXhtml(node: Node): string {
   if (node.nodeType === 3) return escapeText(node.textContent ?? '');
-  if (node.nodeType === 8) return `<!--${sanitizeXmlText(node.textContent ?? '')}-->`;
+  if (node.nodeType === 8) return `<!--${sanitizeComment(node.textContent ?? '')}-->`;
   if (node.nodeType !== 1 && node.nodeType !== 9 && node.nodeType !== 11) return '';
   if (node.nodeType === 9 || node.nodeType === 11) {
     let result = '';
@@ -83,10 +98,17 @@ export function serializeXhtml(node: Node): string {
     return result;
   }
   const element = node as Element;
-  const tag = element.tagName.toLowerCase();
+  const isSvg = element.namespaceURI === SVG_NS;
+  // XHTML 元素名小写；内联 SVG 保留 camelCase（linearGradient、viewBox 等）
+  const tag = isSvg ? element.tagName : element.tagName.toLowerCase();
+  if (!isValidXmlName(tag)) {
+    return serializeChildren(element);
+  }
   let attrs = '';
   for (const attribute of element.attributes) {
-    attrs += ` ${attribute.name.toLowerCase()}="${escapeAttr(attribute.value)}"`;
+    const name = isSvg ? attribute.name : attribute.name.toLowerCase();
+    if (!isValidXmlName(name)) continue;
+    attrs += ` ${name}="${escapeAttr(attribute.value)}"`;
   }
   if (VOID_ELEMENTS.has(tag)) return `<${tag}${attrs} />`;
   let children = '';
@@ -122,6 +144,10 @@ function prepareEpubClone(preview: HTMLElement): HTMLElement {
   }
   for (const element of clone.querySelectorAll('pre.mermaid')) {
     element.textContent = '[图表]';
+  }
+  for (const meta of clone.querySelectorAll('meta')) {
+    const equiv = (meta.getAttribute('http-equiv') ?? '').trim().toLowerCase();
+    if (equiv === 'refresh') meta.remove();
   }
   for (const box of clone.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')) {
     const checked = box.checked || box.hasAttribute('checked');
@@ -216,7 +242,18 @@ ${items}
 </html>`;
 }
 
-function contentOpf(title: string, identifier: string, modified: string): string {
+function contentOpf(
+  title: string,
+  identifier: string,
+  modified: string,
+  images: readonly EpubImageEntry[],
+): string {
+  const imageItems = images
+    .map(
+      (image, index) =>
+        `<item id="img-${index + 1}" href="${escapeAttr(image.path)}" media-type="${escapeAttr(image.mediaType)}"/>`,
+    )
+    .join('\n');
   return `<?xml version="1.0" encoding="UTF-8"?>
 <package version="3.0" unique-identifier="bookid" xmlns="http://www.idpf.org/2007/opf">
 <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
@@ -229,6 +266,7 @@ function contentOpf(title: string, identifier: string, modified: string): string
 <item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>
 <item id="css" href="style.css" media-type="text/css"/>
 <item id="content" href="content.xhtml" media-type="application/xhtml+xml"/>
+${imageItems}
 </manifest>
 <spine>
 <itemref idref="content"/>
@@ -243,8 +281,67 @@ const CONTAINER_XML = `<?xml version="1.0" encoding="UTF-8"?>
 </rootfiles>
 </container>`;
 
+interface EpubImageEntry {
+  path: string;
+  mediaType: string;
+  data: Uint8Array;
+}
+
+export interface EpubBuildOptions {
+  /** 把文档里的本地图片引用解析成 data URL；返回 null 时保留原相对路径。 */
+  resolveImage?: (src: string) => Promise<string | null>;
+}
+
+const IMAGE_EXTENSIONS: Record<string, string> = {
+  'image/png': 'png',
+  'image/jpeg': 'jpg',
+  'image/gif': 'gif',
+  'image/webp': 'webp',
+  'image/svg+xml': 'svg',
+  'image/bmp': 'bmp',
+  'image/avif': 'avif',
+};
+
+function decodeBase64(input: string): Uint8Array | null {
+  try {
+    const binary = atob(input);
+    const bytes = new Uint8Array(binary.length);
+    for (let index = 0; index < binary.length; index++) bytes[index] = binary.charCodeAt(index);
+    return bytes;
+  } catch {
+    return null;
+  }
+}
+
+function parseImageDataUrl(
+  dataUrl: string,
+): { mediaType: string; extension: string; data: Uint8Array } | null {
+  const match = /^data:([^;,]+)?(;base64)?,(.*)$/su.exec(dataUrl);
+  if (match === null) return null;
+  const mediaType = (match[1] ?? '').toLowerCase();
+  if (!mediaType.startsWith('image/')) return null;
+  const extension = IMAGE_EXTENSIONS[mediaType];
+  if (extension === undefined) return null;
+  let data: Uint8Array | null;
+  if (match[2] === ';base64') {
+    data = decodeBase64(match[3] ?? '');
+  } else {
+    try {
+      data = new TextEncoder().encode(decodeURIComponent(match[3] ?? ''));
+    } catch {
+      data = null;
+    }
+  }
+  if (data === null) return null;
+  return { mediaType, extension, data };
+}
+
 /** 从当前预览 DOM 生成 EPUB3 文件字节（mimetype 固定为第一条且不压缩）。 */
-export function buildEpub(preview: HTMLElement, title: string): Uint8Array {
+export async function buildEpub(
+  preview: HTMLElement,
+  title: string,
+  options: EpubBuildOptions = {},
+): Promise<Uint8Array> {
   const clone = prepareEpubClone(preview);
   const safeTitle = title.trim() === '' ? '未命名' : title;
   const entries: NavEntry[] = [];
@@ -258,6 +355,28 @@ export function buildEpub(preview: HTMLElement, title: string): Uint8Array {
       level: Number.parseInt(heading.tagName.slice(1), 10),
     });
   }
+  // 本地图片打进 OEBPS/images/ 并改写 src，否则 EPUB 里的相对路径全部失效
+  const images: EpubImageEntry[] = [];
+  const imageCache = new Map<string, string | null>();
+  for (const image of clone.querySelectorAll<HTMLImageElement>('img')) {
+    const src = image.getAttribute('src') ?? '';
+    if (src === '' || /^(?:[a-z][a-z0-9+.-]*:|\/\/)/iu.test(src)) continue;
+    let mapped = imageCache.get(src);
+    if (mapped === undefined) {
+      mapped = null;
+      if (options.resolveImage !== undefined) {
+        const dataUrl = await options.resolveImage(src).catch(() => null);
+        const parsed = dataUrl === null ? null : parseImageDataUrl(dataUrl);
+        if (parsed !== null) {
+          const path = `images/img-${images.length + 1}.${parsed.extension}`;
+          images.push({ path, mediaType: parsed.mediaType, data: parsed.data });
+          mapped = path;
+        }
+      }
+      imageCache.set(src, mapped);
+    }
+    if (mapped !== null) image.setAttribute('src', mapped);
+  }
   const modified = new Date().toISOString().replace(/\.\d{3}Z$/u, 'Z');
   const encoder = new TextEncoder();
   const zipEntries: ZipEntry[] = [
@@ -265,7 +384,7 @@ export function buildEpub(preview: HTMLElement, title: string): Uint8Array {
     { name: 'META-INF/container.xml', data: encoder.encode(CONTAINER_XML) },
     {
       name: 'OEBPS/content.opf',
-      data: encoder.encode(contentOpf(safeTitle, `urn:uuid:${makeUuid()}`, modified)),
+      data: encoder.encode(contentOpf(safeTitle, `urn:uuid:${makeUuid()}`, modified, images)),
     },
     { name: 'OEBPS/nav.xhtml', data: encoder.encode(navXhtml(safeTitle, entries)) },
     {
@@ -273,6 +392,7 @@ export function buildEpub(preview: HTMLElement, title: string): Uint8Array {
       data: encoder.encode(contentXhtml(safeTitle, serializeChildren(clone))),
     },
     { name: 'OEBPS/style.css', data: encoder.encode(EPUB_CSS) },
+    ...images.map((image) => ({ name: `OEBPS/${image.path}`, data: image.data })),
   ];
   return createZip(zipEntries);
 }

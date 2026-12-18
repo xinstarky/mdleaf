@@ -144,6 +144,11 @@ function cleanClone(source: HTMLElement): HTMLElement {
     image.classList.remove('zoomable');
     image.removeAttribute('loading');
   }
+  // 原始 HTML 里夹带的 meta refresh 不受 CSP 的 default-src 约束，打开导出文件会被劫持跳转
+  for (const meta of clone.querySelectorAll('meta')) {
+    const equiv = (meta.getAttribute('http-equiv') ?? '').trim().toLowerCase();
+    if (equiv === 'refresh') meta.remove();
+  }
   replaceMath(clone);
   return clone;
 }
@@ -247,6 +252,16 @@ export async function standaloneHtml(
       : cleaned.innerHTML;
   const template = findExportTemplate(templateId);
   return buildExportDocument(title, `<main>\n${content}</main>`, template?.css, layout);
+}
+
+/** 清理一段离屏渲染容器并返回可嵌入导出物的 HTML（供双语导出等非 previewEl 场景复用）。 */
+export async function renderExportFragment(
+  source: HTMLElement,
+  resolveImage?: ImageDataResolver,
+): Promise<string> {
+  const clone = source.cloneNode(true) as HTMLElement;
+  if (resolveImage !== undefined) await inlineImages(clone, resolveImage);
+  return cleanClone(clone).innerHTML;
 }
 
 export function exportFileName(name: string): string {

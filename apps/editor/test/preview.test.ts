@@ -1,6 +1,10 @@
 // @vitest-environment happy-dom
-import { describe, expect, it } from 'vitest';
-import { decoratePresentationSlide, decoratePreviewNodes } from '../src/preview.js';
+import { describe, expect, it, vi } from 'vitest';
+import {
+  decoratePresentationSlide,
+  decoratePreviewNodes,
+  renderAllMermaid,
+} from '../src/preview.js';
 
 const OPTIONS = { theme: 'light' as const, math: true, mermaid: false };
 
@@ -98,5 +102,59 @@ describe('preview decorations', () => {
     expect(root.querySelector('.table-wrap > table')).not.toBeNull();
     expect(root.querySelector('.heading-anchor')).toBeNull();
     expect(root.querySelector('img')?.classList.contains('zoomable')).toBe(false);
+  });
+});
+
+describe('renderAllMermaid', () => {
+  it('离屏容器可渲染 Mermaid，且不会断开主预览的懒加载 observer', async () => {
+    const host = window as unknown as { mermaid?: unknown };
+    const originalMermaid = host.mermaid;
+    const observers: { disconnected: boolean; targets: Element[] }[] = [];
+    class FakeIntersectionObserver {
+      private state = { disconnected: false, targets: [] as Element[] };
+      constructor() {
+        observers.push(this.state);
+      }
+      observe(target: Element): void {
+        this.state.targets.push(target);
+      }
+      unobserve(): void {}
+      disconnect(): void {
+        this.state.disconnected = true;
+      }
+      takeRecords(): IntersectionObserverEntry[] {
+        return [];
+      }
+      root = null;
+      rootMargin = '';
+      thresholds = [];
+    }
+    vi.stubGlobal('IntersectionObserver', FakeIntersectionObserver);
+    host.mermaid = {
+      initialize: () => undefined,
+      render: async (_id: string, source: string) => ({
+        svg: `<svg data-source="${source}"></svg>`,
+      }),
+    };
+    try {
+      const connected = element('<pre class="mermaid">graph TD; A-->B</pre>');
+      decoratePreviewNodes([connected], { ...OPTIONS, mermaid: true });
+      expect(observers).toHaveLength(1);
+      expect(observers[0]?.targets).toHaveLength(1);
+
+      const detached = document.createElement('div');
+      detached.innerHTML = '<pre class="mermaid">graph LR; C-->D</pre>';
+      await renderAllMermaid(detached, { ...OPTIONS, mermaid: true });
+      const pre = detached.querySelector('pre.mermaid');
+      expect(pre?.classList.contains('mermaid-rendered')).toBe(true);
+      expect(pre?.innerHTML).toContain('<svg');
+
+      expect(observers[0]?.disconnected).toBe(false);
+      expect(observers[0]?.targets).toHaveLength(1);
+    } finally {
+      if (originalMermaid === undefined) delete host.mermaid;
+      else host.mermaid = originalMermaid;
+      vi.unstubAllGlobals();
+    }
   });
 });

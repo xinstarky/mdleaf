@@ -86,7 +86,7 @@ cat note.md | mdleaf html --html allow --no-sanitize   # 仅限完全可信内�
 
 ## 测试与指标
 
-- `pnpm test`：单元测试 85 个测试文件、975 个用例，含 CommonMark 全量比对、GFM 官方语料门禁与增量解析对比测试；`pnpm test:e2e` 另有 19 条 Playwright 浏览器端到端链路。
+- `pnpm test`：单元测试 110 个测试文件、1367 个用例，含 CommonMark 全量比对、GFM 官方语料门禁与增量解析对比测试；`pnpm test:e2e` 另有 26 条 Playwright 浏览器端到端链路。
 - CommonMark 精确一致率 **652/652（100%）**。开启 GFM 后为 641/652：5 例来自 Autolinks（GFM 语义不同），6 例来自 tagfilter（九个原始标签的 `<` 转义）；关闭 tagfilter 后为 647/652，`gfm-spec.test.ts` 逐例锁定该归属。
 - GFM 官方语料（`pnpm gfm:corpus`，`pnpm test` 同跑）：`gfm-spec.txt` **661/670**，`gfm-extensions.txt` **23/30**。口径为 cmark-gfm 上游语料与官方 runner 语义：恰好 32 个反引号开块、示例编号先自增再判 `disabled`、`→` 两侧替换为 TAB、`<IGNORE>` 判过、`--no-normalize` 精确相等、逐例启用围栏标注的扩展；**不是** GitHub 生产环境的行为认证，且 `spec.txt` 基准为 CommonMark **0.29**（剩余 9 例 Emphasis 差异源于版本差）。剩余失败与原因登记在 `tooling/test-utils/fixtures/gfm-exclusions.json`。
 - 内置 255 条命名实体（非 HTML5 全量）；规范跑测刻意使用 `sanitize: false`。

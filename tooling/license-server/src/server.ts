@@ -46,11 +46,11 @@ export interface LicenseServerOptions {
   port?: number | undefined;
   /** 允许在私钥缺失时自动生成（仅本地开发）。 */
   devKey?: boolean | undefined;
-  /** activate 每 IP 限速次数上限；0 表示关闭。默认 30。 */
+  /** 每个接口（activate 与 validate/deactivate 分桶）每 IP 限速次数上限；0 表示关闭。默认 30。 */
   rateLimitMax?: number | undefined;
   /** 限速窗口（毫秒）。默认 60000。 */
   rateLimitWindowMs?: number | undefined;
-  /** 是否信任 X-Forwarded-For 的首个地址（反向代理部署时开启）。 */
+  /** 是否信任 X-Forwarded-For 的最后一个地址（反向代理部署时开启，末项由可信反代追加）。 */
   trustProxy?: boolean | undefined;
   /** 可注入时钟（毫秒时间戳），便于测试。 */
   now?: (() => number) | undefined;
@@ -242,10 +242,16 @@ function lookupLicense(store: LicenseStore, email: string, normalizedKey: string
 function clientIp(req: IncomingMessage, trustProxy: boolean): string {
   if (trustProxy) {
     const forwarded = req.headers['x-forwarded-for'];
-    const raw = Array.isArray(forwarded) ? forwarded[0] : forwarded;
+    const raw = Array.isArray(forwarded) ? forwarded.join(',') : forwarded;
     if (typeof raw === 'string' && raw.trim().length > 0) {
-      const first = raw.split(',')[0]?.trim();
-      if (first) return first;
+      // 取最后一项：Nginx 的 $proxy_add_x_forwarded_for 把真实对端地址追加在末尾，
+      // 而客户端伪造的条目只会出现在前面。取首项会让攻击者随意伪造 IP 绕过限速。
+      const last = raw
+        .split(',')
+        .map((part) => part.trim())
+        .filter((part) => part.length > 0)
+        .at(-1);
+      if (last) return last;
     }
   }
   return req.socket.remoteAddress ?? 'unknown';
@@ -276,6 +282,11 @@ export async function createServer(options: LicenseServerOptions): Promise<Licen
   const now = options.now ?? Date.now;
   const trustProxy = options.trustProxy === true;
   const limiter = new IpRateLimiter(
+    options.rateLimitMax ?? DEFAULT_RATE_LIMIT_MAX,
+    options.rateLimitWindowMs ?? DEFAULT_RATE_LIMIT_WINDOW_MS,
+  );
+  // validate / deactivate 同样接受授权码请求，单独分桶限速（不占用 activate 的配额）
+  const protectLimiter = new IpRateLimiter(
     options.rateLimitMax ?? DEFAULT_RATE_LIMIT_MAX,
     options.rateLimitWindowMs ?? DEFAULT_RATE_LIMIT_WINDOW_MS,
   );
@@ -330,6 +341,11 @@ export async function createServer(options: LicenseServerOptions): Promise<Licen
   };
 
   const handleValidate = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
+    const timestamp = now();
+    if (!protectLimiter.allow(clientIp(req, trustProxy), timestamp)) {
+      sendError(res, 429, 'rate_limited', '请求过于频繁，请稍后重试');
+      return;
+    }
     const parsedBody = await readJsonBody(req);
     if (!parsedBody.ok) {
       sendError(res, 400, parsedBody.code, parsedBody.message);
@@ -346,7 +362,6 @@ export async function createServer(options: LicenseServerOptions): Promise<Licen
       sendError(res, found.status, found.code, found.message);
       return;
     }
-    const timestamp = now();
     if (!store.touchDevice(found.license.id, deviceId, timestamp)) {
       sendError(res, 403, 'device_inactive', '本设备未激活或已解绑');
       return;
@@ -364,6 +379,11 @@ export async function createServer(options: LicenseServerOptions): Promise<Licen
   };
 
   const handleDeactivate = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
+    const timestamp = now();
+    if (!protectLimiter.allow(clientIp(req, trustProxy), timestamp)) {
+      sendError(res, 429, 'rate_limited', '请求过于频繁，请稍后重试');
+      return;
+    }
     const parsedBody = await readJsonBody(req);
     if (!parsedBody.ok) {
       sendError(res, 400, parsedBody.code, parsedBody.message);
@@ -380,7 +400,7 @@ export async function createServer(options: LicenseServerOptions): Promise<Licen
       sendError(res, found.status, found.code, found.message);
       return;
     }
-    store.releaseDevice(found.license.id, deviceId, now());
+    store.releaseDevice(found.license.id, deviceId, timestamp);
     sendJson(res, 200, { released: true });
   };
 

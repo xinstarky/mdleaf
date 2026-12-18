@@ -5,7 +5,7 @@
 
 import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
-import { extname, join, normalize, resolve } from 'node:path';
+import { extname, isAbsolute, join, normalize, relative, resolve } from 'node:path';
 
 const root = resolve(process.argv[2] ?? 'apps/editor');
 const port = Number(process.argv[3] ?? process.env.PORT ?? 5173);
@@ -43,9 +43,21 @@ const securityHeaders = wantCsp ? { 'content-security-policy': CSP } : {};
 
 const server = createServer((req, res) => {
   const url = new URL(req.url ?? '/', 'http://localhost');
-  const relative = decodeURIComponent(url.pathname);
-  const target = normalize(join(root, relative === '/' ? 'index.html' : relative));
-  if (!target.startsWith(root)) {
+  let decodedPath;
+  try {
+    decodedPath = decodeURIComponent(url.pathname);
+  } catch {
+    res.writeHead(400, { 'content-type': 'text/plain; charset=utf-8' }).end('bad request');
+    return;
+  }
+  const target = normalize(join(root, decodedPath === '/' ? 'index.html' : decodedPath));
+  // 用 relative 判断包含关系：startsWith 会把同前缀的兄弟目录（如 dist 与 dist-secret）误放行
+  const rel = relative(root, target);
+  if (
+    rel === '..' ||
+    rel.startsWith(`..${process.platform === 'win32' ? '\\' : '/'}`) ||
+    isAbsolute(rel)
+  ) {
     res.writeHead(403).end('forbidden');
     return;
   }
@@ -61,7 +73,7 @@ const server = createServer((req, res) => {
     .catch(() => {
       res
         .writeHead(404, { 'content-type': 'text/plain; charset=utf-8' })
-        .end(`not found: ${relative}`);
+        .end(`not found: ${decodedPath}`);
     });
 });
 

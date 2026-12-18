@@ -147,7 +147,7 @@ function deps(storage: MemoryStorage, nowValue: number, overrides: Partial<Licen
     storage,
     now: () => nowValue,
     publicKey: PUBLIC_PEM,
-    apiUrl: 'http://license.test',
+    apiUrl: 'https://license.test',
     timeoutMs: 1000,
     ...overrides,
   } satisfies LicenseDeps;
@@ -480,7 +480,7 @@ describe('activateLicense', () => {
     expect(success.state.email).toBe(EMAIL);
     expect(success.devices).toHaveLength(1);
     expect(requests).toHaveLength(1);
-    expect(requests[0]?.url).toBe('http://license.test/api/license/activate');
+    expect(requests[0]?.url).toBe('https://license.test/api/license/activate');
     expect(requests[0]?.body).toEqual({
       email: EMAIL,
       key: VALID_KEY,
@@ -499,6 +499,41 @@ describe('activateLicense', () => {
 
     const laterState = await initLicense(deps(storage, nowValue + 30 * DAY));
     expect(laterState.status).toBe('licensed');
+  });
+
+  it('拒绝非本机回环的明文 HTTP 授权地址，且不发起请求', async () => {
+    const nowValue = 1_700_000_000_000;
+    const deviceId = 'dev-http';
+    const token = await makeToken({ deviceId });
+    const storage = licensedStorage({ firstRunAt: 0, lastSeenAt: nowValue, deviceId, token });
+    let calls = 0;
+    const fetchImpl: LicenseFetch = async () => {
+      calls += 1;
+      return jsonResponse({ ok: true });
+    };
+    const activated = await activateLicense(
+      { email: EMAIL, key: VALID_KEY, deviceId },
+      deps(storage, nowValue, { apiUrl: 'http://license.test', fetchImpl }),
+    );
+    expect(activated.ok).toBe(false);
+    if (activated.ok) throw new Error('expected failure');
+    expect(activated.code).toBe('network_error');
+
+    const validated = await validateLicense(
+      deps(storage, nowValue, { apiUrl: 'http://license.test', fetchImpl }),
+    );
+    expect(validated.status).toBe('licensed');
+    const deactivated = await deactivateLicense(
+      deps(storage, nowValue, { apiUrl: 'http://license.test', fetchImpl }),
+    );
+    expect(deactivated.ok).toBe(false);
+    expect(calls).toBe(0);
+
+    // 本机回环仍允许 HTTP（本地开发服务）
+    const localFetch: LicenseFetch = async () => jsonResponse({ valid: true });
+    await validateLicense(
+      deps(storage, nowValue, { apiUrl: 'http://127.0.0.1:8787', fetchImpl: localFetch }),
+    );
   });
 
   it('403 invalid_license、409 device_limit、400、500 与网络错误保持状态不变', async () => {

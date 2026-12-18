@@ -172,6 +172,40 @@ describe('AST 层消毒', () => {
     expect(paragraph.data?.hProperties).toEqual({ class: 'ok' });
   });
 
+  it('hProperties 中的 URL 属性同样受协议白名单约束（含插件节点）', () => {
+    const plugin: Plugin = {
+      name: 'loose-p-href',
+      sanitize: { attributes: { p: ['href', 'src', 'srcset'] } },
+    };
+    const processor = createProcessor({
+      plugins: [
+        plugin,
+        injectAttrs('bad-urls', {
+          href: 'javascript:alert(1)',
+          src: 'https://ok.example/a.png',
+          srcset: 'https://ok.example/a.png 1x, javascript:alert(1) 2x',
+          title: 'ok',
+        }),
+      ],
+    });
+    expect(processor.toHtml('x\n')).toBe('<p src="https://ok.example/a.png" title="ok">x</p>\n');
+
+    // 自定义节点没有标签白名单，URL 属性也必须被拦截
+    const tree = createProcessor().parse('x\n');
+    const node = tree.children[0]!;
+    (node as { type: string }).type = 'customBox';
+    node.data = {
+      hProperties: {
+        href: 'javascript:alert(1)',
+        src: 'data:text/html,x',
+        poster: 'vbscript:msgbox(1)',
+        'data-ok': 'fine',
+      },
+    };
+    sanitizeAst(tree, DEFAULT_POLICY);
+    expect(node.data?.hProperties).toEqual({ 'data-ok': 'fine' });
+  });
+
   it('policy 为 null 时不做任何改动', () => {
     const tree = createProcessor().parse('[a](javascript:alert(1))\n');
     sanitizeAst(tree, createPolicy([{ protocols: ['javascript'] }]));

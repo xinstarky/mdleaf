@@ -1,6 +1,7 @@
 import type { EditorState } from '@codemirror/state';
 import {
   createProcessor,
+  encodeHref,
   gfm,
   MissingRendererError,
   NestingLimitError,
@@ -419,6 +420,7 @@ import {
   downloadFile,
   escapeHtml,
   exportFileName,
+  renderExportFragment,
   standaloneHtml,
 } from './export.js';
 import { findExportTemplate } from './export-templates.js';
@@ -2079,7 +2081,17 @@ async function renamePreviewImage(oldSrc: string): Promise<void> {
   try {
     const newSrc = await imageTools.renameImage(oldSrc, next);
     if (newSrc === oldSrc) return;
-    editor.replaceAllText(oldSrc, newSrc);
+    // oldSrc 来自预览的渲染 href（已百分号编码），Markdown 原文可能是原始写法，
+    // 两种写法都替换；新引用按各自写法编码，避免含中文/空格的旧路径改名失败后引用残留。
+    let decodedOld = oldSrc;
+    try {
+      decodedOld = decodeURIComponent(oldSrc);
+    } catch {
+      /* 保留原始写法 */
+    }
+    if (decodedOld !== oldSrc) editor.replaceAllText(decodedOld, newSrc);
+    if (decodedOld !== oldSrc) editor.replaceAllText(oldSrc, encodeHref(newSrc));
+    else editor.replaceAllText(oldSrc, newSrc);
     toast(t('图片已重命名为 {name}', { name: newSrc.split(/[\\/]/u).pop() ?? newSrc }), 'success');
   } catch (error) {
     toast(t('图片重命名失败：{error}', { error: errorMessage(error) }), 'error', 4200);
@@ -3210,6 +3222,9 @@ async function closeTab(id: string): Promise<void> {
   }
   const index = tabs.indexOf(tab);
   tabs.splice(index, 1);
+  if (tab.path !== null && !tabs.some((other) => other.path === tab.path)) {
+    externalWatch?.forget(tab.path);
+  }
   if (tabs.length === 0) {
     const fresh = createTabRecord('未命名.md', '', null, null, false);
     tabs.push(fresh);
@@ -3254,6 +3269,12 @@ async function closeTabs(ids: readonly string[], preferredId?: string): Promise<
   }
   if (activeRemoved) cancelAutosave();
   const remaining = tabs.filter((tab) => !idSet.has(tab.id));
+  const remainingPaths = new Set(
+    remaining.map((tab) => tab.path).filter((path): path is string => path !== null),
+  );
+  for (const tab of targets) {
+    if (tab.path !== null && !remainingPaths.has(tab.path)) externalWatch?.forget(tab.path);
+  }
   if (remaining.length === 0) {
     const fresh = createTabRecord('未命名.md', '', null, null, false);
     tabs.push(fresh);
@@ -3989,7 +4010,9 @@ async function exportEpub(): Promise<void> {
   try {
     await renderAllMermaid(previewEl, previewOptions());
     const base = documentBaseName();
-    const bytes = buildEpub(previewEl, base);
+    const bytes = await buildEpub(previewEl, base, {
+      resolveImage: imageTools.resolveExportImage,
+    });
     if (inDesktop()) {
       const target = await desktopSaveDocument(`${base}.epub`, bytes, 'epub');
       if (target !== null) toast(t('已导出 {name}', { name: nameOf(target) }), 'success');
@@ -4322,8 +4345,32 @@ async function exportBilingual(): Promise<void> {
     return;
   }
   try {
-    const originalHtml = renderMarkdownFragment(current.source);
-    const translatedHtml = renderMarkdownFragment(current.markdown);
+    // 与独立 HTML 导出走同一条增强管线：公式、Mermaid 图表与本地图片都要处理，
+    // 不能把内核原始 HTML 直接塞进导出文件（否则公式/图表显示源码、本地图片失联）。
+    const options: PreviewOptions = {
+      theme,
+      math: settings.math,
+      mermaid: settings.mermaid,
+    };
+    const originalContainer = document.createElement('div');
+    originalContainer.className = 'markdown-body';
+    originalContainer.innerHTML = renderMarkdownFragment(current.source);
+    const translatedContainer = document.createElement('div');
+    translatedContainer.className = 'markdown-body';
+    translatedContainer.innerHTML = renderMarkdownFragment(current.markdown);
+    decoratePreviewNodes([originalContainer, translatedContainer], options);
+    await Promise.all([
+      renderAllMermaid(originalContainer, options),
+      renderAllMermaid(translatedContainer, options),
+    ]);
+    const originalHtml = await renderExportFragment(
+      originalContainer,
+      imageTools.resolveExportImage,
+    );
+    const translatedHtml = await renderExportFragment(
+      translatedContainer,
+      imageTools.resolveExportImage,
+    );
     const title = fileName.replace(/\.(md|markdown|mdx|txt)$/iu, '');
     const html = buildBilingualHtml({
       title: title === '' ? t('未命名') : title,

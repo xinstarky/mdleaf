@@ -6,7 +6,7 @@ use std::io::{ErrorKind, Read, Write};
 use std::net::{TcpListener, UdpSocket};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tauri::menu::{Menu, MenuItem};
@@ -950,11 +950,34 @@ fn create_workspace_parent(
     Ok(final_path)
 }
 
-fn ensure_file(path: &Path, max_bytes: u64) -> Result<PathBuf, String> {
+/// 拒绝 UNC（`\\server\share`、`//server/share`）、设备命名空间（`\\.\`）与
+/// `\\?\UNC\` 等远端/设备路径。它们在 Windows 上即使只做 canonicalize/metadata
+/// 也可能触发向远端主机的出站 SMB 请求（NTLM 泄露 / 内网探测），因此必须在
+/// 任何文件系统调用之前、授权判定之前拦下。本机逐字路径 `\\?\C:\...` 仍放行。
+fn is_remote_or_device_path(path: &Path) -> bool {
+    let text = path.to_string_lossy().replace('/', "\\");
+    let lower = text.to_ascii_lowercase();
+    if lower.starts_with("\\\\?\\unc\\") || lower.starts_with("\\\\.\\") {
+        return true;
+    }
+    if let Some(rest) = text.strip_prefix("\\\\?\\") {
+        let bytes = rest.as_bytes();
+        return !(bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':');
+    }
+    lower.starts_with("\\\\")
+}
+
+/// 读取文件：先拦远端/设备路径，再解析链接、**在读取元数据之前**做授权判定，
+/// 最后才检查文件类型与大小。
+fn ensure_readable_file(path: &Path, max_bytes: u64, grants: &Grants) -> Result<PathBuf, String> {
+    if is_remote_or_device_path(path) {
+        return Err(format!("{}: 不支持网络或设备路径", path.display()));
+    }
     // canonicalize 会解析符号链接，避免用 .md 链接指向任意文件
     let target = path
         .canonicalize()
         .map_err(|error| format!("{}: {error}", path.display()))?;
+    grants.ensure_readable(&target)?;
     let metadata =
         fs::metadata(&target).map_err(|error| format!("{}: {error}", target.display()))?;
     if !metadata.is_file() {
@@ -987,6 +1010,9 @@ fn prepare_write(path: &str, allowed: &[&str], grants: &Grants) -> Result<PathBu
             .join(raw)
     };
     ensure_extension(&target, allowed)?;
+    if is_remote_or_device_path(&target) {
+        return Err(format!("{}: 不支持网络或设备路径", target.display()));
+    }
     let name = target
         .file_name()
         .ok_or_else(|| format!("{}: 没有文件名", target.display()))?;
@@ -1008,8 +1034,41 @@ fn prepare_write(path: &str, allowed: &[&str], grants: &Grants) -> Result<PathBu
         .canonicalize()
         .map_err(|error| format!("{}: {error}", parent.display()))?;
     let resolved = canonical_parent.join(name);
-    grants.ensure_allowed(&resolved)?;
-    Ok(resolved)
+    // 最后一段可能已存在且是指向授权目录之外的符号链接/联接点：必须先解析再复核，
+    // 否则 fs::write / fs::rename 会跟随链接写到授权范围之外。
+    match fs::symlink_metadata(&resolved) {
+        Ok(meta) if meta.file_type().is_symlink() => {
+            let canonical = resolved
+                .canonicalize()
+                .map_err(|error| format!("{}: 无效的符号链接（{error}）", resolved.display()))?;
+            if !canonical.is_file() {
+                return Err(format!("{}: 符号链接目标不是文件", resolved.display()));
+            }
+            ensure_extension(&canonical, allowed)?;
+            grants.ensure_allowed(&canonical)?;
+            Ok(canonical)
+        }
+        Ok(_) => {
+            let canonical = resolved
+                .canonicalize()
+                .map_err(|error| format!("{}: {error}", resolved.display()))?;
+            if !canonical.is_file() {
+                return Err(format!("{}: 不是文件", canonical.display()));
+            }
+            ensure_extension(&canonical, allowed)?;
+            grants.ensure_allowed(&canonical)?;
+            Ok(canonical)
+        }
+        // 悬空符号链接：exists() 为 false，但 symlink_metadata 仍能看见；不能写到链接目标
+        Err(error) if error.kind() == ErrorKind::NotFound => {
+            if fs::symlink_metadata(&resolved).is_ok() {
+                return Err(format!("{}: 指向不存在目标的符号链接", resolved.display()));
+            }
+            grants.ensure_allowed(&resolved)?;
+            Ok(resolved)
+        }
+        Err(error) => Err(format!("{}: {error}", resolved.display())),
+    }
 }
 
 /// 由 Rust 弹原生打开对话框，并把选中文件所在目录登记为授权目录。
@@ -1582,9 +1641,8 @@ struct WorkspaceStamp {
 fn file_stamp(path: String, grants: tauri::State<'_, Grants>) -> Result<WorkspaceStamp, String> {
     let raw = PathBuf::from(&path);
     ensure_extension(&raw, &MARKDOWN_EXTENSIONS)?;
-    let target = ensure_file(&raw, MAX_TEXT_BYTES)?;
+    let target = ensure_readable_file(&raw, MAX_TEXT_BYTES, &grants)?;
     ensure_extension(&target, &MARKDOWN_EXTENSIONS)?;
-    grants.ensure_readable(&target)?;
     let metadata =
         fs::metadata(&target).map_err(|error| format!("{}: {error}", target.display()))?;
     let modified = metadata
@@ -1899,7 +1957,7 @@ fn replace_workspace(
     if !canonical.is_dir() {
         return Err(format!("{}: 不是文件夹", canonical.display()));
     }
-    grants.ensure_allowed(&canonical)?;
+    grants.ensure_allowed_dir(&canonical)?;
     if query.trim().is_empty() {
         return Ok(WorkspaceReplaceResult {
             files_changed: 0,
@@ -1963,9 +2021,8 @@ async fn pick_save_path(
 fn read_text(path: String, grants: tauri::State<'_, Grants>) -> Result<String, String> {
     let path = PathBuf::from(&path);
     ensure_extension(&path, &TEXT_EXTENSIONS)?;
-    let target = ensure_file(&path, MAX_TEXT_BYTES)?;
+    let target = ensure_readable_file(&path, MAX_TEXT_BYTES, &grants)?;
     ensure_extension(&target, &TEXT_EXTENSIONS)?;
-    grants.ensure_readable(&target)?;
     fs::read_to_string(&target).map_err(|error| format!("{}: {error}", target.display()))
 }
 
@@ -1974,9 +2031,8 @@ fn read_text(path: String, grants: tauri::State<'_, Grants>) -> Result<String, S
 fn read_binary(path: String, grants: tauri::State<'_, Grants>) -> Result<Vec<u8>, String> {
     let path = PathBuf::from(&path);
     ensure_extension(&path, &BINARY_EXTENSIONS)?;
-    let target = ensure_file(&path, MAX_BINARY_BYTES)?;
+    let target = ensure_readable_file(&path, MAX_BINARY_BYTES, &grants)?;
     ensure_extension(&target, &BINARY_EXTENSIONS)?;
-    grants.ensure_readable(&target)?;
     fs::read(&target).map_err(|error| format!("{}: {error}", target.display()))
 }
 
@@ -2082,16 +2138,12 @@ fn html_to_pdf(
     let Some(browser) = find_headless_browser() else {
         return Err("未找到可用的 Edge 或 Chrome 浏览器，无法生成 PDF".to_string());
     };
-    let timestamp = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|duration| duration.as_millis())
-        .unwrap_or(0);
-    let temp_html = std::env::temp_dir().join(format!(
-        "mdleaf-pdf-{}-{}.html",
-        std::process::id(),
-        timestamp
-    ));
-    fs::write(&temp_html, html).map_err(|error| format!("无头浏览器生成 PDF 失败: {error}"))?;
+    let (temp_html, mut temp_file) = create_unique_temp_file("mdleaf-pdf", ".html")
+        .map_err(|error| format!("无头浏览器生成 PDF 失败: {error}"))?;
+    temp_file
+        .write_all(html.as_bytes())
+        .map_err(|error| format!("无头浏览器生成 PDF 失败: {error}"))?;
+    drop(temp_file);
     let url = file_url(&temp_html);
     let status = Command::new(&browser)
         .arg("--headless=new")
@@ -2400,15 +2452,99 @@ fn local_lan_ip() -> Option<String> {
     Some(ip.to_string())
 }
 
+static TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
+
+/// 可预测的临时路径会被预先埋下的符号链接劫持：每次都带纳秒时间戳与进程内计数器，
+/// 并用 `create_new` / `create_dir` 原子占位（已存在即换名重试，绝不跟随链接）。
+fn unique_temp_name(prefix: &str, suffix: &str) -> PathBuf {
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|duration| duration.as_nanos())
+        .unwrap_or(0);
+    let counter = TEMP_COUNTER.fetch_add(1, Ordering::Relaxed);
+    std::env::temp_dir().join(format!(
+        "{prefix}-{}-{nanos:x}-{counter:x}{suffix}",
+        std::process::id()
+    ))
+}
+
+fn create_private_temp_file(path: &Path) -> std::io::Result<fs::File> {
+    let mut options = fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    // 临时 PDF 的 HTML 可能包含未公开文档内容，Unix 下只让当前用户读写
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    options.open(path)
+}
+
+fn create_private_temp_dir(path: &Path) -> std::io::Result<()> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        let mut builder = fs::DirBuilder::new();
+        builder.mode(0o700);
+        return builder.create(path);
+    }
+    #[cfg(not(unix))]
+    {
+        fs::create_dir(path)
+    }
+}
+
+fn create_unique_temp_file(prefix: &str, suffix: &str) -> Result<(PathBuf, fs::File), String> {
+    for _ in 0..32 {
+        let path = unique_temp_name(prefix, suffix);
+        match create_private_temp_file(&path) {
+            Ok(file) => return Ok((path, file)),
+            Err(error) if error.kind() == ErrorKind::AlreadyExists => continue,
+            Err(error) => return Err(error.to_string()),
+        }
+    }
+    Err("无法创建临时文件".to_string())
+}
+
+/// 分享临时目录必须是临时目录直接子级、命名符合 `mdleaf-share-*` 且不是链接，
+/// 防止渲染进程借 `start_lan_share` 把任意已授权目录（例如拖入文件的只读父目录）暴露到局域网。
+fn is_share_temp_root(canonical_root: &Path) -> bool {
+    let Ok(temp_root) = std::env::temp_dir().canonicalize() else {
+        return false;
+    };
+    if canonical_root.parent().map(comparable) != Some(comparable(&temp_root)) {
+        return false;
+    }
+    let Some(name) = canonical_root.file_name().and_then(|value| value.to_str()) else {
+        return false;
+    };
+    name.starts_with("mdleaf-share-")
+}
+
 #[tauri::command]
 fn create_share_temp_dir(grants: tauri::State<'_, Grants>) -> Result<String, String> {
-    let stamp = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|duration| duration.as_millis())
-        .unwrap_or(0);
-    let dir = std::env::temp_dir().join(format!("mdleaf-share-{}-{}", std::process::id(), stamp));
-    fs::create_dir_all(&dir).map_err(|error| error.to_string())?;
+    let temp_root = std::env::temp_dir()
+        .canonicalize()
+        .map_err(|error| error.to_string())?;
+    let mut created: Option<PathBuf> = None;
+    for _ in 0..32 {
+        let candidate = unique_temp_name("mdleaf-share", "");
+        match create_private_temp_dir(&candidate) {
+            Ok(()) => {
+                created = Some(candidate);
+                break;
+            }
+            Err(error) if error.kind() == ErrorKind::AlreadyExists => continue,
+            Err(error) => return Err(error.to_string()),
+        }
+    }
+    let dir = created.ok_or_else(|| "无法创建分享临时目录".to_string())?;
     let canonical = dir.canonicalize().map_err(|error| error.to_string())?;
+    let inside_temp = canonical.parent().map(comparable) == Some(comparable(&temp_root));
+    if !inside_temp || !canonical.is_dir() || too_broad(&canonical) {
+        let _ = fs::remove_dir_all(&dir);
+        return Err("分享临时目录路径异常".to_string());
+    }
     let _ = grants.grant_dir(canonical.clone());
     Ok(canonical.to_string_lossy().into_owned())
 }
@@ -2432,6 +2568,12 @@ fn start_lan_share(
         .map_err(|error| format!("{}: {error}", raw.display()))?;
     if !canonical_root.is_dir() {
         return Err(format!("{}: 不是文件夹", canonical_root.display()));
+    }
+    if !is_share_temp_root(&canonical_root) {
+        return Err(format!(
+            "{}: 只允许分享由应用创建的临时导出目录",
+            canonical_root.display()
+        ));
     }
     grants.ensure_readable_dir(&canonical_root)?;
     {
@@ -3765,6 +3907,100 @@ mod tests {
     }
 
     #[test]
+    fn remote_and_device_paths_are_rejected_before_fs_access() {
+        for bad in [
+            r"\\attacker.example\share\a.png",
+            r"//attacker.example/share/a.png",
+            r"\\.\pipe\x.png",
+            r"\\?\UNC\server\share\a.png",
+        ] {
+            assert!(is_remote_or_device_path(Path::new(bad)), "应拒绝：{bad}");
+        }
+        assert!(!is_remote_or_device_path(Path::new(r"C:\docs\a.png")));
+        assert!(!is_remote_or_device_path(Path::new(r"\\?\C:\docs\a.png")));
+        let grants = Grants::default();
+        let error = ensure_readable_file(
+            Path::new(r"\\attacker.example\share\a.png"),
+            MAX_BINARY_BYTES,
+            &grants,
+        )
+        .expect_err("UNC 必须在任何文件访问前被拒");
+        assert!(error.contains("网络或设备路径"), "{error}");
+    }
+
+    #[test]
+    fn symlinked_write_target_outside_grant_is_refused() {
+        let root = temp_tree("write-link");
+        let docs = root.join("docs");
+        let outside = root.join("outside");
+        fs::create_dir_all(&docs).unwrap();
+        fs::create_dir_all(&outside).unwrap();
+        let secret = outside.join("secret.txt");
+        fs::write(&secret, "original").unwrap();
+        let link = docs.join("pwn.md");
+        if let Err(error) = create_file_link(&secret, &link) {
+            eprintln!("跳过文件符号链接用例：当前环境无法创建文件链接（{error}）");
+            let _ = fs::remove_dir_all(&root);
+            return;
+        }
+        let grants = Grants::default();
+        grants.grant_dir(fs::canonicalize(&docs).unwrap());
+        let error = prepare_write(&link.to_string_lossy(), &TEXT_EXTENSIONS, &grants)
+            .expect_err("指向授权目录外的符号链接必须被拒绝");
+        assert!(
+            error.contains("未授权访问") || error.contains("符号链接"),
+            "{error}"
+        );
+        assert_eq!(fs::read_to_string(&secret).unwrap(), "original");
+
+        // 悬空符号链接同样拒绝
+        let dangling = docs.join("dangling.md");
+        if create_file_link(&outside.join("missing.txt"), &dangling).is_ok() {
+            assert!(
+                prepare_write(&dangling.to_string_lossy(), &TEXT_EXTENSIONS, &grants).is_err(),
+                "悬空符号链接不得作为写入目标"
+            );
+        }
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn write_through_directory_link_outside_grant_is_refused() {
+        let root = temp_tree("write-junction");
+        let docs = root.join("docs");
+        let outside = root.join("outside");
+        fs::create_dir_all(&docs).unwrap();
+        fs::create_dir_all(&outside).unwrap();
+        let link = docs.join("link");
+        if let Err(error) = create_directory_link(&outside, &link) {
+            eprintln!("跳过目录链接用例：当前环境无法创建目录链接（{error}）");
+            let _ = fs::remove_dir_all(&root);
+            return;
+        }
+        let grants = Grants::default();
+        grants.grant_dir(fs::canonicalize(&docs).unwrap());
+        // 经目录链接写到授权目录外，必须在建目录 / 写入前拒绝
+        let target = link.join("nested").join("pwn.md");
+        let error = prepare_write(&target.to_string_lossy(), &TEXT_EXTENSIONS, &grants)
+            .expect_err("经目录链接写到授权目录外必须被拒绝");
+        assert!(error.contains("未授权访问"), "{error}");
+        assert!(!outside.join("nested").exists());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn lan_share_only_accepts_app_temp_dirs() {
+        let root = temp_tree("share-root");
+        fs::create_dir_all(&root).unwrap();
+        assert!(!is_share_temp_root(&fs::canonicalize(&root).unwrap()));
+        let dir = unique_temp_name("mdleaf-share-test", "");
+        fs::create_dir(&dir).unwrap();
+        assert!(is_share_temp_root(&dir.canonicalize().unwrap()));
+        let _ = fs::remove_dir_all(&dir);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
     fn comparison_keys_ignore_case_and_verbatim_prefix() {
         // B9：Windows 的 starts_with 区分大小写，比较键要统一
         let list = granted(&[Path::new("/home/u/Docs")]);
@@ -4269,6 +4505,16 @@ mod tests {
         } else {
             Err(std::io::Error::other("mklink /J 失败"))
         }
+    }
+
+    #[cfg(unix)]
+    fn create_file_link(target: &Path, link: &Path) -> std::io::Result<()> {
+        std::os::unix::fs::symlink(target, link)
+    }
+
+    #[cfg(windows)]
+    fn create_file_link(target: &Path, link: &Path) -> std::io::Result<()> {
+        std::os::windows::fs::symlink_file(target, link)
     }
 
     fn write_search_fixture(root: &Path, name: &str, contents: &str) -> PathBuf {

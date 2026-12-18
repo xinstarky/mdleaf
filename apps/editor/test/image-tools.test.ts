@@ -234,6 +234,19 @@ describe('image-tools', () => {
     expect(tools.resolveImage('a/./b.png')).toBe('C:\\docs\\a\\b.png');
   });
 
+  it('拒绝 UNC、设备路径与反斜杠根相对路径，避免触发 SMB 请求', () => {
+    const { tools } = setup('C:\\docs\\note.md');
+    setDesktop(() => undefined);
+    expect(tools.resolveImage('\\\\attacker.example\\share\\probe.png')).toBeNull();
+    // 经过 Markdown 链接编码后的写法
+    expect(tools.resolveImage('%5C%5Cattacker.example%5Cshare%5Cprobe.png')).toBeNull();
+    expect(tools.resolveImage('//attacker.example/share/probe.png')).toBeNull();
+    expect(tools.resolveImage('\\pics\\probe.png')).toBeNull();
+    expect(tools.resolveImage('\\\\.\\pipe\\probe.png')).toBeNull();
+    expect(tools.resolveImage('C:relative.png')).toBeNull();
+    expect(tools.canRenameImage('%5C%5Cattacker.example%5Cshare%5Cprobe.png')).toBe(false);
+  });
+
   it('图片缓存按总字节淘汰最旧条目', () => {
     const cache = new Map([
       ['a', { url: 'blob:a', bytes: 60 }],
@@ -441,6 +454,28 @@ describe('canRenameImage 与 renameImage', () => {
     const { tools } = setup('C:\\docs\\note.md');
     await expect(tools.renameImage('img/old.jpg', 'fresh')).resolves.toBe('img/fresh.jpg');
     await expect(tools.renameImage('img/old.jpg', 'fresh.PNG')).resolves.toBe('img/fresh.png');
+  });
+
+  it('百分号编码的 src 按解码后的真实路径重命名', async () => {
+    const calls: { command: string; args: Record<string, unknown> | undefined }[] = [];
+    setDesktop((command, args) => {
+      calls.push({ command, args });
+      return command === 'binary_exists' ? false : undefined;
+    });
+    const { tools } = setup('C:\\docs\\note.md');
+    await expect(tools.renameImage('assets/%E5%9B%BE%E7%89%87.png', 'new.png')).resolves.toBe(
+      'assets/new.png',
+    );
+    expect(calls).toEqual([
+      { command: 'binary_exists', args: { path: 'C:\\docs\\assets\\new.png' } },
+      {
+        command: 'rename_binary',
+        args: {
+          from: 'C:\\docs\\assets\\图片.png',
+          to: 'C:\\docs\\assets\\new.png',
+        },
+      },
+    ]);
   });
 
   it('同名时直接返回原 src 且不调用桌面命令', async () => {
