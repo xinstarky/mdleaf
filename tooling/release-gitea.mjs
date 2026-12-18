@@ -251,7 +251,14 @@ async function main() {
         method: 'DELETE',
         headers,
       });
-      if (deleteTagResponse.status !== 204 && !deleteTagResponse.ok) {
+      // 部分 Gitea 版本未开放 DELETE 标签路由（返回 404 路由不存在 / 405），
+      // 但允许直接针对已推送的标签创建 Release；此时忽略删除失败并继续创建。
+      if (
+        deleteTagResponse.status !== 204 &&
+        !deleteTagResponse.ok &&
+        deleteTagResponse.status !== 404 &&
+        deleteTagResponse.status !== 405
+      ) {
         await readFailure(deleteTagResponse);
       }
     } else if (tagResponse.status !== 404) {
