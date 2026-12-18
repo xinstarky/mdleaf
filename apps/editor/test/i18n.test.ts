@@ -961,4 +961,39 @@ describe('i18n', () => {
     expect(document.getElementById('lan-share-status')?.textContent).toBe('Generating site…');
     expect(document.getElementById('lan-share-stop')?.textContent).toBe('Stop sharing');
   });
+
+  it('表格编辑器文案有英文映射，静态界面同步翻译', () => {
+    setUiLanguage('en');
+    expect(t('＋ 添加行')).toBe('＋ Add row');
+    expect(t('＋ 添加列')).toBe('＋ Add column');
+    expect(t('编辑表头与单元格内容、列对齐方式')).toBe(
+      'Edit headers, cell contents and column alignment',
+    );
+    expect(t('Enter 下一格 · Ctrl+Enter 应用')).toBe('Enter next cell · Ctrl+Enter to apply');
+    expect(t('表头')).toBe('Header');
+    expect(t('删除表头行')).toBe('Delete header row');
+    expect(t('删除第 {column} 列', { column: 2 })).toBe('Delete column 2');
+    expect(t('删除第 {row} 行', { row: 3 })).toBe('Delete row 3');
+    expect(t('{columns} 列 · {rows} 行', { columns: 2, rows: 3 })).toBe('2 columns · 3 rows');
+
+    const body = /<body[^>]*>([\s\S]*)<\/body>/iu.exec(indexHtml)?.[1] ?? '';
+    document.body.innerHTML = body.replace(/<(link|script)\b[^>]*>/giu, '');
+    translateStaticDom();
+
+    expect(document.getElementById('table-dialog')?.getAttribute('aria-label')).toBe('Edit table');
+    expect(document.getElementById('table-add-row')?.textContent?.trim()).toBe('＋ Add row');
+    expect(document.getElementById('table-add-col')?.textContent?.trim()).toBe('＋ Add column');
+    expect(document.getElementById('table-del-row')).toBeNull();
+    expect(document.getElementById('table-del-col')).toBeNull();
+    expect(document.querySelector('#table-dialog .table-subtitle')?.textContent).toBe(
+      'Edit headers, cell contents and column alignment',
+    );
+    expect(document.querySelector('#table-dialog .table-hint')?.textContent).toBe(
+      'Enter next cell · Ctrl+Enter to apply',
+    );
+    expect(document.getElementById('table-grid')?.getAttribute('aria-label')).toBe('Table content');
+    expect(document.getElementById('table-close')?.getAttribute('aria-label')).toBe(
+      'Close table editor',
+    );
+  });
 });

@@ -290,3 +290,39 @@ test('窄屏下侧栏以抽屉方式打开与收起', async ({ page }) => {
   await expect(page.locator('body')).not.toHaveClass(/outline-open/u);
   await expect(toggle).toHaveAttribute('aria-pressed', 'false');
 });
+
+test('编辑表格对话框支持增删行列并写回源码', async ({ page }) => {
+  const editor = page.locator('.cm-content');
+  await editor.click();
+  await page.keyboard.press('Control+a');
+  await page.keyboard.insertText(
+    ['| 名称 | 数量 |', '| :--- | ---: |', '| 苹果 | 3 |', '| 香蕉 | 5 |'].join('\n'),
+  );
+
+  await page.keyboard.press('Control+Shift+P');
+  await page.locator('#command-input').fill('编辑表格');
+  await page.keyboard.press('Enter');
+
+  const dialog = page.locator('#table-dialog');
+  await expect(dialog).toBeVisible();
+  await expect(page.locator('#table-add-row')).toHaveText('＋ 添加行');
+  await expect(page.locator('#table-add-col')).toHaveText('＋ 添加列');
+  await expect(page.locator('#table-del-row')).toHaveCount(0);
+  await expect(page.locator('#table-del-col')).toHaveCount(0);
+  expect(await dialog.evaluate((el) => el.getBoundingClientRect().width)).toBeGreaterThan(700);
+
+  // 增加一行一列后删除中间行与中间列，再改表头
+  await page.locator('#table-add-row').click();
+  await page.locator('#table-add-col').click();
+  await expect(page.locator('#table-grid input')).toHaveCount(12);
+  await page.locator('.table-row-del').nth(1).click();
+  await page.locator('.table-col-del').nth(1).click();
+  await expect(page.locator('#table-grid input')).toHaveCount(6);
+  await page.locator('#table-grid input').first().fill('品名');
+  await page.locator('#table-dialog button[type="submit"]').click();
+
+  await expect(dialog).toBeHidden();
+  await expect(editor).toContainText('品名');
+  await expect(editor).toContainText('香蕉');
+  await expect(editor).not.toContainText('苹果');
+});

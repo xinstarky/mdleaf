@@ -914,22 +914,29 @@
 
   <dialog id="table-dialog" class="dialog table-dialog" aria-label="编辑表格">
     <form id="table-form" class="table-editor">
-      <header class="dialog-head">
-        <h2>编辑表格</h2>
+      <header class="dialog-head table-head-bar">
+        <div class="table-heading">
+          <h2>编辑表格</h2>
+          <p class="table-subtitle">编辑表头与单元格内容、列对齐方式</p>
+        </div>
         <button type="button" id="table-close" class="icon-button" aria-label="关闭表格编辑器">
           <span data-icon="x"></span>
         </button>
       </header>
       <div class="table-toolbar">
-        <button type="button" id="table-add-row" class="btn ghost small">+ 行</button>
-        <button type="button" id="table-add-col" class="btn ghost small">+ 列</button>
-        <button type="button" id="table-del-row" class="btn ghost small">− 行</button>
-        <button type="button" id="table-del-col" class="btn ghost small">− 列</button>
+        <div class="table-toolbar-actions">
+          <button type="button" id="table-add-row" class="btn small table-tool-btn">＋ 添加行</button>
+          <button type="button" id="table-add-col" class="btn small table-tool-btn">＋ 添加列</button>
+        </div>
+        <span class="table-hint">Enter 下一格 · Ctrl+Enter 应用</span>
       </div>
-      <div id="table-grid" class="table-grid"></div>
-      <footer class="dialog-actions">
-        <button type="button" id="table-cancel" class="btn ghost">取消</button>
-        <button type="submit" class="btn primary">应用</button>
+      <div id="table-grid" class="table-grid" role="grid" aria-label="表格内容"></div>
+      <footer class="dialog-actions table-actions">
+        <span id="table-summary" class="table-summary"></span>
+        <div class="table-actions-buttons">
+          <button type="button" id="table-cancel" class="btn ghost">取消</button>
+          <button type="submit" class="btn primary">应用</button>
+        </div>
       </footer>
     </form>
   </dialog>
