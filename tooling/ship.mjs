@@ -4,9 +4,11 @@
  *
  *   pnpm ship "feat: 一句话说明"
  *   pnpm ship "docs: 只更新文档" --skip-build
+ *   pnpm ship "chore: ..." --skip-local-sync
  *
  * --skip-build 跳过桌面端构建与附件上传，但照常检查、同步 mdleaf.exe、提交与推送，
  * 并更新本地 Gitea Release 说明。
+ * --skip-local-sync 照常构建与发布，但不同步根目录 mdleaf.exe（留给用户自行更新）。
  * 只在 main 分支上执行；运行前请关闭正在使用的 mdleaf.exe。
  */
 import { spawnSync } from 'node:child_process';
@@ -21,13 +23,16 @@ const pnpm = process.platform === 'win32' ? 'pnpm.cmd' : 'pnpm';
 const args = process.argv.slice(2).filter((arg) => arg !== '--');
 const skipBuild = args.includes('--skip-build');
 const skipUpdates = args.includes('--skip-updates');
+const skipLocalSync = args.includes('--skip-local-sync');
 const message = args
-  .filter((arg) => arg !== '--skip-build' && arg !== '--skip-updates')
+  .filter(
+    (arg) => arg !== '--skip-build' && arg !== '--skip-updates' && arg !== '--skip-local-sync',
+  )
   .join(' ')
   .trim();
 
 if (message === '') {
-  console.error('用法: pnpm ship "提交说明" [--skip-build] [--skip-updates]');
+  console.error('用法: pnpm ship "提交说明" [--skip-build] [--skip-updates] [--skip-local-sync]');
   process.exit(1);
 }
 
@@ -171,7 +176,9 @@ if (skipBuild) {
 }
 
 const releaseExe = join(root, 'apps/desktop/src-tauri/target/release/mdleaf-desktop.exe');
-if (skipBuild && !existsSync(releaseExe)) {
+if (skipLocalSync) {
+  console.log('→ 跳过同步根目录 mdleaf.exe（--skip-local-sync）');
+} else if (skipBuild && !existsSync(releaseExe)) {
   console.log('→ 跳过同步 mdleaf.exe（--skip-build 且本地没有已构建的 release 可执行文件）');
 } else {
   console.log('→ 同步根目录 mdleaf.exe');
@@ -279,10 +286,11 @@ if (skipBuild || skipUpdates) {
   run(process.execPath, ['tooling/publish-updates.mjs', '--tag', tag]);
 }
 
+const syncNote = skipLocalSync ? '跳过同步本地 mdleaf.exe、' : '同步 mdleaf.exe、';
 console.log(
   skipBuild
     ? '\n完成：已检查、跳过桌面构建与附件上传、提交、打标签、推送到本地 Gitea（origin）并更新 Release 说明。'
     : skipUpdates
-      ? '\n完成：已检查、构建、同步 mdleaf.exe、提交、打标签、推送到本地 Gitea（origin）并创建/更新 Release 与附件（跳过更新清单发布）。'
-      : '\n完成：已检查、构建、同步 mdleaf.exe、提交、打标签、推送到本地 Gitea（origin）、创建/更新 Release 与附件，并发布更新清单到更新服务。',
+      ? `\n完成：已检查、构建、${syncNote}提交、打标签、推送到本地 Gitea（origin）并创建/更新 Release 与附件（跳过更新清单发布）。`
+      : `\n完成：已检查、构建、${syncNote}提交、打标签、推送到本地 Gitea（origin）、创建/更新 Release 与附件，并发布更新清单到更新服务。`,
 );
