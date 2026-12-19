@@ -1,5 +1,22 @@
-import { expect, test } from '@playwright/test';
+import { expect, type Page, test } from '@playwright/test';
 import { ensureTrialStarted } from './helpers.js';
+
+async function fillSections(page: Page, count: number): Promise<void> {
+  const editor = page.locator('.cm-content');
+  const lines: string[] = [];
+  for (let index = 1; index <= count; index += 1) {
+    lines.push(
+      `## 章节 ${index}`,
+      '',
+      `第 ${index} 节正文，用于撑出足够的滚动高度。`.repeat(2),
+      '',
+    );
+  }
+  await editor.click();
+  await page.keyboard.press('Control+a');
+  await page.keyboard.insertText(lines.join('\n'));
+  await expect(page.locator('#preview h2')).toHaveCount(count);
+}
 
 test.beforeEach(async ({ page }) => {
   await page.goto('/');
@@ -139,6 +156,154 @@ test('滚动同步在编辑区与预览区双向生效', async ({ page }) => {
   await expect.poll(() => pane.evaluate((el) => el.scrollTop)).toBeGreaterThan(200);
 });
 
+test('键盘翻页滚动编辑区时预览只跟随滚动后的位置', async ({ page }) => {
+  await fillSections(page, 30);
+  await page.keyboard.press('Control+Home');
+  const scroller = page.locator('.cm-scroller');
+  const pane = page.locator('#preview-pane');
+  await scroller.evaluate((el) => el.scrollTo({ top: 0, behavior: 'instant' }));
+  await expect.poll(() => pane.evaluate((el) => el.scrollTop)).toBeLessThan(40);
+  await page.waitForTimeout(150);
+
+  await page.evaluate(() => {
+    const scrollerEl = document.querySelector('.cm-scroller')!;
+    const paneEl = document.querySelector('#preview-pane')!;
+    const entries: Array<{ preview: number; editor: number }> = [];
+    (window as unknown as { scrollLog: typeof entries }).scrollLog = entries;
+    paneEl.addEventListener('scroll', () => {
+      entries.push({ preview: paneEl.scrollTop, editor: scrollerEl.scrollTop });
+    });
+  });
+
+  await page.keyboard.press('PageDown');
+  await expect.poll(() => scroller.evaluate((el) => el.scrollTop)).toBeGreaterThan(100);
+  await expect.poll(() => pane.evaluate((el) => el.scrollTop)).toBeGreaterThan(100);
+  await page.waitForTimeout(100);
+
+  const log = await page.evaluate(
+    () =>
+      (window as unknown as { scrollLog: Array<{ preview: number; editor: number }> }).scrollLog,
+  );
+  expect(log.length).toBeGreaterThan(0);
+  // 预览不能在编辑器还没滚动时先按光标位置跳一次
+  for (const entry of log) expect(entry.editor).toBeGreaterThan(0);
+});
+
+test('目录等高预览块逐帧平滑滚动，不在一帧内瞬移', async ({ page }) => {
+  const editor = page.locator('.cm-content');
+  const lines: string[] = ['[[toc]]', ''];
+  for (let index = 1; index <= 40; index += 1) {
+    lines.push(
+      `## 章节 ${index}`,
+      '',
+      `第 ${index} 节正文，用于撑出足够的滚动高度。`.repeat(2),
+      '',
+    );
+  }
+  await editor.click();
+  await page.keyboard.press('Control+a');
+  await page.keyboard.insertText(lines.join('\n'));
+  await expect(page.locator('#preview h2')).toHaveCount(40);
+  await expect(page.locator('#preview nav.table-of-contents')).toHaveCount(1);
+
+  const scroller = page.locator('.cm-scroller');
+  const pane = page.locator('#preview-pane');
+  await page.waitForTimeout(250);
+  await scroller.evaluate((el) => el.scrollTo({ top: 0, behavior: 'instant' }));
+  await expect.poll(() => pane.evaluate((el) => el.scrollTop)).toBeLessThan(40);
+  await page.waitForTimeout(150);
+
+  const tocHeight = await page
+    .locator('#preview nav.table-of-contents')
+    .evaluate((el) => el.getBoundingClientRect().height);
+  expect(tocHeight).toBeGreaterThan(600);
+  await expect.poll(() => pane.evaluate((el) => el.scrollTop)).toBeLessThan(40);
+
+  await page.evaluate(() => {
+    const paneEl = document.querySelector('#preview-pane')!;
+    const entries: number[] = [];
+    (window as unknown as { tocScrollLog: number[] }).tocScrollLog = entries;
+    paneEl.addEventListener('scroll', () => entries.push(paneEl.scrollTop));
+  });
+
+  // 编辑器只滚过目录源码后，预览为保持内容对齐需要越过顶部高目录，
+  // 但必须逐帧平滑滚动，不能一帧瞬移
+  await scroller.evaluate((el) => el.scrollTo({ top: 120, behavior: 'instant' }));
+  await expect.poll(() => pane.evaluate((el) => el.scrollTop)).toBeGreaterThan(120);
+  await page.waitForTimeout(800);
+  const settled = await pane.evaluate((el) => el.scrollTop);
+  expect(settled).toBeGreaterThan(800);
+  const log = await page.evaluate(
+    () => (window as unknown as { tocScrollLog: number[] }).tocScrollLog,
+  );
+  expect(log.length).toBeGreaterThanOrEqual(6);
+  let previous = 0;
+  for (const value of log) {
+    // 单帧步长上限约为预览可视高度的 12%（当前视口下约 62px）
+    expect(Math.abs(value - previous)).toBeLessThan(80);
+    previous = value;
+  }
+});
+
+test('编辑器与预览滚动时同一标题保持对齐', async ({ page }) => {
+  await fillSections(page, 12);
+  const scroller = page.locator('.cm-scroller');
+  const pane = page.locator('#preview-pane');
+  await page.waitForTimeout(250);
+  await scroller.evaluate((el) => el.scrollTo({ top: 0, behavior: 'instant' }));
+  await expect.poll(() => pane.evaluate((el) => el.scrollTop)).toBeLessThan(40);
+  await page.waitForTimeout(200);
+
+  // 左侧滚动：把“章节 5”放到编辑器参考线，预览对应标题也应落在参考线
+  await page.evaluate(() => {
+    const sc = document.querySelector('.cm-scroller') as HTMLElement;
+    const line = [...document.querySelectorAll('.cm-line')].find(
+      (el) => el.textContent?.trim() === '## 章节 5',
+    ) as HTMLElement;
+    const offset = line.getBoundingClientRect().top - sc.getBoundingClientRect().top;
+    sc.scrollTo({
+      top: sc.scrollTop + offset - sc.clientHeight * 0.15,
+      behavior: 'instant',
+    });
+  });
+  const previewHeadingOffset = (label: string) =>
+    page.evaluate((text) => {
+      const pn = document.querySelector('#preview-pane') as HTMLElement;
+      const inset = (pn.querySelector('.preview-toolbar') as HTMLElement | null)?.offsetHeight ?? 0;
+      const ref = pn.getBoundingClientRect().top + inset + (pn.clientHeight - inset) * 0.15;
+      const heading = [...document.querySelectorAll('#preview h2')].find((el) =>
+        el.textContent?.includes(text),
+      ) as HTMLElement;
+      return Math.abs(heading.getBoundingClientRect().top - ref);
+    }, label);
+  await expect.poll(() => previewHeadingOffset('章节 5')).toBeLessThan(20);
+
+  // 右侧滚动：把“章节 8”放到预览参考线，编辑器对应标题也应落在参考线
+  await page.evaluate(() => {
+    const pn = document.querySelector('#preview-pane') as HTMLElement;
+    const inset = (pn.querySelector('.preview-toolbar') as HTMLElement | null)?.offsetHeight ?? 0;
+    const ref = pn.getBoundingClientRect().top + inset + (pn.clientHeight - inset) * 0.15;
+    const heading = [...document.querySelectorAll('#preview h2')].find((el) =>
+      el.textContent?.includes('章节 8'),
+    ) as HTMLElement;
+    pn.scrollTo({
+      top: pn.scrollTop + heading.getBoundingClientRect().top - ref,
+      behavior: 'instant',
+    });
+  });
+  const editorHeadingOffset = (label: string) =>
+    page.evaluate((text) => {
+      const sc = document.querySelector('.cm-scroller') as HTMLElement;
+      const ref = sc.getBoundingClientRect().top + sc.clientHeight * 0.15;
+      const line = [...document.querySelectorAll('.cm-line')].find(
+        (el) => el.textContent?.trim() === text,
+      ) as HTMLElement | undefined;
+      if (line === undefined) return Number.POSITIVE_INFINITY;
+      return Math.abs(line.getBoundingClientRect().top - ref);
+    }, label);
+  await expect.poll(() => editorHeadingOffset('## 章节 8')).toBeLessThan(20);
+});
+
 test('预览模式勾选任务复选框时保持滚动位置', async ({ page }) => {
   const editor = page.locator('.cm-content');
   const lines: string[] = [];
@@ -165,12 +330,18 @@ test('预览模式勾选任务复选框时保持滚动位置', async ({ page }) 
   const checkbox = page.locator('#preview input.task-checkbox');
   await expect(checkbox).toHaveCount(1);
   await pane.evaluate((el) => el.scrollTo({ top: el.scrollHeight, behavior: 'instant' }));
-  await checkbox.scrollIntoViewIfNeeded();
   await page.waitForTimeout(150);
   const before = await pane.evaluate((el) => el.scrollTop);
   expect(before).toBeGreaterThan(500);
 
-  await checkbox.click();
+  // 用真实鼠标坐标点击当前可见位置，避免 locator.click 的自动滚动把测试干扰当成缺陷
+  const clickCheckbox = async (): Promise<void> => {
+    const box = await checkbox.boundingBox();
+    expect(box).not.toBeNull();
+    await page.mouse.click(box!.x + box!.width / 2, box!.y + box!.height / 2);
+  };
+
+  await clickCheckbox();
   await expect(checkbox).toBeChecked();
   // 增量重新渲染并重新增强后标题才会翻转，据此等待渲染完成
   await expect(checkbox).toHaveAttribute('title', '标记为未完成');
@@ -178,12 +349,84 @@ test('预览模式勾选任务复选框时保持滚动位置', async ({ page }) 
   expect(afterCheck).toBeGreaterThan(500);
   expect(Math.abs(afterCheck - before)).toBeLessThan(100);
 
-  await checkbox.click();
+  await clickCheckbox();
   await expect(checkbox).not.toBeChecked();
   await expect(checkbox).toHaveAttribute('title', '标记为已完成');
   const afterUncheck = await pane.evaluate((el) => el.scrollTop);
   expect(afterUncheck).toBeGreaterThan(500);
   expect(Math.abs(afterUncheck - afterCheck)).toBeLessThan(100);
+});
+
+test('分栏模式下点击大纲会同时对齐编辑区与预览', async ({ page }) => {
+  await fillSections(page, 60);
+  const pane = page.locator('#preview-pane');
+  const scroller = page.locator('.cm-scroller');
+  await page.locator('.outline-item', { hasText: '章节 40' }).click();
+  await expect.poll(() => scroller.evaluate((el) => el.scrollTop)).toBeGreaterThan(1000);
+  const heading40 = page.locator('#preview h2', { hasText: '章节 40' });
+  const paneBox = await pane.boundingBox();
+  expect(paneBox).not.toBeNull();
+  await expect
+    .poll(async () => (await heading40.boundingBox())?.y ?? Number.POSITIVE_INFINITY)
+    .toBeLessThan(paneBox!.y + 240);
+  // 等滚动锁过期，确认不会被连续滚动的比例映射继续带偏
+  const settled = await pane.evaluate((el) => el.scrollTop);
+  await page.waitForTimeout(250);
+  expect(await pane.evaluate((el) => el.scrollTop)).toBeCloseTo(settled, 0);
+});
+
+test('预览模式下点击大纲会滚动预览，视图切换保持阅读位置', async ({ page }) => {
+  await fillSections(page, 60);
+  const pane = page.locator('#preview-pane');
+  await page.locator('.segmented [data-view="preview"]').click();
+  await expect(page.locator('body')).toHaveAttribute('data-view', 'preview');
+
+  const heading40 = page.locator('#preview h2', { hasText: '章节 40' });
+  await page.locator('.outline-item', { hasText: '章节 40' }).click();
+  const paneBox = await pane.boundingBox();
+  expect(paneBox).not.toBeNull();
+  await expect
+    .poll(async () => (await heading40.boundingBox())?.y ?? Number.POSITIVE_INFINITY)
+    .toBeLessThan(paneBox!.y + 240);
+  const scrolled = await pane.evaluate((el) => el.scrollTop);
+  expect(scrolled).toBeGreaterThan(1000);
+
+  // 预览模式点击大纲不应把焦点交给隐藏的编辑器
+  await expect
+    .poll(() => page.evaluate(() => document.activeElement?.classList.contains('cm-content')))
+    .toBe(false);
+
+  await page.locator('.segmented [data-view="edit"]').click();
+  const scroller = page.locator('.cm-scroller');
+  await expect.poll(() => scroller.evaluate((el) => el.scrollTop)).toBeGreaterThan(1000);
+
+  await page.locator('.outline-item', { hasText: '章节 30' }).click();
+  await page.waitForTimeout(150);
+  await page.locator('.segmented [data-view="preview"]').click();
+  const heading30 = page.locator('#preview h2', { hasText: '章节 30' });
+  await expect
+    .poll(async () => {
+      const box = await heading30.boundingBox();
+      return box === null ? false : box.y >= paneBox!.y && box.y < paneBox!.y + paneBox!.height;
+    })
+    .toBe(true);
+});
+
+test('预览模式下切换标签页保留各自的滚动位置', async ({ page }) => {
+  await fillSections(page, 60);
+  const pane = page.locator('#preview-pane');
+  await page.locator('.segmented [data-view="preview"]').click();
+  await pane.evaluate((el) => el.scrollTo({ top: 3000, behavior: 'instant' }));
+  await expect.poll(() => pane.evaluate((el) => el.scrollTop)).toBeGreaterThan(2500);
+
+  await page.keyboard.press('Control+Shift+P');
+  await page.locator('#command-input').fill('新建标签页');
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#tabbar .tab')).toHaveCount(2);
+  await expect.poll(() => pane.evaluate((el) => el.scrollTop)).toBeLessThan(100);
+
+  await page.locator('#tabbar .tab').first().click();
+  await expect.poll(() => pane.evaluate((el) => el.scrollTop)).toBeGreaterThan(2500);
 });
 
 test('Mermaid 图表在预览中渲染为 SVG', async ({ page }) => {

@@ -2093,7 +2093,7 @@ dependencies = [
 
 [[package]]
 name = "mdleaf-desktop"
-version = "1.1.17"
+version = "1.1.18"
 dependencies = [
  "regex",
  "serde",

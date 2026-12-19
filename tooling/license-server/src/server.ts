@@ -30,11 +30,69 @@ const MAX_BODY_BYTES: number = 64 * 1024;
 const MAX_DEVICE_ID_LENGTH: number = 128;
 const MAX_DEVICE_NAME_LENGTH: number = 128;
 
-const CORS_HEADERS: Record<string, string> = {
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-  'Access-Control-Allow-Headers': 'Content-Type',
-};
+const CORS_METHODS: string = 'GET, POST, OPTIONS';
+const CORS_ALLOW_HEADERS: string = 'Content-Type';
+
+/** 未配置或显式包含 `*` 时对所有来源开放，否则返回去重后的白名单。 */
+function normalizeCorsOrigins(origins: readonly string[] | undefined): string[] {
+  if (origins === undefined) return ['*'];
+  const cleaned = origins.map((origin) => origin.trim()).filter((origin) => origin !== '');
+  if (cleaned.length === 0 || cleaned.includes('*')) return ['*'];
+  return [...new Set(cleaned)];
+}
+
+/**
+ * 按请求写入 CORS 响应头。默认 `*`；配置白名单后只对匹配的 Origin 回显并加 Vary，
+ * 未匹配时不返回 Access-Control-Allow-Origin，由浏览器拦截跨源读取。
+ */
+function applyCorsHeaders(
+  req: IncomingMessage,
+  res: ServerResponse,
+  origins: readonly string[],
+): void {
+  res.setHeader('Access-Control-Allow-Methods', CORS_METHODS);
+  res.setHeader('Access-Control-Allow-Headers', CORS_ALLOW_HEADERS);
+  if (origins.includes('*')) {
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    return;
+  }
+  const origin = req.headers.origin;
+  if (typeof origin === 'string' && origins.includes(origin)) {
+    res.setHeader('Access-Control-Allow-Origin', origin);
+    res.setHeader('Vary', 'Origin');
+  }
+}
+
+/** 解析 LICENSE_CORS_ORIGINS：逗号分隔的来源列表，未设置或 `*` 表示允许全部来源。 */
+function parseCorsOrigins(raw: string | undefined): string[] {
+  if (raw === undefined || raw.trim() === '' || raw.trim() === '*') return ['*'];
+  const list = raw
+    .split(',')
+    .map((origin) => origin.trim())
+    .filter((origin) => origin !== '');
+  if (list.length === 0) throw new Error('LICENSE_CORS_ORIGINS 未包含有效来源');
+  if (list.includes('*')) return ['*'];
+  for (const origin of list) {
+    let parsed: URL;
+    try {
+      parsed = new URL(origin);
+    } catch {
+      throw new Error(`LICENSE_CORS_ORIGINS 无效来源: ${origin}`);
+    }
+    const validPath = parsed.pathname === '' || parsed.pathname === '/';
+    if (
+      !['http:', 'https:', 'tauri:'].includes(parsed.protocol) ||
+      parsed.username !== '' ||
+      parsed.password !== '' ||
+      parsed.search !== '' ||
+      parsed.hash !== '' ||
+      !validPath
+    ) {
+      throw new Error(`LICENSE_CORS_ORIGINS 无效来源: ${origin}（应为 scheme://host[:port]）`);
+    }
+  }
+  return [...new Set(list)];
+}
 
 export interface LicenseServerOptions {
   /** SQLite 数据库路径；`':memory:'` 可用于测试。 */
@@ -57,6 +115,8 @@ export interface LicenseServerOptions {
   now?: (() => number) | undefined;
   /** 授权令牌有效期（毫秒）。默认 30 天；有效期内客户端可离线使用。 */
   tokenTtlMs?: number | undefined;
+  /** 允许跨源访问的来源白名单；省略或包含 `*` 表示允许全部来源（默认）。 */
+  corsOrigins?: readonly string[] | undefined;
 }
 
 export interface LicenseServerHandle {
@@ -78,6 +138,7 @@ export interface ServerEnvConfig {
   rateLimitMax: number;
   rateLimitWindowMs: number;
   trustProxy: boolean;
+  corsOrigins: string[];
 }
 
 class IpRateLimiter {
@@ -152,7 +213,6 @@ async function readJsonBody(req: IncomingMessage): Promise<JsonBodyResult> {
 function sendJson(res: ServerResponse, status: number, payload: unknown): void {
   const body = JSON.stringify(payload);
   res.writeHead(status, {
-    ...CORS_HEADERS,
     'Content-Type': 'application/json; charset=utf-8',
     'Cache-Control': 'no-store',
     'Content-Length': Buffer.byteLength(body).toString(),
@@ -285,6 +345,7 @@ export async function createServer(options: LicenseServerOptions): Promise<Licen
   const now = options.now ?? Date.now;
   const tokenTtlMs = options.tokenTtlMs ?? LICENSE_TOKEN_TTL_MS;
   const trustProxy = options.trustProxy === true;
+  const corsOrigins = normalizeCorsOrigins(options.corsOrigins);
   const limiter = new IpRateLimiter(
     options.rateLimitMax ?? DEFAULT_RATE_LIMIT_MAX,
     options.rateLimitWindowMs ?? DEFAULT_RATE_LIMIT_WINDOW_MS,
@@ -421,9 +482,10 @@ export async function createServer(options: LicenseServerOptions): Promise<Licen
   };
 
   const server = createHttpServer((req, res) => {
+    applyCorsHeaders(req, res, corsOrigins);
     const method = req.method ?? 'GET';
     if (method === 'OPTIONS') {
-      res.writeHead(204, CORS_HEADERS);
+      res.writeHead(204);
       res.end();
       return;
     }
@@ -539,6 +601,7 @@ export function resolveServerConfig(
     ? resolve(cwd, env.LICENSE_PRIVATE_KEY_PATH)
     : defaultKeyPath;
   const dbPath = resolve(cwd, env.LICENSE_DB_PATH ?? DEFAULT_DB_RELATIVE);
+  const corsOrigins = parseCorsOrigins(env.LICENSE_CORS_ORIGINS);
   return {
     host: env.LICENSE_HOST ?? DEFAULT_HOST,
     port,
@@ -548,6 +611,7 @@ export function resolveServerConfig(
     rateLimitMax,
     rateLimitWindowMs,
     trustProxy: env.LICENSE_TRUST_PROXY === '1',
+    corsOrigins,
   };
 }
 
@@ -566,6 +630,7 @@ export async function startFromEnv(
     rateLimitMax: config.rateLimitMax,
     rateLimitWindowMs: config.rateLimitWindowMs,
     trustProxy: config.trustProxy,
+    corsOrigins: config.corsOrigins,
   });
   console.log(`[license-server] listening on ${handle.url}`);
   console.log(`[license-server] database: ${config.dbPath}`);

@@ -1,7 +1,16 @@
 import { parseArgs } from 'node:util';
 import type { Plugin } from '@mdleaf/core';
 import { createProcessor, gfm } from '@mdleaf/core';
-import { container, footnote, frontmatter, headingIds, math, mermaid, toc } from '@mdleaf/plugins';
+import {
+  container,
+  footnote,
+  frontmatter,
+  headingIds,
+  math,
+  mermaid,
+  toc,
+  wikilink,
+} from '@mdleaf/plugins';
 
 export interface CliIo {
   readFile(path: string): string;
@@ -13,7 +22,7 @@ export interface CliIo {
   watch?(paths: readonly string[], onChange: () => void): () => void;
 }
 
-export const VERSION = '1.1.17';
+export const VERSION = '1.1.18';
 
 export const USAGE = `mdleaf — 轻量 Markdown 编译器
 
@@ -26,7 +35,7 @@ export const USAGE = `mdleaf — 轻量 Markdown 编译器
                           按输入文件名生成同名输出
   --gfm | --no-gfm        开启 GFM 扩展（表格、删除线、任务列表、裸 URL），默认关闭
   --plugin <名字>         加载官方插件，可重复。可选：
-                          container / heading-ids / toc / frontmatter / footnote / math / mermaid
+                          container / heading-ids / toc / frontmatter / footnote / math / mermaid / wikilink
   --html escape|allow     原始 HTML 的处理方式，默认 escape（转义，安全）
   --no-sanitize           关闭消毒，仅在内容完全可信时使用
   --watch                 监听输入文件变化并重新输出（Ctrl+C 退出）
@@ -46,6 +55,7 @@ const OFFICIAL: Record<string, () => Plugin | Plugin[]> = {
   footnote: () => footnote(),
   math: () => math(),
   mermaid: () => mermaid(),
+  wikilink: () => wikilink(),
 };
 
 const OPTIONS = {
@@ -177,8 +187,7 @@ export function run(argv: readonly string[], io: CliIo): number {
   for (const name of args.plugins) {
     const factory = OFFICIAL[name];
     if (factory === undefined) {
-      io.stderr(`mdleaf: 未知插件 ${name}，可选：${Object.keys(OFFICIAL).join(' / ')}
-`);
+      io.stderr(`mdleaf: 未知插件 ${name}，可选：${Object.keys(OFFICIAL).join(' / ')}\n`);
       return 1;
     }
     const created = factory();

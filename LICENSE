@@ -25,7 +25,7 @@
 
 1. 同一授权最多允许 **2 台设备**同时激活并使用本软件。
 2. 用户可在不同设备之间解绑或转移授权（例如在旧设备停用后于新设备激活），以保持同时激活的设备不超过 2 台。
-3. 激活时，客户端会按照《隐私说明》向授权服务器发送邮箱、授权码、设备标识、设备名称与应用版本，用于设备绑定、限制同时激活设备数量和校验授权状态。
+3. 激活时，客户端会按照《隐私说明》向授权服务器发送邮箱、授权码、设备标识与设备名称，用于设备绑定、限制同时激活设备数量和校验授权状态。
 
 ## 四、试用
 
@@ -100,9 +100,9 @@ This English translation is provided for reference only; the Chinese version sha
 
 **License Grant.** Upon purchase and successful payment through the purchase platform, Licensor grants You a one-time-purchase, perpetual, non-exclusive, non-sublicensable license to install and use the Software in accordance with this Agreement. Each license is bound to the email address used at purchase and is for the purchaser's personal or single-entity use.
 
-**Devices and Activation.** One license may be activated on at most **2 devices** at the same time. You may deactivate or transfer the license between devices so that no more than 2 devices remain activated concurrently. At activation, the client sends the email address, license code, device identifier, device name and app version to the license server as described in PRIVACY.md, for device binding, enforcing the device limit and verifying license status.
+**Devices and Activation.** One license may be activated on at most **2 devices** at the same time. You may deactivate or transfer the license between devices so that no more than 2 devices remain activated concurrently. At activation, the client sends the email address, license code, device identifier and device name to the license server as described in PRIVACY.md, for device binding, enforcing the device limit and verifying license status.
 
-**Trial.** The Software offers a **14-calendar-day full-feature trial** starting from first launch. After the trial expires, the Software enters read-only mode and a purchased, activated license is required to continue full use. You must not circumvent trial limits.
+**Trial.** The Software offers a **14-calendar-day full-feature trial** starting from the first time you consent to the trial. After the trial expires, the Software enters read-only mode and a purchased, activated license is required to continue full use. You must not circumvent trial limits.
 
 **Updates.** Updates to existing features are free of charge permanently for licensed users. This does not obligate Licensor to continue developing new features or to maintain the Software indefinitely.
 

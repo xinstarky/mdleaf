@@ -225,4 +225,13 @@ describe('mdleaf --plugin', () => {
     expect(io.run(['ast', '--plugin', 'container', 'a.md'])).toBe(0);
     expect(io.out.join('')).toContain('"type":"container"');
   });
+
+  it('wikilink 插件可从 CLI 加载并渲染双链', () => {
+    const io = fakeIo({ 'a.md': '见 [[目标笔记|别名]]\n' });
+    expect(io.run(['html', '--plugin', 'wikilink', 'a.md'])).toBe(0);
+    const html = io.out.join('');
+    expect(html).toContain('class="wiki-link"');
+    expect(html).toContain('data-wiki-target="目标笔记"');
+    expect(html).toContain('>别名</a>');
+  });
 });

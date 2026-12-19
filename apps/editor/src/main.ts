@@ -63,6 +63,7 @@ import {
   desktopSaveDocument,
   desktopSearchWorkspace,
   desktopSetAlwaysOnTop,
+  desktopSetUiLanguage,
   desktopSetWindowTheme,
   desktopStartLanShare,
   desktopStopLanShare,
@@ -518,7 +519,7 @@ import {
 } from './static-site.js';
 import { createStaticSiteDialog } from './static-site-dialog.js';
 import { createStatusBar } from './status-bar.js';
-import { createSync, type SyncHandle } from './sync.js';
+import { createSync, REFERENCE_FRACTION, type SyncHandle } from './sync.js';
 import { createTabsView } from './tab-view.js';
 import { createTableEditor } from './table-editor.js';
 import { enhanceTaskCheckboxes, taskSourceLines } from './task-list.js';
@@ -586,12 +587,17 @@ function currentLicenseState(): LicenseState {
 
 function isLicenseLocked(): boolean {
   const status = currentLicenseState().status;
-  return status === 'expired' || status === 'pending';
+  return status === 'expired' || status === 'pending' || status === 'revoked';
 }
 
 function showLicenseRequired(): void {
-  if (currentLicenseState().status === 'pending') {
+  const status = currentLicenseState().status;
+  if (status === 'pending') {
     toast(t('请先同意试用或激活授权码'), 'warning', 2600);
+    return;
+  }
+  if (status === 'revoked') {
+    toast(t('授权已失效，请重新激活后继续使用'), 'warning', 2600);
     return;
   }
   toast(t('试用已结束，请激活后继续使用'), 'warning', 2600);
@@ -699,6 +705,40 @@ dirty = initialTab.dirty;
 let sync: SyncHandle | null = null;
 /** 右键菜单只移动光标，不应触发预览跟随滚动（否则滚动事件会立刻关闭菜单） */
 let suppressCaretSync = false;
+/** 大纲跳转由 CodeMirror 自行定位并同步滚动预览，忽略期间产生的编辑器滚动同步 */
+let suppressEditorFollow = false;
+let suppressEditorFollowTimer: ReturnType<typeof setTimeout> | undefined;
+let caretFollowFrame = 0;
+let caretFollowScrollTop = 0;
+
+function cancelCaretFollow(): void {
+  if (caretFollowFrame === 0) return;
+  cancelAnimationFrame(caretFollowFrame);
+  caretFollowFrame = 0;
+}
+
+function suppressEditorFollowBriefly(): void {
+  suppressEditorFollow = true;
+  if (suppressEditorFollowTimer !== undefined) clearTimeout(suppressEditorFollowTimer);
+  suppressEditorFollowTimer = setTimeout(() => {
+    suppressEditorFollow = false;
+    suppressEditorFollowTimer = undefined;
+  }, 150);
+}
+
+/**
+ * 光标跟随延迟到下一帧再执行：键盘翻页等操作会同时滚动编辑区，
+ * 若立即按光标位置滚预览，会与随后的滚动同步写入两个不同目标，造成预览跳动。
+ */
+function scheduleCaretFollow(): void {
+  cancelCaretFollow();
+  caretFollowScrollTop = editor.getScrollTop();
+  caretFollowFrame = requestAnimationFrame(() => {
+    caretFollowFrame = 0;
+    if (editor.getScrollTop() !== caretFollowScrollTop) return;
+    sync?.followCaret();
+  });
+}
 
 const editor: EditorHandle = createEditor({
   parent: editorHost,
@@ -720,9 +760,11 @@ const editor: EditorHandle = createEditor({
     statusBar.updateCursor(offset);
     statusBar.applySelectionStats();
     if (settings.syncScroll && explicitSelection !== false && !suppressCaretSync)
-      sync?.followCaret();
+      scheduleCaretFollow();
   },
   onScroll: () => {
+    cancelCaretFollow();
+    if (suppressEditorFollow) return;
     if (settings.syncScroll) sync?.followScroll();
   },
   onSave: () => void saveFile(),
@@ -2029,6 +2071,30 @@ function tabContextEntries(tabElement: HTMLElement): ContextMenuEntry[] {
   ];
 }
 
+/** 大纲/目录跳转：预览模式下直接滚动预览，避免操作被隐藏的编辑器 */
+function jumpToOutlineItem(item: { id: string; offset: number }): void {
+  outlineView.updateActive(item.offset);
+  if (document.body.dataset.view === 'preview') {
+    sync?.scrollPreviewToOffset(item.offset, 0);
+  } else if (settings.syncScroll && sync !== null && document.body.dataset.view === 'split') {
+    // 分栏同步开启时让编辑区和预览同时跳到标题：先把光标移到标题，
+    // 由 CodeMirror 处理长文档虚拟行测量后的滚动定位，再按锚点对齐预览；
+    // 期间忽略编辑器滚动触发的比例同步，避免预览被拉回比例位置。
+    cancelCaretFollow();
+    suppressEditorFollowBriefly();
+    suppressCaretSync = true;
+    editor.view.dispatch({ selection: { anchor: item.offset } });
+    suppressCaretSync = false;
+    editor.scrollToOffset(item.offset);
+    sync.scrollPreviewToOffset(item.offset, 0);
+    editor.focus();
+  } else {
+    editor.scrollToOffset(item.offset);
+    editor.focus();
+  }
+  if (narrowLayout()) closeOutlineDrawer();
+}
+
 function outlineContextEntries(itemElement: HTMLElement): ContextMenuEntry[] {
   const id = itemElement.dataset.id ?? '';
   const item = outlineResult.flat.find((entry) => entry.id === id);
@@ -2036,12 +2102,7 @@ function outlineContextEntries(itemElement: HTMLElement): ContextMenuEntry[] {
   return [
     {
       label: t('跳转到标题'),
-      run: () => {
-        editor.scrollToOffset(item.offset);
-        editor.focus();
-        outlineView.updateActive(item.offset);
-        if (narrowLayout()) closeOutlineDrawer();
-      },
+      run: () => jumpToOutlineItem(item),
     },
     { label: t('复制标题文字'), run: () => void copyTextToClipboard(item.text) },
     {
@@ -2376,6 +2437,7 @@ function snapshotActiveTab(): void {
   tab.contents = editor.getValue();
   tab.cursor = editor.getCursor();
   tab.scrollTop = editor.view.scrollDOM.scrollTop;
+  tab.previewScrollTop = previewPane.scrollTop;
   tab.editorState = editor.getState();
 }
 
@@ -2384,6 +2446,7 @@ function sessionSnapshot(): WorkspaceSession {
   const contents = editor.getValue();
   const cursor = editor.getCursor();
   const scrollTop = editor.view.scrollDOM.scrollTop;
+  const previewScrollTop = previewPane.scrollTop;
   return {
     activeId: activeTabId,
     updatedAt: Date.now(),
@@ -2398,6 +2461,7 @@ function sessionSnapshot(): WorkspaceSession {
             persisted: persistedToFile,
             cursor,
             scrollTop,
+            previewScrollTop,
           }
         : {
             id: tab.id,
@@ -2408,6 +2472,7 @@ function sessionSnapshot(): WorkspaceSession {
             persisted: tab.persisted,
             cursor: tab.cursor,
             scrollTop: tab.scrollTop,
+            previewScrollTop: tab.previewScrollTop,
           },
     ),
   };
@@ -2521,6 +2586,16 @@ function applyFrontmatterMarkdown(next: string): void {
 /* ---------------- 视图与布局 ---------------- */
 
 function setView(mode: ViewMode, persist = true): void {
+  sync?.cancelFollow();
+  const previous = document.body.dataset.view as ViewMode | undefined;
+  // 切换视图时把当前阅读位置换算成源码偏移，在新视图显示后恢复。
+  // 隐藏的编辑器或预览没有布局尺寸，不能直接复用滚动像素值。
+  let positionOffset: number | null = null;
+  if (previous === 'edit' && (mode === 'preview' || mode === 'split')) {
+    positionOffset = editor.getVisibleOffset(REFERENCE_FRACTION);
+  } else if (previous === 'preview' && (mode === 'edit' || mode === 'split')) {
+    positionOffset = sync?.previewOffsetAtReference() ?? null;
+  }
   settings.view = mode;
   document.body.dataset.view = mode;
   for (const button of viewButtons) {
@@ -2528,6 +2603,10 @@ function setView(mode: ViewMode, persist = true): void {
     button.classList.toggle('active', active);
     button.setAttribute('aria-selected', String(active));
     button.tabIndex = active ? 0 : -1;
+  }
+  if (positionOffset !== null) {
+    if (previous === 'edit') sync?.scrollPreviewToOffset(positionOffset);
+    else if (previous === 'preview') sync?.scrollEditorToOffset(positionOffset);
   }
   if (persist) saveSettings(settings);
   syncMenuChecks();
@@ -2717,6 +2796,7 @@ function applySettingChange(key: keyof Settings): void {
     case 'language':
       setUiLanguage(resolveUiLanguage(settings.language));
       translateStaticDom();
+      if (inDesktop()) void desktopSetUiLanguage(uiLanguage());
       syncSpeechUi(speech.state());
       editor.syncLanguage();
       updateFileName();
@@ -2853,6 +2933,7 @@ function openSettings(tab?: string): void {
 function applyAllSettings(): void {
   setUiLanguage(resolveUiLanguage(settings.language));
   translateStaticDom();
+  if (inDesktop()) void desktopSetUiLanguage(uiLanguage());
   editor.syncLanguage();
   theme = applyTheme(settings.theme);
   applyAppearance(settings);
@@ -2929,6 +3010,7 @@ async function applyTab(tab: TabState, resetHistory: boolean): Promise<void> {
     if (leavingId !== tab.id && activeTabId === leavingId) snapshotActiveTab();
   }
   cancelTimers();
+  sync?.cancelFollow();
   previewTranslation.resetForDocumentSwitch();
   activeTabId = tab.id;
   fileName = tab.name === '' ? '未命名.md' : tab.name;
@@ -2960,6 +3042,9 @@ async function applyTab(tab: TabState, resetHistory: boolean): Promise<void> {
   requestAnimationFrame(() => {
     if (token !== tabSwitchToken) return;
     editor.view.scrollDOM.scrollTop = tab.scrollTop ?? 0;
+    if (document.body.dataset.view === 'preview') {
+      previewPane.scrollTo({ top: tab.previewScrollTop ?? 0, behavior: 'instant' });
+    }
     editor.focus();
   });
   scheduleSession();
@@ -3024,6 +3109,7 @@ async function showDocument(
     current.persisted = persisted;
     current.cursor = 0;
     current.scrollTop = 0;
+    current.previewScrollTop = 0;
     current.editorState = undefined;
     await applyTab(current, true);
     if (inDesktop() && currentPath !== null) void externalWatch?.noteSaved(currentPath);
@@ -4340,6 +4426,9 @@ window.setInterval(() => {
 }, LICENSE_RECHECK_INTERVAL_MS);
 requestAnimationFrame(() => {
   editor.view.scrollDOM.scrollTop = initialTab.scrollTop ?? 0;
+  if (document.body.dataset.view === 'preview') {
+    previewPane.scrollTo({ top: initialTab.previewScrollTop ?? 0, behavior: 'instant' });
+  }
 });
 
 if (restoredSession) {
@@ -4507,10 +4596,7 @@ outlineEl.addEventListener('click', (event) => {
   if (link === null) return;
   const item = outlineResult.flat.find((entry) => entry.id === link.dataset.id);
   if (item === undefined) return;
-  editor.scrollToOffset(item.offset);
-  editor.focus();
-  outlineView.updateActive(item.offset);
-  if (narrowLayout()) closeOutlineDrawer();
+  jumpToOutlineItem(item);
 });
 
 outlineEl.addEventListener('keydown', (event) => {
@@ -4793,6 +4879,9 @@ previewPane.addEventListener(
   },
   { passive: true },
 );
+// 用户主动操作预览时立即停止尚未结束的平滑跟随，让滚动控制权交还给用户
+previewPane.addEventListener('wheel', () => sync?.cancelFollow(), { passive: true });
+previewPane.addEventListener('pointerdown', () => sync?.cancelFollow(), { passive: true });
 
 emptySample.addEventListener('click', () => void loadSample());
 emptyOpen.addEventListener('click', () => void openFile());

@@ -71,7 +71,17 @@ export const LICENSE_RECHECK_INTERVAL_MS: number = 6 * 60 * 60 * 1000;
 const MIN_RECHECK_GAP_MS: number = 60 * 1000;
 
 function isLockedStatus(status: LicenseState['status']): boolean {
-  return status === 'expired' || status === 'pending';
+  return status === 'expired' || status === 'pending' || status === 'revoked';
+}
+
+function revokedNote(state: LicenseState): string {
+  if (state.error === 'license_revoked') {
+    return t('授权已被吊销，当前为只读模式。请重新激活以恢复使用。');
+  }
+  if (state.error === 'device_inactive') {
+    return t('本设备授权已失效，当前为只读模式。请重新激活以恢复使用。');
+  }
+  return t('授权无效，当前为只读模式。请重新激活以恢复使用。');
 }
 
 function formatActivatedAt(ms: number): string {
@@ -112,6 +122,8 @@ function licenseErrorMessage(code: string, serverMessage?: string): string {
       return t('请求过于频繁，请稍后重试');
     case 'device_inactive':
       return t('本设备授权已失效，请重新激活');
+    case 'license_server_unconfigured':
+      return t('当前版本未配置授权服务地址，请获取正式版本或联系开发者');
     default:
       if (serverMessage !== undefined && serverMessage.trim() !== '') return serverMessage;
       return t('操作失败，请稍后重试');
@@ -160,7 +172,8 @@ export function createLicensePanel(options: LicensePanelOptions): LicensePanel {
 
   function syncUI(): void {
     const status = state.status;
-    elements.licenseBannerText.textContent = t('试用已结束，当前为只读模式');
+    elements.licenseBannerText.textContent =
+      status === 'revoked' ? t('授权已失效，当前为只读模式') : t('试用已结束，当前为只读模式');
     elements.licenseStatusText.dataset.state = status;
     if (status === 'licensed') {
       elements.licenseStatusText.textContent = t('已激活 · {email}', { email: state.email ?? '' });
@@ -178,6 +191,9 @@ export function createLicensePanel(options: LicensePanelOptions): LicensePanel {
         '同意试用后可开始 {days} 天免费试用，也可以直接输入授权码激活。',
         { days: TRIAL_DAYS },
       );
+    } else if (status === 'revoked') {
+      elements.licenseStatusText.textContent = t('授权已失效');
+      elements.licenseStatusNote.textContent = revokedNote(state);
     } else {
       elements.licenseStatusText.textContent = t('试用已结束');
       elements.licenseStatusNote.textContent = t(
@@ -242,7 +258,7 @@ export function createLicensePanel(options: LicensePanelOptions): LicensePanel {
     state = next;
     const locked = isLockedStatus(next.status);
     hooks.setReadOnly(locked);
-    elements.licenseBanner.hidden = next.status !== 'expired';
+    elements.licenseBanner.hidden = next.status !== 'expired' && next.status !== 'revoked';
     document.body.classList.toggle('license-readonly', locked);
     hooks.setImageInputDisabled(locked);
     if (locked) {

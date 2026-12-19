@@ -1993,6 +1993,33 @@ pub(crate) fn create_unique_temp_file(
     Err("无法创建临时文件".to_string())
 }
 
+/// 托盘菜单项句柄：前端切换界面语言时更新原生菜单文本
+struct TrayMenu {
+    show: MenuItem<tauri::Wry>,
+    quit: MenuItem<tauri::Wry>,
+}
+
+/// 前端切换语言后同步原生托盘菜单与窗口标题（界面语言变化时调用）
+#[tauri::command]
+fn set_ui_language(app: AppHandle, language: String) {
+    let english = language == "en";
+    if let Some(tray) = app.try_state::<TrayMenu>() {
+        let _ = tray.show.set_text(if english {
+            "Show Mdleaf"
+        } else {
+            "显示 Mdleaf"
+        });
+        let _ = tray.quit.set_text(if english { "Quit" } else { "退出" });
+    }
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.set_title(if english {
+            "Mdleaf Editor"
+        } else {
+            "Mdleaf 编辑器"
+        });
+    }
+}
+
 /// 创建系统托盘图标与菜单：左键点击恢复窗口，右键菜单可显示窗口或退出
 fn setup_tray(app: &tauri::AppHandle) -> tauri::Result<()> {
     let show = MenuItem::with_id(app, "tray-show", "显示 Mdleaf", true, None::<&str>)?;
@@ -2025,6 +2052,7 @@ fn setup_tray(app: &tauri::AppHandle) -> tauri::Result<()> {
         builder = builder.icon(icon);
     }
     builder.build(app)?;
+    app.manage(TrayMenu { show, quit });
     Ok(())
 }
 
@@ -2098,6 +2126,15 @@ fn is_cache_dir(name: &str) -> bool {
     ) || name.eq_ignore_ascii_case("CacheStorage")
 }
 
+/// 迁移 WebView 配置时不能复制到便携目录的运行态文件：
+/// 授权清单与试用锚点的权威位置始终是系统应用数据目录（见 PRIVACY.md），
+/// 复制过去会造成“便携目录包含授权/试用数据”的隐私误解。
+#[cfg(any(target_os = "windows", target_os = "linux"))]
+fn is_excluded_from_profile_migration(name: &str) -> bool {
+    name.eq_ignore_ascii_case("authorized-folders.txt")
+        || name.eq_ignore_ascii_case("trial-anchor.txt")
+}
+
 #[cfg(any(target_os = "windows", target_os = "linux"))]
 fn copy_dir(from: &Path, to: &Path) -> std::io::Result<()> {
     fs::create_dir_all(to)?;
@@ -2106,6 +2143,9 @@ fn copy_dir(from: &Path, to: &Path) -> std::io::Result<()> {
         let file_type = entry.file_type()?;
         let name = entry.file_name();
         if file_type.is_dir() && is_cache_dir(&name.to_string_lossy()) {
+            continue;
+        }
+        if file_type.is_file() && is_excluded_from_profile_migration(&name.to_string_lossy()) {
             continue;
         }
         let dest = to.join(&name);
@@ -2460,6 +2500,7 @@ pub fn run() {
             open_external,
             quit_app,
             hide_main_window,
+            set_ui_language,
             create_share_temp_dir,
             start_lan_share,
             stop_lan_share,
@@ -2801,6 +2842,14 @@ mod tests {
         assert!(is_cache_dir("GPUCache"));
         assert!(is_cache_dir("cachestorage"));
         assert!(!is_cache_dir("Local Storage"));
+    }
+
+    #[test]
+    fn profile_migration_skips_license_and_trial_state_files() {
+        assert!(is_excluded_from_profile_migration("authorized-folders.txt"));
+        assert!(is_excluded_from_profile_migration("TRIAL-ANCHOR.TXT"));
+        assert!(!is_excluded_from_profile_migration("Local State"));
+        assert!(!is_excluded_from_profile_migration("Preferences"));
     }
 
     #[test]

@@ -128,4 +128,25 @@ describe('print-preview', () => {
     cancelButton.dispatchEvent(new Event('click'));
     expect(close).toHaveBeenCalledTimes(1);
   });
+
+  it('打印期间禁用自定义主题 CSS，afterprint 后恢复', async () => {
+    window.print = vi.fn();
+    const customTheme = document.createElement('style');
+    customTheme.id = 'custom-theme-css';
+    customTheme.textContent = 'body { color: red; }';
+    document.head.append(customTheme);
+    try {
+      const { printPreview, confirmButton } = setup();
+      await printPreview.open();
+      expect(customTheme.disabled).toBe(false);
+
+      confirmButton.dispatchEvent(new Event('click'));
+      expect(customTheme.disabled).toBe(true);
+
+      window.dispatchEvent(new Event('afterprint'));
+      expect(customTheme.disabled).toBe(false);
+    } finally {
+      customTheme.remove();
+    }
+  });
 });

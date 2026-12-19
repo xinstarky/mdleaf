@@ -1,6 +1,6 @@
 {
   "name": "@mdleaf/plugins",
-  "version": "1.1.17",
+  "version": "1.1.18",
   "description": "Official plugins for the Mdleaf Markdown compiler",
   "license": "UNLICENSED",
   "author": "xinstarky",
@@ -24,7 +24,7 @@
   ],
   "sideEffects": false,
   "engines": {
-    "node": ">=20"
+    "node": ">=22.18"
   },
   "scripts": {
     "build": "tsdown",

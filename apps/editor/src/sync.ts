@@ -18,6 +18,14 @@ export interface SyncHandle {
   followScroll(): void;
   /** 预览滚动时把编辑器定位到对应位置 */
   previewToEditor(): void;
+  /** 预览可视区参考线对应的源码偏移；预览不可见或没有锚点时返回 null */
+  previewOffsetAtReference(): number | null;
+  /** 把给定源码偏移滚动到预览的可视区（默认对齐到 15% 参考线） */
+  scrollPreviewToOffset(offset: number, alignmentFraction?: number): void;
+  /** 把给定源码偏移滚动到编辑器的可视区（默认对齐到 15% 参考线） */
+  scrollEditorToOffset(offset: number, alignmentFraction?: number): void;
+  /** 取消尚未完成的平滑跟随（切换视图、标签页或用户接管预览滚动时调用） */
+  cancelFollow(): void;
 }
 
 interface ResolvedAnchor {
@@ -25,16 +33,12 @@ interface ResolvedAnchor {
   element: HTMLElement;
 }
 
-interface ControlPoint {
-  /** 预览内容坐标（使该块顶部刚好位于可见区顶部的 scrollTop 值） */
-  preview: number;
-  /** 编辑器内容纵坐标（与 scrollTop 同一坐标系） */
-  editor: number;
-}
-
 const LOCK_MS = 100;
 /** 双向同步时对齐在双方可视区 15% 处，与光标跟随保持一致 */
-const REFERENCE_FRACTION = 0.15;
+export const REFERENCE_FRACTION = 0.15;
+/** 单帧预览跟随最多滚动的可视区比例 / 最小像素：目录、图片等高块不会让预览瞬移 */
+const MAX_FOLLOW_STEP_FRACTION = 0.12;
+const MIN_FOLLOW_STEP_PX = 48;
 
 function escapeId(id: string): string {
   if (typeof CSS !== 'undefined' && typeof CSS.escape === 'function') return CSS.escape(id);
@@ -43,6 +47,13 @@ function escapeId(id: string): string {
 
 function clamp01(value: number): number {
   return Math.min(1, Math.max(0, value));
+}
+
+interface ControlPoint {
+  /** 源码侧内容坐标（含文档内边距，与 editor.getOffsetTop 一致） */
+  editor: number;
+  /** 预览侧内容坐标（相对可视区顶部，不受当前 scrollTop 影响） */
+  preview: number;
 }
 
 function interpolate(
@@ -60,9 +71,10 @@ function interpolate(
 }
 
 /**
- * 顶层块区间 ↔ 预览元素的双向映射。
- * 以每个顶层块在两侧的起始坐标为控制点做分段线性映射：块内按像素比例连续插值，
- * 块边界处连续衔接，避免按行吸附或按块进度映射造成的速度突变与跳动。
+ * 编辑器与预览的滚动同步。
+ * 在顶层块锚点之间做分段线性映射，使两侧对应内容对齐在同一参考线；
+ * 锚点间距按渲染后的真实尺寸换算，因此预览可能随版式略微快进或慢进。
+ * 目标位移超过单帧步长时逐帧平滑跟随，避免目录、脚注等高块造成瞬移；
  * 程序化滚动后按目标位置判定并短暂上锁，避免双向回环。
  */
 export function createSync(targets: SyncTargets): SyncHandle {
@@ -75,6 +87,19 @@ export function createSync(targets: SyncTargets): SyncHandle {
 
   let cachedAnchors: readonly BlockAnchor[] | null = null;
   let resolved: ResolvedAnchor[] = [];
+
+  let followFrame = 0;
+  let followTarget: number | null = null;
+  let followAnimating = false;
+
+  function cancelFollow(): void {
+    if (followFrame !== 0) {
+      if (typeof cancelAnimationFrame === 'function') cancelAnimationFrame(followFrame);
+      followFrame = 0;
+    }
+    followTarget = null;
+    followAnimating = false;
+  }
 
   function holdPreviewLock(top: number): void {
     previewLocked = true;
@@ -99,6 +124,8 @@ export function createSync(targets: SyncTargets): SyncHandle {
   }
 
   function isSelfPreviewScroll(): boolean {
+    // 平滑跟随过程中逐帧写入的滚动事件都视为自身滚动，避免反向同步编辑器
+    if (followAnimating) return true;
     if (!previewLocked) return false;
     if (
       expectedPreviewTop !== null &&
@@ -138,6 +165,8 @@ export function createSync(targets: SyncTargets): SyncHandle {
     cachedAnchors = anchors;
     resolved = [];
     for (const anchor of anchors) {
+      // 零长度块（例如被插件移到末尾的脚注定义）与上一块共享同一行起点，不能作为控制点
+      if (anchor.end <= anchor.offset) continue;
       const element = targets.preview.querySelector<HTMLElement>(`#${escapeId(anchor.id)}`);
       if (element !== null) resolved.push({ anchor, element });
     }
@@ -157,6 +186,16 @@ export function createSync(targets: SyncTargets): SyncHandle {
     return Math.max(0, targets.preview.scrollHeight - targets.preview.clientHeight);
   }
 
+  /** 视图切换到仅编辑模式时预览区被隐藏，布局尺寸为 0，此时不能参与滚动计算 */
+  function previewVisible(): boolean {
+    const rect = targets.preview.getBoundingClientRect();
+    return rect.width > 0 && rect.height > 0;
+  }
+
+  function editorVisible(): boolean {
+    return targets.editor.getViewportHeight() > 0;
+  }
+
   function editorMaxScroll(): number {
     return Math.max(0, targets.editor.getMaxScrollTop());
   }
@@ -165,58 +204,127 @@ export function createSync(targets: SyncTargets): SyncHandle {
     return Math.max(1, targets.editor.getViewportHeight());
   }
 
-  function previewPoint(entry: ResolvedAnchor, viewTop: number): number {
+  function previewContentTop(entry: ResolvedAnchor, view: { top: number; height: number }): number {
     const box = entry.element.getBoundingClientRect();
-    return targets.preview.scrollTop + (box.top - viewTop);
+    return targets.preview.scrollTop + (box.top - view.top);
   }
 
-  function controlOf(entry: ResolvedAnchor, viewTop: number): ControlPoint {
+  function controlOf(entry: ResolvedAnchor, view: { top: number; height: number }): ControlPoint {
     return {
-      preview: previewPoint(entry, viewTop),
       editor: targets.editor.getOffsetTop(entry.anchor.offset),
+      preview: previewContentTop(entry, view),
     };
   }
 
-  function bracket(
+  /**
+   * 只保留滚动范围内有效的锚点：顶部位于参考线上方的块、底部超出最大滚动范围
+   * 的块（如文档末尾追加的脚注区）不能作为控制点，改由首尾虚拟控制点衔接。
+   */
+  function validControlRange(
+    entries: readonly ResolvedAnchor[],
+    view: { top: number; height: number },
+    previewMax: number,
+    editorMax: number,
+  ): { start: number; end: number } {
+    const editorRef = editorViewportHeight() * REFERENCE_FRACTION;
+    const previewRef = view.height * REFERENCE_FRACTION;
+    const isValid = (point: ControlPoint): boolean => {
+      const editor = point.editor - editorRef;
+      const preview = point.preview - previewRef;
+      return (
+        editor > 0.5 && preview > 0.5 && editor < editorMax - 0.5 && preview < previewMax - 0.5
+      );
+    };
+    let start = 0;
+    let end = entries.length - 1;
+    while (start <= end && !isValid(controlOf(entries[start]!, view))) start += 1;
+    while (end >= start && !isValid(controlOf(entries[end]!, view))) end -= 1;
+    return { start, end };
+  }
+
+  function bracketControl(
     entries: readonly ResolvedAnchor[],
     index: number,
-    viewTop: number,
-    previewHeight: number,
+    range: { start: number; end: number },
+    view: { top: number; height: number },
     previewMax: number,
-    editorHeight: number,
     editorMax: number,
   ): { start: ControlPoint; end: ControlPoint } {
-    const virtualBegin: ControlPoint = {
-      preview: previewHeight * REFERENCE_FRACTION,
-      editor: editorHeight * REFERENCE_FRACTION,
-    };
+    const editorRef = editorViewportHeight() * REFERENCE_FRACTION;
+    const previewRef = view.height * REFERENCE_FRACTION;
+    const virtualBegin: ControlPoint = { editor: editorRef, preview: previewRef };
     const virtualFinish: ControlPoint = {
-      preview: previewMax + previewHeight * REFERENCE_FRACTION,
-      editor: editorMax + editorHeight * REFERENCE_FRACTION,
+      editor: editorMax + editorRef,
+      preview: previewMax + previewRef,
     };
-    if (index < 0) {
-      return {
-        start: virtualBegin,
-        end: entries.length > 0 ? controlOf(entries[0]!, viewTop) : virtualFinish,
-      };
+    if (range.start > range.end) return { start: virtualBegin, end: virtualFinish };
+    const first = controlOf(entries[range.start]!, view);
+    const last = controlOf(entries[range.end]!, view);
+    if (index < range.start) return { start: virtualBegin, end: first };
+    if (index >= range.end) return { start: last, end: virtualFinish };
+    const start = controlOf(entries[index]!, view);
+    const end = controlOf(entries[index + 1]!, view);
+    if (end.editor <= start.editor || end.preview <= start.preview) {
+      return { start, end: virtualFinish };
     }
-    if (index >= entries.length - 1) {
-      return {
-        start: controlOf(entries[index]!, viewTop),
-        end: virtualFinish,
-      };
-    }
-    return {
-      start: controlOf(entries[index]!, viewTop),
-      end: controlOf(entries[index + 1]!, viewTop),
-    };
+    return { start, end };
   }
 
   function scrollPreviewTo(top: number, max: number): void {
+    cancelFollow();
     const clamped = Math.min(max, Math.max(0, top));
     if (Math.abs(clamped - targets.preview.scrollTop) < 1) return;
     holdPreviewLock(clamped);
     targets.preview.scrollTo({ top: clamped, behavior: 'instant' });
+  }
+
+  function maxFollowStep(): number {
+    return Math.max(MIN_FOLLOW_STEP_PX, previewViewport().height * MAX_FOLLOW_STEP_FRACTION);
+  }
+
+  /**
+   * 编辑器驱动的预览跟随。小幅移动直接落位；跨越目录、大图等高块时
+   * 目标位置与当前差距很大，改为逐帧平滑滚动，避免预览一帧内瞬间跳到底。
+   */
+  function followPreviewTo(top: number, max: number): void {
+    const clamped = Math.min(max, Math.max(0, top));
+    const current = targets.preview.scrollTop;
+    if (
+      typeof requestAnimationFrame !== 'function' ||
+      Math.abs(clamped - current) <= maxFollowStep()
+    ) {
+      scrollPreviewTo(clamped, max);
+      return;
+    }
+    followTarget = clamped;
+    followAnimating = true;
+    if (followFrame === 0) followFrame = requestAnimationFrame(stepFollowAnimation);
+  }
+
+  function stepFollowAnimation(): void {
+    followFrame = 0;
+    if (!followAnimating || followTarget === null) return;
+    if (!previewVisible()) {
+      cancelFollow();
+      return;
+    }
+    const max = previewMaxScroll();
+    const target = Math.min(max, Math.max(0, followTarget));
+    const current = targets.preview.scrollTop;
+    const remaining = target - current;
+    if (Math.abs(remaining) < 0.5) {
+      holdPreviewLock(target);
+      cancelFollow();
+      return;
+    }
+    if (Math.abs(remaining) <= maxFollowStep()) {
+      scrollPreviewTo(target, max);
+      return;
+    }
+    const next = current + Math.sign(remaining) * maxFollowStep();
+    holdPreviewLock(next);
+    targets.preview.scrollTo({ top: next, behavior: 'instant' });
+    followFrame = requestAnimationFrame(stepFollowAnimation);
   }
 
   function scrollEditorTo(top: number, max: number): void {
@@ -228,24 +336,30 @@ export function createSync(targets: SyncTargets): SyncHandle {
 
   const editorToPreview = (): void => {
     if (!targets.isEnabled() || isSelfEditorScroll()) return;
+    if (!previewVisible() || !editorVisible()) return;
     const entries = resolvedAnchors();
     if (entries.length === 0) return;
     const view = previewViewport();
     const previewMax = previewMaxScroll();
-    const editorHeight = editorViewportHeight();
     const editorMax = editorMaxScroll();
-
+    const editorRef = editorViewportHeight() * REFERENCE_FRACTION;
+    const previewRef = view.height * REFERENCE_FRACTION;
     const editorScroll = targets.editor.getScrollTop();
-    if (editorScroll <= 0) {
-      scrollPreviewTo(0, previewMax);
+    if (editorMax <= 0) {
+      followPreviewTo(0, previewMax);
       return;
     }
-    if (editorMax > 0 && editorScroll >= editorMax) {
-      scrollPreviewTo(previewMax, previewMax);
+    if (editorScroll <= 0) {
+      followPreviewTo(0, previewMax);
+      return;
+    }
+    if (editorScroll >= editorMax) {
+      followPreviewTo(previewMax, previewMax);
       return;
     }
 
-    const editorY = editorScroll + editorHeight * REFERENCE_FRACTION;
+    const editorY = editorScroll + editorRef;
+    const range = validControlRange(entries, view, previewMax, editorMax);
     let low = 0;
     let high = entries.length - 1;
     let index = -1;
@@ -259,41 +373,34 @@ export function createSync(targets: SyncTargets): SyncHandle {
         high = mid - 1;
       }
     }
-
-    const { start, end } = bracket(
-      entries,
-      index,
-      view.top,
-      view.height,
-      previewMax,
-      editorHeight,
-      editorMax,
-    );
+    const { start, end } = bracketControl(entries, index, range, view, previewMax, editorMax);
     const previewY = interpolate(start, end, 'editor', editorY);
-    scrollPreviewTo(previewY - view.height * REFERENCE_FRACTION, previewMax);
+    followPreviewTo(previewY - previewRef, previewMax);
   };
 
   const previewToEditor = (): void => {
     if (!targets.isEnabled() || isSelfPreviewScroll()) return;
-
+    if (!previewVisible() || !editorVisible()) return;
     const entries = resolvedAnchors();
     if (entries.length === 0) return;
     const view = previewViewport();
     const previewMax = previewMaxScroll();
-    const editorHeight = editorViewportHeight();
     const editorMax = editorMaxScroll();
-
+    const editorRef = editorViewportHeight() * REFERENCE_FRACTION;
+    const previewRef = view.height * REFERENCE_FRACTION;
     const previewScroll = targets.preview.scrollTop;
-    if (previewScroll <= 0) {
+    if (previewScroll <= 0 || previewMax <= 0) {
       scrollEditorTo(0, editorMax);
       return;
     }
-    if (previewMax > 0 && previewScroll >= previewMax) {
+    if (previewScroll >= previewMax) {
       scrollEditorTo(editorMax, editorMax);
       return;
     }
 
-    const referenceY = view.top + view.height * REFERENCE_FRACTION;
+    const previewY = previewScroll + previewRef;
+    const referenceY = view.top + previewRef;
+    const range = validControlRange(entries, view, previewMax, editorMax);
 
     // 块按文档顺序垂直排列：二分找到最后一个顶部不高于参考线的块
     let low = 0;
@@ -309,23 +416,14 @@ export function createSync(targets: SyncTargets): SyncHandle {
         high = mid - 1;
       }
     }
-
-    const { start, end } = bracket(
-      entries,
-      index,
-      view.top,
-      view.height,
-      previewMax,
-      editorHeight,
-      editorMax,
-    );
-    const previewY = targets.preview.scrollTop + view.height * REFERENCE_FRACTION;
+    const { start, end } = bracketControl(entries, index, range, view, previewMax, editorMax);
     const editorY = interpolate(start, end, 'preview', previewY);
-    scrollEditorTo(editorY - editorHeight * REFERENCE_FRACTION, editorMax);
+    scrollEditorTo(editorY - editorRef, editorMax);
   };
 
   const followCaret = (): void => {
     if (!targets.isEnabled()) return;
+    if (!previewVisible()) return;
     const entries = resolvedAnchors();
     if (entries.length === 0) return;
     const cursorOffset = targets.editor.getCursor();
@@ -349,14 +447,79 @@ export function createSync(targets: SyncTargets): SyncHandle {
     const cursorY = targets.preview.scrollTop + (box.top - view.top) + progress * box.height;
     const previewMax = previewMaxScroll();
     const top = Math.min(previewMax, Math.max(0, cursorY - view.height * REFERENCE_FRACTION));
-    if (Math.abs(top - targets.preview.scrollTop) < 1) return;
-    holdPreviewLock(top);
-    targets.preview.scrollTo({ top, behavior: 'instant' });
+    followPreviewTo(top, previewMax);
+  };
+
+  const previewOffsetAtReference = (): number | null => {
+    if (!previewVisible()) return null;
+    const entries = resolvedAnchors();
+    if (entries.length === 0) return null;
+    const view = previewViewport();
+    const referenceY = view.top + view.height * REFERENCE_FRACTION;
+    let low = 0;
+    let high = entries.length - 1;
+    let index = -1;
+    while (low <= high) {
+      const mid = (low + high) >> 1;
+      const box = entries[mid]!.element.getBoundingClientRect();
+      if (box.top <= referenceY) {
+        index = mid;
+        low = mid + 1;
+      } else {
+        high = mid - 1;
+      }
+    }
+    if (index < 0) return entries[0]!.anchor.offset;
+    const entry = entries[index]!;
+    const box = entry.element.getBoundingClientRect();
+    const progress = clamp01((referenceY - box.top) / Math.max(1, box.height));
+    return entry.anchor.offset + progress * Math.max(1, entry.anchor.end - entry.anchor.offset);
+  };
+
+  const scrollPreviewToOffset = (
+    offset: number,
+    alignmentFraction: number = REFERENCE_FRACTION,
+  ): void => {
+    if (!previewVisible()) return;
+    const entries = resolvedAnchors();
+    if (entries.length === 0) return;
+    const view = previewViewport();
+    let low = 0;
+    let high = entries.length - 1;
+    let index = 0;
+    while (low <= high) {
+      const mid = (low + high) >> 1;
+      if (entries[mid]!.anchor.offset <= offset) {
+        index = mid;
+        low = mid + 1;
+      } else {
+        high = mid - 1;
+      }
+    }
+    const entry = entries[index]!;
+    const span = Math.max(1, entry.anchor.end - entry.anchor.offset);
+    const progress = clamp01((offset - entry.anchor.offset) / span);
+    const box = entry.element.getBoundingClientRect();
+    const point = targets.preview.scrollTop + (box.top - view.top) + progress * box.height;
+    scrollPreviewTo(point - view.height * alignmentFraction, previewMaxScroll());
+  };
+
+  const scrollEditorToOffset = (
+    offset: number,
+    alignmentFraction: number = REFERENCE_FRACTION,
+  ): void => {
+    if (!editorVisible()) return;
+    const target = targets.editor.getOffsetTop(offset) - editorViewportHeight() * alignmentFraction;
+    scrollEditorTo(target, editorMaxScroll());
   };
 
   return {
     followCaret,
     followScroll: editorToPreview,
     previewToEditor,
+    previewOffsetAtReference,
+    scrollPreviewToOffset,
+    scrollEditorToOffset,
+    cancelFollow,
   };
 }

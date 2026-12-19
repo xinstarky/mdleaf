@@ -1,6 +1,6 @@
 {
   "name": "@mdleaf/core",
-  "version": "1.1.17",
+  "version": "1.1.18",
   "description": "Lightweight, plugin-first Markdown parser core",
   "license": "UNLICENSED",
   "author": "xinstarky",
@@ -24,7 +24,7 @@
     "dist"
   ],
   "engines": {
-    "node": ">=20"
+    "node": ">=22.18"
   },
   "scripts": {
     "build": "tsdown",

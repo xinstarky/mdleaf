@@ -113,6 +113,37 @@ describe('HTTP 基础行为', () => {
     }
   });
 
+  it('配置 CORS 白名单后只对允许来源回显 Origin，其它来源不带 ACAO', async () => {
+    const limited = await createServer({
+      dbPath: join(tempDir, 'cors.db'),
+      privateKeyPath: join(tempDir, 'keys', 'private.pem'),
+      host: '127.0.0.1',
+      port: 0,
+      rateLimitMax: 0,
+      corsOrigins: ['https://app.example', 'tauri://localhost'],
+    });
+    try {
+      for (const origin of ['https://app.example', 'tauri://localhost']) {
+        const allowed = await fetch(`${limited.url}/health`, { headers: { Origin: origin } });
+        expect(allowed.headers.get('access-control-allow-origin')).toBe(origin);
+        expect(allowed.headers.get('vary')).toBe('Origin');
+      }
+      const denied = await fetch(`${limited.url}/health`, {
+        headers: { Origin: 'https://evil.example' },
+      });
+      expect(denied.headers.get('access-control-allow-origin')).toBeNull();
+
+      const preflight = await fetch(`${limited.url}/api/license/activate`, {
+        method: 'OPTIONS',
+        headers: { Origin: 'https://evil.example', 'Access-Control-Request-Method': 'POST' },
+      });
+      expect(preflight.status).toBe(204);
+      expect(preflight.headers.get('access-control-allow-origin')).toBeNull();
+    } finally {
+      await limited.close();
+    }
+  });
+
   it('未知路径 404、错误方法 405，错误体均为 { code, message }', async () => {
     const notFound = await fetch(`${handle.url}/api/unknown`);
     expect(notFound.status).toBe(404);
@@ -594,6 +625,7 @@ describe('吊销、限速与启动配置', () => {
     expect(defaults.devKey).toBe(false);
     expect(defaults.rateLimitMax).toBe(30);
     expect(defaults.rateLimitWindowMs).toBe(60_000);
+    expect(defaults.corsOrigins).toEqual(['*']);
 
     const custom = resolveServerConfig(
       {
@@ -605,6 +637,7 @@ describe('吊销、限速与启动配置', () => {
         LICENSE_RATE_LIMIT_MAX: '5',
         LICENSE_RATE_LIMIT_WINDOW_MS: '1000',
         LICENSE_TRUST_PROXY: '1',
+        LICENSE_CORS_ORIGINS: 'https://app.example, tauri://localhost',
       },
       fakeCwd,
     );
@@ -616,11 +649,16 @@ describe('吊销、限速与启动配置', () => {
     expect(custom.rateLimitMax).toBe(5);
     expect(custom.rateLimitWindowMs).toBe(1000);
     expect(custom.trustProxy).toBe(true);
+    expect(custom.corsOrigins).toEqual(['https://app.example', 'tauri://localhost']);
 
     expect(() => resolveServerConfig({ LICENSE_PORT: 'abc' }, fakeCwd)).toThrow(/LICENSE_PORT/);
     expect(() => resolveServerConfig({ LICENSE_RATE_LIMIT_MAX: '-1' }, fakeCwd)).toThrow(
       /LICENSE_RATE_LIMIT_MAX/,
     );
+    expect(() => resolveServerConfig({ LICENSE_CORS_ORIGINS: 'not an origin' }, fakeCwd)).toThrow(
+      /LICENSE_CORS_ORIGINS/,
+    );
+    expect(resolveServerConfig({ LICENSE_CORS_ORIGINS: '*' }, fakeCwd).corsOrigins).toEqual(['*']);
   });
 
   it('startFromEnv 启动并监听随机端口', async () => {

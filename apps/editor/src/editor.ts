@@ -119,6 +119,8 @@ export interface EditorHandle {
   setLintHints(enabled: boolean): void;
   setReadOnly(readOnly: boolean): void;
   getFirstVisibleOffset(): number;
+  /** 可视区指定比例高度（0=顶部，0.15=参考线，1=底部）对应的源码偏移 */
+  getVisibleOffset(fraction?: number): number;
   scrollToOffset(offset: number): void;
   /** 当前滚动位置、最大可滚动距离与可视高度（滚动同步用） */
   getScrollTop(): number;
@@ -1137,6 +1139,14 @@ export function createEditor(options: EditorOptions): EditorHandle {
       const top = Math.max(0, view.scrollDOM.scrollTop - view.documentPadding.top);
       return view.lineBlockAtHeight(top).from;
     },
+    getVisibleOffset(fraction = 0): number {
+      const ratio = Math.min(1, Math.max(0, fraction));
+      const top = Math.max(
+        0,
+        view.scrollDOM.scrollTop - view.documentPadding.top + view.scrollDOM.clientHeight * ratio,
+      );
+      return view.lineBlockAtHeight(Math.min(top, view.contentHeight)).from;
+    },
     scrollToOffset(offset: number): void {
       const clamped = Math.max(0, Math.min(view.state.doc.length, offset));
       view.dispatch({ effects: EditorView.scrollIntoView(clamped, { y: 'start', yMargin: 24 }) });
@@ -1150,7 +1160,7 @@ export function createEditor(options: EditorOptions): EditorHandle {
     getViewportHeight: () => view.scrollDOM.clientHeight,
     getOffsetTop(offset: number): number {
       const clamped = Math.max(0, Math.min(view.state.doc.length, offset));
-      return view.lineBlockAt(clamped).top;
+      return view.lineBlockAt(clamped).top + view.documentPadding.top;
     },
     getLineCol(offset: number): { line: number; column: number } {
       const clamped = Math.max(0, Math.min(view.state.doc.length, offset));

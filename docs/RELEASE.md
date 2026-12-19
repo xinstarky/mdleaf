@@ -37,6 +37,14 @@ pnpm version:check         # 发布前检查
 
 `--skip-build` 跳过桌面端构建与附件上传，仍更新 Release 说明（从 `CHANGELOG.md` 提取对应版本段落），照常执行检查、提交与推送，适合只改文档或脚本时使用；本地存在已构建的 release 可执行文件时也会同步 `mdleaf.exe`，干净工作区则跳过这一步。
 
+构建发布产物前必须设置授权服务地址（否则 `pnpm ship` 直接失败，避免把无法激活的客户端发出去）：
+
+```bash
+export MDLEAF_LICENSE_API_URL=https://license.你的域名   # 必须是域名 + HTTPS，不能是裸 IP
+```
+
+本地/CI 的普通 `pnpm build` 未设置该变量时仍会成功，但构建产物不包含授权地址，只用于测试。
+
 提交阶段只暂存已跟踪文件的改动，以及源码 / 文档 / 脚本白名单目录下的新文件；`promo/`、`*.miora` 等未列入白名单的未跟踪文件会给出警告并跳过，避免把素材或本机文件误提交。
 
 `release-gitea.mjs` 创建 Release 时不再预先删除远端标签：先直接创建；仅当遇到 tag-only 记录冲突时才删除该记录并重试，重试仍失败会在错误信息里提示用 `git push origin vX.Y.Z` 恢复标签。
@@ -76,6 +84,7 @@ pnpm --filter @mdleaf/desktop exec tauri build --bundles nsis
 ## 发布检查清单
 
 - [ ] `pnpm version:check` 通过，CHANGELOG / README 已同步
+- [ ] `MDLEAF_LICENSE_API_URL` 已设置为正式授权服务的域名 + HTTPS 地址（`pnpm ship` 会校验）
 - [ ] `pnpm lint`、`pnpm typecheck`、`pnpm test`、`pnpm check:specs`、`pnpm gfm:corpus`、`pnpm check:no-dom`、`pnpm check:unused`、`pnpm check:audit` 通过
 - [ ] `pnpm check:notices` 通过（依赖变动后运行 `pnpm notices`；`pnpm ship` 会自动生成）
 - [ ] `pnpm test:e2e` 通过

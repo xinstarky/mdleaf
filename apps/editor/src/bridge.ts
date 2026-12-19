@@ -510,6 +510,17 @@ export async function desktopHideWindow(): Promise<void> {
   await call('hide_main_window');
 }
 
+/** 同步原生托盘菜单与窗口标题到当前界面语言（英文界面不再显示中文原生文案） */
+export async function desktopSetUiLanguage(language: 'zh' | 'en'): Promise<void> {
+  const call = invoke();
+  if (call === null) return;
+  try {
+    await call('set_ui_language', { language });
+  } catch {
+    /* 旧版桌面壳不认识该命令时忽略，界面主体仍可切换语言 */
+  }
+}
+
 export interface LanShareInfo {
   url: string;
   localUrl: string;

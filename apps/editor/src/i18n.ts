@@ -954,6 +954,19 @@ const EN: Record<string, string> = {
     'Agree to the trial to start your {days}-day free trial, or activate with a license key now.',
   请先同意试用或激活授权码: 'Agree to the trial or activate a license key first',
   '已开始 {days} 天免费试用': 'Started your {days}-day free trial',
+  '授权已失效，当前为只读模式': 'License inactive — read-only mode',
+  授权已失效: 'License inactive',
+  '授权已被吊销，当前为只读模式。请重新激活以恢复使用。':
+    'This license has been revoked and the app is now read-only. Activate again to restore access.',
+  '本设备授权已失效，当前为只读模式。请重新激活以恢复使用。':
+    'This device’s license is no longer active and the app is now read-only. Activate again to restore access.',
+  '授权无效，当前为只读模式。请重新激活以恢复使用。':
+    'This license is invalid and the app is now read-only. Activate again to restore access.',
+  '授权已失效，请重新激活后继续使用': 'License inactive — activate again to continue',
+  '当前版本未配置授权服务地址，请获取正式版本或联系开发者':
+    'This build has no license server configured. Get an official build or contact the developer.',
+  状态开关: 'Status toggles',
+  '行尾符：LF': 'Line endings: LF',
 
   // ---------- 知识管理 ----------
   知识: 'Knowledge',

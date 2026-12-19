@@ -53,14 +53,23 @@ interface StoredLicense {
   validatedAt?: number;
 }
 
+/** 服务端在复核时明确拒绝的授权状态：保留本机记录并直接进入只读，不回退试用 */
+type LicenseRevocationCode = 'invalid_license' | 'license_revoked' | 'device_inactive';
+type LicenseErrorCode = 'invalid_token' | 'license_expired' | LicenseRevocationCode;
+
+function isRevocationCode(value: unknown): value is LicenseRevocationCode {
+  return value === 'invalid_license' || value === 'license_revoked' || value === 'device_inactive';
+}
+
 export interface StoredLicenseState {
   firstRunAt: number;
   lastSeenAt: number;
   deviceId: string;
   license?: StoredLicense;
+  revoked?: LicenseRevocationCode;
 }
 
-export type LicenseStatus = 'pending' | 'trial' | 'expired' | 'licensed';
+export type LicenseStatus = 'pending' | 'trial' | 'expired' | 'licensed' | 'revoked';
 
 export interface LicenseState {
   status: LicenseStatus;
@@ -68,7 +77,7 @@ export interface LicenseState {
   firstRunAt: number;
   deviceId: string;
   email?: string;
-  error?: 'invalid_token' | 'license_expired';
+  error?: LicenseErrorCode;
 }
 
 export interface ActivateInput {
@@ -196,6 +205,7 @@ function storedFromRecord(
     firstRunAt,
     lastSeenAt: Math.max(lastSeenRaw, nowValue),
     deviceId,
+    ...(isRevocationCode(base.revoked) ? { revoked: base.revoked } : {}),
   };
   let hasLicenseRecord = false;
   let licenseShapeValid = false;
@@ -244,21 +254,30 @@ function isLoopbackHost(hostname: string): boolean {
   return host === 'localhost' || host === '127.0.0.1' || host === '::1' || host === '[::1]';
 }
 
+interface ApiUrlResolution {
+  url: string | null;
+  /** 构建时未注入授权服务地址（区别于地址非法或网络不通） */
+  unconfigured: boolean;
+}
+
 /**
  * 解析授权服务地址。正式环境必须使用 HTTPS；仅允许本机回环走明文 HTTP（本地开发）。
- * 非安全地址返回 null，调用方按网络错误处理且绝不发起请求，避免明文发送授权码与邮箱。
+ * 地址缺失或非安全时返回 null，调用方绝不发起请求，避免明文发送授权码与邮箱。
  */
-function resolveApiUrl(deps: LicenseDeps): string | null {
+function resolveApiUrl(deps: LicenseDeps): ApiUrlResolution {
   const raw = (deps.apiUrl ?? LICENSE_API_URL).replace(/\/+$/u, '');
+  if (raw === '') return { url: null, unconfigured: true };
   let parsed: URL;
   try {
     parsed = new URL(raw);
   } catch {
-    return null;
+    return { url: null, unconfigured: false };
   }
-  if (parsed.protocol === 'https:') return raw;
-  if (parsed.protocol === 'http:' && isLoopbackHost(parsed.hostname)) return raw;
-  return null;
+  if (parsed.protocol === 'https:') return { url: raw, unconfigured: false };
+  if (parsed.protocol === 'http:' && isLoopbackHost(parsed.hostname)) {
+    return { url: raw, unconfigured: false };
+  }
+  return { url: null, unconfigured: false };
 }
 
 function resolveSubtle(deps: LicenseDeps): SubtleCrypto | undefined {
@@ -463,6 +482,18 @@ function buildState(
     };
   }
 
+  // 被服务端吊销 / 设备失效 / 授权无效：即使用户仍在 14 天试用窗口内也必须只读，
+  // 直到重新激活成功清除 revoked 标记。
+  if (stored.revoked !== undefined) {
+    return {
+      status: 'revoked',
+      daysLeft: 0,
+      firstRunAt: stored.firstRunAt,
+      deviceId: stored.deviceId,
+      error: stored.revoked,
+    };
+  }
+
   if (stored.firstRunAt <= 0) {
     const pending: LicenseState = {
       status: 'pending',
@@ -558,6 +589,7 @@ export async function initLicense(deps: LicenseDeps = {}): Promise<LicenseState>
 export async function startTrial(deps: LicenseDeps = {}): Promise<LicenseState> {
   const { state: current, stored } = await prepareLicense(deps);
   if (stored.license !== undefined) return current;
+  if (stored.revoked !== undefined) return current;
   if (stored.firstRunAt > 0) return current;
   const nowValue = (deps.now ?? Date.now)();
   stored.firstRunAt = Math.max(nowValue, stored.lastSeenAt);
@@ -643,10 +675,15 @@ export async function activateLicense(
 
   const deviceId = input.deviceId ?? stored.deviceId;
   const deviceName = (input.deviceName ?? getDeviceName()).slice(0, 64);
-  const apiUrl = resolveApiUrl(deps);
-  if (apiUrl === null) return activateFailure('network_error', current);
+  const api = resolveApiUrl(deps);
+  if (api.url === null) {
+    return activateFailure(
+      api.unconfigured ? 'license_server_unconfigured' : 'network_error',
+      current,
+    );
+  }
   const response = await postJson(
-    `${apiUrl}/api/license/activate`,
+    `${api.url}/api/license/activate`,
     { email, key, deviceId, deviceName },
     deps,
   );
@@ -693,6 +730,7 @@ export async function activateLicense(
     activatedAt: nowValue,
     validatedAt: nowValue,
   };
+  delete stored.revoked;
   persist(deps.storage ?? defaultStorage, stored);
   const state = buildState(stored, nowValue, null);
   return { ok: true, state, devices: parseDevices(body?.devices) };
@@ -701,10 +739,16 @@ export async function activateLicense(
 export async function deactivateLicense(deps: LicenseDeps = {}): Promise<DeactivateResult> {
   const { state: current, stored } = await prepareLicense(deps);
   if (stored.license === undefined) return { ok: true, state: current };
-  const apiUrl = resolveApiUrl(deps);
-  if (apiUrl === null) return { ok: false, code: 'network_error', state: current };
+  const api = resolveApiUrl(deps);
+  if (api.url === null) {
+    return {
+      ok: false,
+      code: api.unconfigured ? 'license_server_unconfigured' : 'network_error',
+      state: current,
+    };
+  }
   const response = await postJson(
-    `${apiUrl}/api/license/deactivate`,
+    `${api.url}/api/license/deactivate`,
     {
       email: stored.license.email,
       key: stored.license.key,
@@ -729,6 +773,7 @@ export async function deactivateLicense(deps: LicenseDeps = {}): Promise<Deactiv
 
   const nowValue = (deps.now ?? Date.now)();
   delete stored.license;
+  delete stored.revoked;
   stored.lastSeenAt = Math.max(stored.lastSeenAt, nowValue);
   persist(deps.storage ?? defaultStorage, stored);
   return { ok: true, state: buildState(stored, nowValue, null) };
@@ -737,10 +782,10 @@ export async function deactivateLicense(deps: LicenseDeps = {}): Promise<Deactiv
 export async function validateLicense(deps: LicenseDeps = {}): Promise<LicenseState> {
   const { state: current, stored } = await prepareLicense(deps);
   if (stored.license === undefined) return current;
-  const apiUrl = resolveApiUrl(deps);
-  if (apiUrl === null) return current;
+  const api = resolveApiUrl(deps);
+  if (api.url === null) return current;
   const response = await postJson(
-    `${apiUrl}/api/license/validate`,
+    `${api.url}/api/license/validate`,
     {
       email: stored.license.email,
       key: stored.license.key,
@@ -771,8 +816,9 @@ export async function validateLicense(deps: LicenseDeps = {}): Promise<LicenseSt
   }
   if (response.status === 403) {
     const code = response.body?.code;
-    if (code === 'invalid_license' || code === 'license_revoked' || code === 'device_inactive') {
+    if (isRevocationCode(code)) {
       delete stored.license;
+      stored.revoked = code;
       stored.lastSeenAt = Math.max(stored.lastSeenAt, nowValue);
       persist(deps.storage ?? defaultStorage, stored);
       return buildState(stored, nowValue, null);

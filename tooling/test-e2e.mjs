@@ -1,0 +1,33 @@
+/**
+ * 端到端测试入口：先以测试用授权服务地址构建编辑器，再运行 Playwright。
+ *
+ * 正式构建不再内置授权服务地址；e2e 的激活错误码用例会拦截
+ * `**\/api/license/activate`，因此构建时必须注入一个通过校验的 HTTPS 域名地址。
+ * 已显式设置 MDLEAF_LICENSE_API_URL 时沿用外部值。
+ */
+import { spawnSync } from 'node:child_process';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+// 通过 pnpm 脚本启动时 npm_execpath 指向 pnpm 本体；直接运行脚本时回退到 PATH 中的 pnpm。
+const npmExecPath = process.env.npm_execpath;
+const viaNode = npmExecPath !== undefined && /\.(?:c?js|mjs)$/iu.test(npmExecPath);
+const pnpm = viaNode
+  ? process.execPath
+  : (npmExecPath ?? (process.platform === 'win32' ? 'pnpm.cmd' : 'pnpm'));
+const prefix = viaNode && npmExecPath !== undefined ? [npmExecPath] : [];
+const shell = npmExecPath === undefined && process.platform === 'win32';
+
+function run(args, env = process.env) {
+  const result = spawnSync(pnpm, [...prefix, ...args], { cwd: root, env, shell, stdio: 'inherit' });
+  if (result.error) throw result.error;
+  if (result.status !== 0) process.exit(result.status ?? 1);
+}
+
+run(['--filter', '@mdleaf/editor', 'build'], {
+  ...process.env,
+  MDLEAF_LICENSE_API_URL:
+    process.env.MDLEAF_LICENSE_API_URL?.trim() || 'https://license.e2e.invalid',
+});
+run(['exec', 'playwright', 'test']);

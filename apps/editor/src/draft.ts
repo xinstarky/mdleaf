@@ -24,6 +24,8 @@ export interface SessionTab {
   persisted: boolean;
   cursor?: number | undefined;
   scrollTop?: number | undefined;
+  /** 仅预览模式下记录的预览区滚动位置；编辑器隐藏时无法换算为像素 */
+  previewScrollTop?: number | undefined;
 }
 
 export interface WorkspaceSession {
@@ -159,7 +161,8 @@ function isSessionTab(value: unknown): value is SessionTab {
     typeof tab.dirty === 'boolean' &&
     typeof tab.persisted === 'boolean' &&
     (tab.cursor === undefined || typeof tab.cursor === 'number') &&
-    (tab.scrollTop === undefined || typeof tab.scrollTop === 'number')
+    (tab.scrollTop === undefined || typeof tab.scrollTop === 'number') &&
+    (tab.previewScrollTop === undefined || typeof tab.previewScrollTop === 'number')
   );
 }
 

@@ -75,6 +75,7 @@ LICENSE_DEV_KEY=1 node tooling/license-server/src/server.ts
 | `LICENSE_RATE_LIMIT_MAX` | `30` | 每 IP 每窗口最大请求数：`activate` 单独一桶，`validate`/`deactivate` 共用另一桶；`0` 关闭限速 |
 | `LICENSE_RATE_LIMIT_WINDOW_MS` | `60000` | 限速窗口（毫秒） |
 | `LICENSE_TRUST_PROXY` | 未设置 | 设为 `1` 时取 `X-Forwarded-For` **最后一个**地址作为客户端 IP（Nginx 的 `$proxy_add_x_forwarded_for` 会把真实地址追加在末尾；不要取首项，否则客户端可伪造） |
+| `LICENSE_CORS_ORIGINS` | `*` | 允许跨源访问的来源白名单（逗号分隔，如 `http://tauri.localhost,https://license.example.com`；Tauri 桌面端 Origin 通常为 `http://tauri.localhost` 或 `tauri://localhost`，请按实际 WebView 请求头确认）。未设置或设为 `*` 时允许所有来源；配置白名单后仅对匹配的 `Origin` 回显 `Access-Control-Allow-Origin` 与 `Vary: Origin` |
 
 私钥文件缺失且未设置 `LICENSE_DEV_KEY=1` 时，服务启动失败并打印清晰错误后退出。
 
@@ -129,7 +130,7 @@ node tooling/license-server/src/cli.ts --db /var/lib/mdleaf/licenses.db list --j
 
 ## 4. REST API
 
-- 所有响应为 JSON，统一开启 CORS：`Access-Control-Allow-Origin: *`、`Access-Control-Allow-Methods: GET, POST, OPTIONS`、`Access-Control-Allow-Headers: Content-Type`。
+- 所有响应为 JSON，统一带 CORS 头：`Access-Control-Allow-Methods: GET, POST, OPTIONS`、`Access-Control-Allow-Headers: Content-Type`；`Access-Control-Allow-Origin` 默认为 `*`，设置 `LICENSE_CORS_ORIGINS` 后只对白名单来源回显（并附 `Vary: Origin`）。
 - `OPTIONS` 预检返回 `204`（空响应体）。
 - 错误响应统一为 `{ code, message }`（`device_limit` 额外带 `maxDevices` 与 `devices`）。
 
@@ -213,7 +214,7 @@ const ok = await crypto.subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, key, s
 
 客户端配置位于 `apps/editor/src/license-config.ts`：
 
-- `LICENSE_API_URL`：正式 HTTPS 授权服务地址。**应使用自有域名**（如 `https://license.example.com`），不要使用裸 IP：受信任证书通常签发给域名，裸 IP 证书有效期极短，且更换服务器 IP 会让已发布客户端全部无法校验。部署时推荐用构建环境变量 `MDLEAF_LICENSE_API_URL=https://你的域名` 覆盖（`apps/editor/tsdown.config.ts` 在构建时注入），或直接修改 `apps/editor/src/license-config.ts` 后重新构建客户端；更换地址后旧客户端仍需联网迁移或发新版。
+- `LICENSE_API_URL`：正式 HTTPS 授权服务地址。**必须使用自有域名**（如 `https://license.example.com`），不得使用裸 IP：受信任证书通常签发给域名，裸 IP 证书有效期极短，且更换服务器 IP 会让已发布客户端全部无法校验。客户端源码不再内置任何默认地址，构建时通过环境变量 `MDLEAF_LICENSE_API_URL=https://你的域名` 注入（`apps/editor/tsdown.config.ts` 会拒绝裸 IP 与非 HTTPS 地址）；未设置时仍可做本地/CI 测试构建，但产物不包含授权地址、无法激活。`pnpm ship` 在构建前强制要求已设置该变量。更换地址后旧客户端仍需联网迁移或发新版。
 - `LICENSE_PUBLIC_KEY`：由 `generate-keys.mjs --sync-client` 自动写入。
 
 ## 6. 部署建议（Nginx + HTTPS）

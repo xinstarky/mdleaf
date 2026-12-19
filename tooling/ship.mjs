@@ -11,6 +11,7 @@
  */
 import { spawnSync } from 'node:child_process';
 import { closeSync, existsSync, openSync, readFileSync } from 'node:fs';
+import { isIP } from 'node:net';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -88,7 +89,33 @@ if (
   process.exit(1);
 }
 
+/** 正式发布的客户端必须内置授权服务地址；裸 IP 与非 HTTPS 地址一律拒绝（见 tooling/license-server/README.md）。 */
+function assertLicenseApiUrl() {
+  const raw = (process.env.MDLEAF_LICENSE_API_URL ?? '').trim().replace(/\/+$/u, '');
+  if (raw === '') {
+    console.error(
+      '未设置 MDLEAF_LICENSE_API_URL：正式发布必须指定授权服务的域名 + HTTPS 地址（例如 https://license.example.com）。',
+    );
+    console.error('设置环境变量 MDLEAF_LICENSE_API_URL 后重试（未设置时构建出的客户端无法激活）。');
+    process.exit(1);
+  }
+  let parsed;
+  try {
+    parsed = new URL(raw);
+  } catch {
+    console.error(`MDLEAF_LICENSE_API_URL 不是合法 URL：${raw}`);
+    process.exit(1);
+  }
+  const host = parsed.hostname.replace(/^\[|\]$/gu, '');
+  const loopback = host === 'localhost' || host === '127.0.0.1' || host === '::1';
+  if (parsed.protocol !== 'https:' || (isIP(host) !== 0 && !loopback)) {
+    console.error(`MDLEAF_LICENSE_API_URL 必须是域名 + HTTPS（不能是裸 IP）：${raw}`);
+    process.exit(1);
+  }
+}
+
 if (!skipBuild) {
+  assertLicenseApiUrl();
   const launcher = join(root, 'mdleaf.exe');
   if (existsSync(launcher)) {
     try {

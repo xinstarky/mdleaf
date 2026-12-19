@@ -767,7 +767,7 @@ describe('deactivateLicense 与 validateLicense', () => {
     expect(result.state.status).toBe('expired');
   });
 
-  it('validate 遇到 device_inactive / invalid_license / license_revoked 时清除 license', async () => {
+  it('validate 遇到 device_inactive / invalid_license / license_revoked 时清除 license 并进入 revoked 只读', async () => {
     const nowValue = 1_700_000_000_000;
     const deviceId = 'dev-1';
     const token = await makeToken({ deviceId });
@@ -780,10 +780,79 @@ describe('deactivateLicense 与 validateLicense', () => {
       });
       const fetchImpl = async (): Promise<Response> => jsonResponse({ code }, 403);
       const state = await validateLicense(deps(storage, nowValue, { fetchImpl }));
-      expect(state.status).toBe('expired');
-      const saved = JSON.parse(storage.data.get(STORAGE_KEY) ?? '{}') as { license?: unknown };
+      expect(state.status).toBe('revoked');
+      expect(state.error).toBe(code);
+      const saved = JSON.parse(storage.data.get(STORAGE_KEY) ?? '{}') as StoredLicenseState;
       expect(saved.license).toBeUndefined();
+      expect(saved.revoked).toBe(code);
+
+      // 重启后保持 revoked 只读，不能因仍处试用期而回退为 trial
+      const restarted = await initLicense(deps(storage, nowValue + 1000));
+      expect(restarted.status).toBe('revoked');
+      expect(restarted.error).toBe(code);
     }
+  });
+
+  it('试用期内被吊销授权也必须只读，不能回退到 trial', async () => {
+    const nowValue = 1_700_000_000_000;
+    const deviceId = 'dev-in-trial';
+    const token = await makeToken({ deviceId });
+    const storage = licensedStorage({
+      firstRunAt: nowValue - 2 * DAY,
+      lastSeenAt: nowValue,
+      deviceId,
+      token,
+    });
+    const fetchImpl = async (): Promise<Response> => jsonResponse({ code: 'license_revoked' }, 403);
+    const revoked = await validateLicense(deps(storage, nowValue, { fetchImpl }));
+    expect(revoked.status).toBe('revoked');
+    expect(revoked.daysLeft).toBe(0);
+    expect(revoked.error).toBe('license_revoked');
+
+    // 即使尝试重新开始试用也不能绕过只读
+    const triedTrial = await startTrial(deps(storage, nowValue + 1000));
+    expect(triedTrial.status).toBe('revoked');
+    expect(triedTrial.error).toBe('license_revoked');
+  });
+
+  it('被吊销后重新激活成功会清除 revoked 并恢复 licensed', async () => {
+    const nowValue = 1_700_000_000_000;
+    const deviceId = 'dev-reactivate';
+    const oldToken = await makeToken({ deviceId, licenseId: 'lic_old' });
+    const storage = licensedStorage({
+      firstRunAt: nowValue - 2 * DAY,
+      lastSeenAt: nowValue,
+      deviceId,
+      token: oldToken,
+      licenseId: 'lic_old',
+    });
+    const revoked = await validateLicense(
+      deps(storage, nowValue, {
+        fetchImpl: async () => jsonResponse({ code: 'license_revoked' }, 403),
+      }),
+    );
+    expect(revoked.status).toBe('revoked');
+
+    const newToken = await makeToken({
+      deviceId,
+      licenseId: 'lic_new',
+      iat: nowValue + 1000,
+    });
+    const activated = await activateLicense(
+      { email: EMAIL, key: VALID_KEY, deviceId, deviceName: 'Test Device' },
+      deps(storage, nowValue + 1000, {
+        fetchImpl: async () =>
+          jsonResponse({ token: newToken, email: EMAIL, licenseId: 'lic_new', devices: [] }),
+      }),
+    );
+    expect(activated.ok).toBe(true);
+    if (!activated.ok) throw new Error('expected ok');
+    expect(activated.state.status).toBe('licensed');
+
+    const saved = JSON.parse(storage.data.get(STORAGE_KEY) ?? '{}') as StoredLicenseState;
+    expect(saved.revoked).toBeUndefined();
+    expect(saved.license?.licenseId).toBe('lic_new');
+    expect((await initLicense(deps(storage, nowValue + 2000))).status).toBe('licensed');
   });
 
   it('validate 网络错误或成功响应时保持 licensed', async () => {

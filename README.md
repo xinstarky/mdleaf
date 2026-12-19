@@ -2,7 +2,7 @@
 
 [English](README.en.md) · 中文
 
-当前版本：**v1.1.17** · 变更记录见 [CHANGELOG.md](CHANGELOG.md)。
+当前版本：**v1.1.18** · 变更记录见 [CHANGELOG.md](CHANGELOG.md)。
 
 零运行时依赖的 TypeScript Markdown 内核（**CommonMark 0.31.2** + **GFM**）+ 官方插件 + CLI + Tauri 2 桌面编辑器（Windows，中英双语界面）。架构为统一 AST 微内核 + 插件挂点。
 
@@ -22,6 +22,7 @@ tooling/                             规范语料跑测、无 DOM 护栏、基�
 - Node.js >= 22.18
 - pnpm 12.26.0（`corepack enable` 或 `npm install -g pnpm@12.26.0`）
 - 桌面端：Rust stable 与 [Tauri 2 依赖](https://tauri.app/start/prerequisites/)；Windows 需要 WebView2（Windows 11 自带），打安装包还需要 NSIS 工具链
+- 批量导出 PDF（桌面端）：需要本机已安装 Edge 或 Chrome（Windows 11 通常自带 Edge）
 
 ## 快速开始
 
@@ -52,7 +53,7 @@ const processor = createProcessor({ plugins: gfm() });
 processor.toHtml('# 标题\n\n- [x] 任务\n');
 ```
 
-官方插件：`container` / `heading-ids` / `toc` / `frontmatter` / `footnote` / `math` / `mermaid`（另有 `standard()` 组合）。默认安全：原始 HTML 转义、URL 走协议白名单，只有完全可信的内容才使用 `html: 'allow'`。
+官方插件：`container` / `heading-ids` / `toc` / `frontmatter` / `footnote` / `math` / `mermaid` / `wikilink`（`standard()` 组合为 `container` + `heading-ids` + `toc` + `frontmatter` + `footnote`；`math`、`mermaid`、`wikilink` 需单独启用）。默认安全：原始 HTML 转义、URL 走协议白名单，只有完全可信的内容才使用 `html: 'allow'`。
 
 CLI（在仓库内可先 `pnpm build`，再 `pnpm --filter @mdleaf/cli exec mdleaf ...` 或 `node packages/cli/dist/cli.mjs ...`）：
 
@@ -76,14 +77,14 @@ cat note.md | mdleaf html --html allow --no-sanitize   # 仅限完全可信内�
 - **翻译与双语导出**：配置 OpenAI 兼容 API（Base URL / Key / 模型 / 目标语言 / 术语表，内置主流服务商预设并支持获取模型列表），支持选中或全文翻译、批量翻译标签页、译文缓存、预览区原文/译文对照，以及导出左右并排的双语静态 HTML；内容仅在明确触发翻译时发送。
 - **AI 写作与文档问答**：复用同一配置提供润色、改写、摘要、校对与续写，支持流式输出、差异对比后确认替换、文档问答侧边栏及自定义提示词模板；内容仅在明确执行动作时发送。
 - **本地历史版本**：编辑停顿约 30 秒、手动保存与恢复前自动留存快照，每个文档最多 30 条，仅存本机 IndexedDB。
-- **导出与打印**：导出独立 HTML（桌面端内嵌本地图片）、默认/暖纸阅读/深色演示主题模板与目录/页眉/页脚/纸张选项、应用内打印预览与保存 PDF、Word（DOCX）、EPUB 3，以及按工作区批量导出 HTML/PDF。
+- **导出与打印**：导出独立 HTML（桌面端内嵌本地图片）、默认/暖纸阅读/深色演示主题模板与目录/页眉/页脚/纸张选项、应用内打印预览与保存 PDF、Word（DOCX）、EPUB 3，以及按工作区批量导出 HTML/PDF（PDF 由本机已安装的 Edge 或 Chrome 无头模式生成）。
 - **发布与分享**：将工作区导出为单目录静态站点（双链转相对链接、本地图片内嵌），并通过内置局域网静态文件服务分享。
 - **知识管理**：`[[双链]]` 解析与跳转、frontmatter 与正文标签、侧栏标签/反向链接卡片，以及可导出 SVG 的知识关系图。
 - **图片处理**：粘贴或拖拽图片自动保存到文档旁 `assets/`（可读命名、重名去重、大图转 WebP 压缩），预览中右键重命名并同步文档引用。
 - **文档模板**：内置周报、技术文档、读书笔记、论文模板，支持自定义模板与 `{{变量}}` 渲染。
-- **演示与朗读**：演示模式按分隔线或 H1/H2 分页全屏放映；TTS 朗读使用本机 Web Speech API 朗读选区或全文，支持暂停与停止。
+- **演示与朗读**：演示模式按分隔线分页（文档中没有分隔线时回退为按 H1/H2 分页）全屏放映；TTS 朗读使用本机 Web Speech API 朗读选区或全文，支持暂停与停止。
 - **文件夹工作区（桌面端）**：记住上次工作区，按目录树浏览与新建/重命名/删除/拖拽移动 Markdown 文件，检测外部修改并自动重载，支持高级搜索（正则/全词/文件名过滤）与批量替换。
-- **桌面集成**：系统托盘常驻、关闭到托盘、窗口置顶、单实例聚焦、文件关联（`.md` / `.markdown` / `.mdx`）与便携数据目录（`mdleaf-data/`）。
+- **桌面集成**：系统托盘常驻、可选关闭到托盘（默认关闭，可在设置中开启）、窗口置顶、单实例聚焦、文件关联（`.md` / `.markdown` / `.mdx`）与便携数据目录（`mdleaf-data/`）。
 - **主题与自定义 CSS**：浅色、深色、暖纸、青竹、深海、咖啡、樱花、海盐、暮紫、墨绿十套内置主题及跟随系统，另含排版设置；可在「设置 → 外观」导入自定义 CSS 叠加样式（应用前移除 `@import`、外部 `url()` 等）。
 - **许可与激活**：首次同意试用后开始 14 天全功能试用，到期只读；许可面板支持激活、查看剩余天数与设备解绑/转移。
 
@@ -91,14 +92,14 @@ cat note.md | mdleaf html --html allow --no-sanitize   # 仅限完全可信内�
 
 ## 测试与指标
 
-- `pnpm test`：单元测试 110 个测试文件、1392 个用例，含 CommonMark 全量比对、GFM 官方语料门禁与增量解析对比测试；`pnpm test:e2e` 另有 28 条 Playwright 浏览器端到端链路。
+- `pnpm test`：单元测试 111 个测试文件、1405 个用例，含 CommonMark 全量比对、GFM 官方语料门禁与增量解析对比测试；`pnpm test:e2e` 另有 34 条 Playwright 浏览器端到端链路。
 - CommonMark 精确一致率 **652/652（100%）**。开启 GFM 后为 641/652：5 例来自 Autolinks（GFM 语义不同），6 例来自 tagfilter（九个原始标签的 `<` 转义）；关闭 tagfilter 后为 647/652，`gfm-spec.test.ts` 逐例锁定该归属。
 - GFM 官方语料（`pnpm gfm:corpus`，`pnpm test` 同跑）：`gfm-spec.txt` **661/670**，`gfm-extensions.txt` **23/30**。口径为 cmark-gfm 上游语料与官方 runner 语义：恰好 32 个反引号开块、示例编号先自增再判 `disabled`、`→` 两侧替换为 TAB、`<IGNORE>` 判过、`--no-normalize` 精确相等、逐例启用围栏标注的扩展；**不是** GitHub 生产环境的行为认证，且 `spec.txt` 基准为 CommonMark **0.29**（剩余 9 例 Emphasis 差异源于版本差）。剩余失败与原因登记在 `tooling/test-utils/fixtures/gfm-exclusions.json`。
 - 内置 255 条命名实体（非 HTML5 全量）；规范跑测刻意使用 `sanitize: false`。
 
 ## 开发与发布
 
-仓库托管在本机私有 Gitea，并附带 Gitea Actions 工作流（`.gitea/workflows/ci.yml`，在支持 Actions 的 runner 上运行 lint / typecheck / test / build / audit 与 e2e）；本地提交前也应运行检查。授权服务地址可在构建时用环境变量 `MDLEAF_LICENSE_API_URL` 覆盖（见 [tooling/license-server/README.md](tooling/license-server/README.md)）。发布时使用 `pnpm ship "说明"` 完成检查、构建、同步 `mdleaf.exe`、提交并推送 `main` 与版本标签到本地 Gitea，创建/更新本地 Release 并上传 NSIS 安装包、便携版 `mdleaf.exe` 等产物。完整流程与令牌配置见 [docs/RELEASE.md](docs/RELEASE.md)；授权服务器与发码/解绑/吊销工具见 [tooling/license-server/README.md](tooling/license-server/README.md)。
+仓库托管在本机私有 Gitea，并附带 Gitea Actions 工作流（`.gitea/workflows/ci.yml`，在支持 Actions 的 runner 上运行 lint / typecheck / test / build / audit 与 e2e）；本地提交前也应运行检查。授权服务地址必须在构建时通过环境变量 `MDLEAF_LICENSE_API_URL` 提供（正式发布须为域名 + HTTPS，不能是裸 IP；未设置时仅可做测试构建，`pnpm ship` 会拒绝构建；见 [tooling/license-server/README.md](tooling/license-server/README.md)）。发布时使用 `pnpm ship "说明"` 完成检查、构建、同步 `mdleaf.exe`、提交并推送 `main` 与版本标签到本地 Gitea，创建/更新本地 Release 并上传 NSIS 安装包、便携版 `mdleaf.exe` 等产物。完整流程与令牌配置见 [docs/RELEASE.md](docs/RELEASE.md)；授权服务器与发码/解绑/吊销工具见 [tooling/license-server/README.md](tooling/license-server/README.md)。
 
 ## 隐私与安全
 

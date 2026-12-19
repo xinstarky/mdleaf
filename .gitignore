@@ -27,6 +27,8 @@ playwright/.cache/
 # 本地工具残留（审计/评测/宣传片等中间产物，不入库也不参与自检）
 .qoder/
 .promo-tmp/
+/promo/
+*.miora
 
 # Logs and local files
 *.log

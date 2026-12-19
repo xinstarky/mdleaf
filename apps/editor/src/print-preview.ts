@@ -1,3 +1,4 @@
+import { CUSTOM_THEME_STYLE_ID } from './custom-theme.js';
 import { errorMessage } from './errors.js';
 import { t } from './i18n.js';
 import { type PreviewOptions, renderAllMermaid } from './preview.js';
@@ -160,7 +161,15 @@ export function createPrintPreview(options: PrintPreviewOptions): PrintPreview {
     printDocument.dataset.orientation = orientation;
     document.body.classList.add('printing');
 
+    // 隐私承诺：打印结果不包含自定义主题 CSS。自定义样式挂在主文档 <head> 上，
+    // 克隆预览不会带走它，但 window.print() 会按整页样式表渲染，所以打印期间临时禁用。
+    const customThemeNode = document.getElementById(CUSTOM_THEME_STYLE_ID);
+    const customThemeStyle = customThemeNode instanceof HTMLStyleElement ? customThemeNode : null;
+    const customThemeWasDisabled = customThemeStyle?.disabled ?? false;
+    if (customThemeStyle !== null) customThemeStyle.disabled = true;
+
     const cleanup = (): void => {
+      if (customThemeStyle !== null) customThemeStyle.disabled = customThemeWasDisabled;
       document.body.classList.remove('printing');
       printDocument.innerHTML = '';
       printDocument.removeAttribute('data-orientation');
