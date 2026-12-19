@@ -108,3 +108,29 @@ test('手动检查更新可显示已是最新版本，并可关闭自动检查',
   );
   expect((saved as { checkUpdates?: boolean }).checkUpdates).toBe(false);
 });
+
+test('检查更新失败时显示原因与排查建议，且不重复提示', async ({ page }) => {
+  await page.route('**/updates/latest.json', (route) => route.abort('failed'));
+  await page.addInitScript(() => {
+    localStorage.setItem(
+      'mdleaf.update.v1',
+      JSON.stringify({ lastCheckedAt: Date.now(), dismissedVersion: '', manifest: null }),
+    );
+  });
+  await page.goto('/');
+  await ensureTrialStarted(page);
+
+  await page.keyboard.press('Control+,');
+  const dialog = page.locator('#settings-dialog');
+  await expect(dialog).toBeVisible();
+  await dialog.locator('[data-settings-tab="update"]').click();
+  const panel = dialog.locator('[data-settings-panel="update"]');
+
+  await panel.locator('#update-check').click();
+  await expect(panel.locator('#update-status-note')).toHaveText('检查更新失败');
+  await expect(panel.locator('#update-message')).toHaveText(
+    '无法连接更新服务，请检查网络或代理设置',
+  );
+  await expect(panel.locator('#update-message')).toHaveAttribute('data-tone', 'error');
+  await expect(page.locator('#toasts')).not.toContainText('检查更新失败');
+});

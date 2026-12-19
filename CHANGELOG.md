@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.1.21（2026-12-19）
+
+### 修复与优化
+
+- **更新检查跨域修复**：更新源 `/updates/latest.json` 与 `/updates/files/` 补充 `Access-Control-Allow-Origin: *` 与 `Cross-Origin-Resource-Policy: cross-origin`，解决桌面端 WebView 从 `tauri://localhost` 请求更新清单被跨域拦截而提示「网络连接失败」的问题。
+- **更新面板错误提示优化**：失败时卡片状态精简为「检查更新失败」，下方仅显示一条可操作的失败原因与排查建议（超时、无法连接、数据无效、HTTP 状态码），不再重复弹出提示条或堆叠多条相同错误；补充对应 E2E 回归测试。
+
 ## 1.1.20（2026-12-19）
 
 ### 新增与优化

@@ -634,8 +634,12 @@ describe('i18n', () => {
     expect(t('更新')).toBe('Updates');
     expect(t('发现新版本 v{version}', { version: '1.2.0' })).toBe('New version available: v1.2.0');
     expect(t('已是最新版本')).toBe('You are on the latest version');
-    expect(t('检查更新失败：{error}', { error: t('请求超时') })).toBe(
-      'Update check failed: Request timed out',
+    expect(t('检查更新失败')).toBe('Update check failed');
+    expect(t('无法连接更新服务，请检查网络或代理设置')).toBe(
+      'Could not reach the update service. Check your network or proxy settings',
+    );
+    expect(t('服务器返回错误（HTTP {status}），请稍后重试', { status: '503' })).toBe(
+      'The update service returned an error (HTTP 503). Please try again later',
     );
     expect(t('{label}（{size}）', { label: t('下载安装包'), size: '12.0 MB' })).toBe(
       'Download installer (12.0 MB)',

@@ -982,7 +982,7 @@ const EN: Record<string, string> = {
   '正在检查更新…': 'Checking for updates…',
   '发现新版本 v{version}': 'New version available: v{version}',
   已是最新版本: 'You are on the latest version',
-  '检查更新失败，请稍后重试': 'Update check failed. Please try again later.',
+  检查更新失败: 'Update check failed',
   当前版本未配置更新服务地址: 'This build has no update service configured',
   检查更新: 'Check for updates',
   '检查更新…': 'Check for updates…',
@@ -992,12 +992,15 @@ const EN: Record<string, string> = {
   下载便携版: 'Download portable',
   '{label}（{size}）': '{label} ({size})',
   忽略此版本: 'Skip this version',
-  '检查更新失败：{error}': 'Update check failed: {error}',
   '打开下载链接失败：{error}': 'Could not open the download link: {error}',
-  请求超时: 'Request timed out',
-  网络连接失败: 'Network connection failed',
-  更新服务返回的数据无效: 'The update service returned invalid data',
-  '服务器返回 HTTP {status}': 'Server returned HTTP {status}',
+  '连接更新服务超时，请检查网络后重试':
+    'Timed out connecting to the update service. Check your network and retry',
+  '无法连接更新服务，请检查网络或代理设置':
+    'Could not reach the update service. Check your network or proxy settings',
+  '更新服务返回的数据无效，请稍后重试':
+    'The update service returned invalid data. Please try again later',
+  '服务器返回错误（HTTP {status}），请稍后重试':
+    'The update service returned an error (HTTP {status}). Please try again later',
 
   // ---------- 知识管理 ----------
   知识: 'Knowledge',

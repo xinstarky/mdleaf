@@ -660,11 +660,13 @@ function formatAssetSize(bytes: number): string {
 }
 
 function updateErrorLabel(code: string): string {
-  if (code === 'timeout') return t('请求超时');
-  if (code === 'network') return t('网络连接失败');
-  if (code === 'invalid_response') return t('更新服务返回的数据无效');
+  if (code === 'timeout') return t('连接更新服务超时，请检查网络后重试');
+  if (code === 'network') return t('无法连接更新服务，请检查网络或代理设置');
+  if (code === 'invalid_response') return t('更新服务返回的数据无效，请稍后重试');
   const httpMatch = /^http_(\d+)$/u.exec(code);
-  if (httpMatch !== null) return t('服务器返回 HTTP {status}', { status: httpMatch[1] ?? '' });
+  if (httpMatch !== null) {
+    return t('服务器返回错误（HTTP {status}），请稍后重试', { status: httpMatch[1] ?? '' });
+  }
   return code;
 }
 
@@ -701,7 +703,7 @@ function syncUpdateUI(): void {
   } else if (updateResult?.status === 'up-to-date') {
     note = t('已是最新版本');
   } else if (updateResult?.status === 'error') {
-    note = t('检查更新失败，请稍后重试');
+    note = t('检查更新失败');
     tone = 'error';
   } else if (updateResult?.status === 'unconfigured') {
     note = t('当前版本未配置更新服务地址');
@@ -761,14 +763,8 @@ async function runUpdateCheck(manual: boolean): Promise<void> {
       toast(t('发现新版本 v{version}', { version: result.manifest.version }), 'success');
     } else if (result.status === 'up-to-date') {
       toast(t('已是最新版本'), 'success');
-    } else if (result.status === 'unconfigured') {
-      const message = t('当前版本未配置更新服务地址');
-      setUpdateMessage(message, 'warning');
-      toast(message, 'warning', 3200);
-    } else {
-      const message = t('检查更新失败：{error}', { error: updateErrorLabel(result.error) });
-      setUpdateMessage(message, 'error');
-      toast(message, 'error', 4200);
+    } else if (result.status === 'error') {
+      setUpdateMessage(updateErrorLabel(result.error), 'error');
     }
   }
   syncUpdateUI();

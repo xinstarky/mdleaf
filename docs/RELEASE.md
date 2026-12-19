@@ -51,9 +51,10 @@ export MDLEAF_LICENSE_API_URL=https://license.你的域名   # 必须是域名 +
 
 - 清单只包含版本号、发布时间、`CHANGELOG.md` 对应版本段落的更新说明，以及安装包 / 便携版的 HTTPS 下载地址、大小与 SHA-256；
 - 服务器需预先配置免密 SSH 登录（把本机 `~/.ssh/id_ed25519.pub` 写入 `/root/.ssh/authorized_keys`）；脚本不保存任何密码或令牌；
+- Nginx 的 `/updates/latest.json` 与 `/updates/files/` 需返回 `Access-Control-Allow-Origin: *`（以及 `Cross-Origin-Resource-Policy: cross-origin`），否则桌面端 WebView 从 `tauri://localhost` 跨域读取清单会被拦截并显示「无法连接更新服务」；
 - 可用 `MDLEAF_UPDATE_HOST`、`MDLEAF_UPDATE_DIR`、`MDLEAF_UPDATE_PUBLIC_URL`、`MDLEAF_UPDATE_SSH_KEY` 覆盖默认值；`--skip-upload` 只生成并打印清单；
 - 服务器不可达时 `pnpm ship --skip-updates` 可先完成其余发布，恢复后单独执行 `pnpm publish:updates --tag vX.Y.Z` 补发；
-- 验证：`curl https://mdleaf.xinstarky.cn/updates/latest.json` 应返回当前版本清单，安装包链接可下载且 SHA-256 与清单一致。
+- 验证：`curl https://mdleaf.xinstarky.cn/updates/latest.json` 应返回当前版本清单，安装包链接可下载且 SHA-256 与清单一致；`curl -sI -H "Origin: http://tauri.localhost" https://mdleaf.xinstarky.cn/updates/latest.json` 应包含 `Access-Control-Allow-Origin: *`。
 
 提交阶段只暂存已跟踪文件的改动，以及源码 / 文档 / 脚本白名单目录下的新文件；`promo/`、`*.miora` 等未列入白名单的未跟踪文件会给出警告并跳过，避免把素材或本机文件误提交。
 
@@ -103,7 +104,7 @@ pnpm --filter @mdleaf/desktop exec tauri build --bundles nsis
 - [ ] 在干净的 Windows 10/11 虚拟机上安装、打开、保存、卸载
 - [ ] 验证 `.md` 文件关联与单实例（安装包）
 - [ ] 检查 `SHA256SUMS.txt` 与计划交付的安装包 / 便携版一致
-- [ ] `curl https://mdleaf.xinstarky.cn/updates/latest.json` 返回当前版本且下载链接可访问
+- [ ] `curl https://mdleaf.xinstarky.cn/updates/latest.json` 返回当前版本且下载链接可访问，响应带 `Access-Control-Allow-Origin: *`
 - [ ] 交付说明（购买平台页面）包含变更、已知问题和签名状态
 
 ## 本地 Gitea 位置与备份
