@@ -1,4 +1,5 @@
 import { t } from './i18n.js';
+import { createIndexedDatabase } from './idb.js';
 
 /**
  * 会话存储：IndexedDB 为主，localStorage 兜底。
@@ -46,33 +47,15 @@ const FALLBACK_KEY = 'mdleaf.draft.v2';
 /** localStorage 兜底只在正文较小时启用，避免反而不必要地占用配额 */
 const FALLBACK_LIMIT = 1_000_000;
 
-let databasePromise: Promise<IDBDatabase> | null = null;
-
-function openDatabase(): Promise<IDBDatabase> {
-  return new Promise<IDBDatabase>((resolve, reject) => {
-    if (typeof indexedDB === 'undefined') {
-      reject(new Error(t('IndexedDB 不可用')));
-      return;
-    }
-    const request = indexedDB.open(DB_NAME, DB_VERSION);
-    request.onupgradeneeded = () => {
-      const database = request.result;
-      if (!database.objectStoreNames.contains(STORE)) database.createObjectStore(STORE);
-    };
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error ?? new Error(t('无法打开草稿数据库')));
-  });
-}
-
-function database(): Promise<IDBDatabase> {
-  if (databasePromise === null) {
-    databasePromise = openDatabase().catch((error: unknown) => {
-      databasePromise = null;
-      throw error;
-    });
-  }
-  return databasePromise;
-}
+const database = createIndexedDatabase({
+  name: DB_NAME,
+  version: DB_VERSION,
+  upgrade: (db) => {
+    if (!db.objectStoreNames.contains(STORE)) db.createObjectStore(STORE);
+  },
+  unavailableMessage: () => t('IndexedDB 不可用'),
+  openErrorMessage: () => t('无法打开草稿数据库'),
+});
 
 function isDraft(value: unknown): value is Draft {
   if (value === null || typeof value !== 'object') return false;

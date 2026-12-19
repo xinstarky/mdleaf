@@ -16,6 +16,7 @@ import { closeSync, existsSync, openSync, readdirSync, readFileSync } from 'node
 import { isIP } from 'node:net';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { isLoopbackHost } from '../apps/editor/src/net.ts';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const pnpm = process.platform === 'win32' ? 'pnpm.cmd' : 'pnpm';
@@ -114,8 +115,7 @@ function assertLicenseApiUrl() {
     process.exit(1);
   }
   const host = parsed.hostname.replace(/^\[|\]$/gu, '');
-  const loopback = host === 'localhost' || host === '127.0.0.1' || host === '::1';
-  if (parsed.protocol !== 'https:' || (isIP(host) !== 0 && !loopback)) {
+  if (parsed.protocol !== 'https:' || (isIP(host) !== 0 && !isLoopbackHost(host))) {
     console.error(`MDLEAF_LICENSE_API_URL 必须是域名 + HTTPS（不能是裸 IP）：${raw}`);
     process.exit(1);
   }

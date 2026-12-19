@@ -1,3 +1,4 @@
+import { wireDialogDismiss } from './dialog.js';
 import {
   type DocTemplate,
   extractTemplateVariables,
@@ -77,13 +78,7 @@ export function createDocTemplateDialog(options: DocTemplateDialogOptions): DocT
     if (template !== undefined) renderFields(template);
   });
 
-  elements.closeButton.addEventListener('click', () => {
-    elements.dialog.close();
-  });
-
-  elements.cancelButton.addEventListener('click', () => {
-    elements.dialog.close();
-  });
+  wireDialogDismiss(elements.dialog, elements.closeButton, elements.cancelButton);
 
   elements.runButton.addEventListener('click', () => {
     const template = selectedTemplate();
@@ -99,11 +94,6 @@ export function createDocTemplateDialog(options: DocTemplateDialogOptions): DocT
     const content = renderDocTemplate(template, merged);
     const title = merged.title?.trim() ?? '';
     options.onRun(template, content, title);
-    elements.dialog.close();
-  });
-
-  elements.dialog.addEventListener('cancel', (event: Event) => {
-    event.preventDefault();
     elements.dialog.close();
   });
 

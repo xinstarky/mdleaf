@@ -1,9 +1,11 @@
+import { isRecord } from './guards.js';
 import {
   LICENSE_API_URL,
   LICENSE_PUBLIC_KEY,
   TOKEN_TTL_DAYS,
   TRIAL_DAYS,
 } from './license-config.js';
+import { isLoopbackHost } from './net.js';
 
 const STORAGE_KEY = 'mdleaf.license.v1';
 const DAY_MS = 86_400_000;
@@ -145,10 +147,6 @@ const defaultStorage: LicenseStorage = {
   },
 };
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
 function isFiniteNumber(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value);
 }
@@ -247,11 +245,6 @@ function getStoredLicense(deps: LicenseDeps = {}): StoredLicense | null {
 
 function resolvePublicKey(deps: LicenseDeps): string {
   return deps.publicKey ?? LICENSE_PUBLIC_KEY;
-}
-
-function isLoopbackHost(hostname: string): boolean {
-  const host = hostname.toLowerCase();
-  return host === 'localhost' || host === '127.0.0.1' || host === '::1' || host === '[::1]';
 }
 
 interface ApiUrlResolution {

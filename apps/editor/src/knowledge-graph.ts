@@ -1,4 +1,4 @@
-import type { KnowledgeEntry, WorkspaceKnowledge } from './knowledge.js';
+import { knowledgeEntryLabel, type WorkspaceKnowledge } from './knowledge.js';
 
 interface GraphNode {
   id: string;
@@ -34,18 +34,6 @@ function normalizeKey(path: string): string {
   return normalized.toLowerCase();
 }
 
-function baseName(path: string): string {
-  const normalized = path.replace(/\\/gu, '/');
-  return normalized.split('/').pop() ?? normalized;
-}
-
-function labelFor(entry: KnowledgeEntry): string {
-  const title = entry.title.trim();
-  if (title !== '') return title;
-  const name = baseName(entry.path);
-  return name.replace(/\.(?:md|markdown)$/iu, '');
-}
-
 function compareStrings(left: string, right: string): number {
   if (left < right) return -1;
   if (left > right) return 1;
@@ -78,7 +66,7 @@ export function buildKnowledgeGraph(
     nodes.push({
       id,
       path: entry.path,
-      label: labelFor(entry),
+      label: knowledgeEntryLabel(entry),
       current: currentKey !== null && id === currentKey,
       x: 0,
       y: 0,

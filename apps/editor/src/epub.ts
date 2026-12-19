@@ -1,3 +1,4 @@
+import { escapeXml, escapeXmlContent, sanitizeXmlText } from './xml.js';
 import { createZip, type ZipEntry } from './zip.js';
 
 const XHTML_NS = 'http://www.w3.org/1999/xhtml';
@@ -40,38 +41,6 @@ th{background:#f4f2ee;font-weight:600}
 .math.display{display:block;margin:1.2em 0;text-align:center}
 `;
 
-function sanitizeXmlText(text: string): string {
-  let result = '';
-  for (const char of text) {
-    const code = char.codePointAt(0) ?? 0;
-    const invalid =
-      code <= 8 ||
-      code === 11 ||
-      code === 12 ||
-      (code >= 14 && code <= 31) ||
-      code === 0xfffe ||
-      code === 0xffff;
-    if (!invalid) result += char;
-  }
-  return result;
-}
-
-function escapeText(text: string): string {
-  return sanitizeXmlText(text)
-    .replace(/&/gu, '&amp;')
-    .replace(/</gu, '&lt;')
-    .replace(/>/gu, '&gt;');
-}
-
-function escapeAttr(text: string): string {
-  return sanitizeXmlText(text)
-    .replace(/&/gu, '&amp;')
-    .replace(/</gu, '&lt;')
-    .replace(/>/gu, '&gt;')
-    .replace(/"/gu, '&quot;')
-    .replace(/'/gu, '&apos;');
-}
-
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const XML_NAME = /^[A-Za-z_][A-Za-z0-9_.-]*$/u;
 const XML_NS_NAME = /^(?:xml|xmlns)(?::[A-Za-z_][A-Za-z0-9_.-]*)?$/u;
@@ -89,7 +58,7 @@ function sanitizeComment(text: string): string {
 
 /** 把 DOM 节点序列化为合法 XHTML 片段：空元素自闭合、属性与文本均转义。 */
 export function serializeXhtml(node: Node): string {
-  if (node.nodeType === 3) return escapeText(node.textContent ?? '');
+  if (node.nodeType === 3) return escapeXmlContent(node.textContent ?? '');
   if (node.nodeType === 8) return `<!--${sanitizeComment(node.textContent ?? '')}-->`;
   if (node.nodeType !== 1 && node.nodeType !== 9 && node.nodeType !== 11) return '';
   if (node.nodeType === 9 || node.nodeType === 11) {
@@ -108,7 +77,7 @@ export function serializeXhtml(node: Node): string {
   for (const attribute of element.attributes) {
     const name = isSvg ? attribute.name : attribute.name.toLowerCase();
     if (!isValidXmlName(name)) continue;
-    attrs += ` ${name}="${escapeAttr(attribute.value)}"`;
+    attrs += ` ${name}="${escapeXml(attribute.value)}"`;
   }
   if (VOID_ELEMENTS.has(tag)) return `<${tag}${attrs} />`;
   let children = '';
@@ -222,7 +191,7 @@ function contentXhtml(title: string, body: string, lang: string): string {
 <html xmlns="${XHTML_NS}" xml:lang="${lang}" lang="${lang}">
 <head>
 <meta charset="utf-8"/>
-<title>${escapeText(title)}</title>
+<title>${escapeXmlContent(title)}</title>
 <link rel="stylesheet" type="text/css" href="style.css"/>
 </head>
 <body>
@@ -234,11 +203,11 @@ ${body}
 function navXhtml(title: string, entries: readonly NavEntry[], labels: EpubLanguage): string {
   const items =
     entries.length === 0
-      ? `<li><a href="content.xhtml">${escapeText(title)}</a></li>`
+      ? `<li><a href="content.xhtml">${escapeXmlContent(title)}</a></li>`
       : entries
           .map(
             (entry) =>
-              `<li><a href="content.xhtml#${escapeAttr(entry.id)}">${escapeText(entry.text)}</a></li>`,
+              `<li><a href="content.xhtml#${escapeXml(entry.id)}">${escapeXmlContent(entry.text)}</a></li>`,
           )
           .join('\n');
   return `<?xml version="1.0" encoding="UTF-8"?>
@@ -246,12 +215,12 @@ function navXhtml(title: string, entries: readonly NavEntry[], labels: EpubLangu
 <html xmlns="${XHTML_NS}" xmlns:epub="http://www.idpf.org/2007/ops" xml:lang="${labels.lang}" lang="${labels.lang}">
 <head>
 <meta charset="utf-8"/>
-<title>${escapeText(labels.toc)}</title>
+<title>${escapeXmlContent(labels.toc)}</title>
 <link rel="stylesheet" type="text/css" href="style.css"/>
 </head>
 <body>
 <nav epub:type="toc" id="toc">
-<h1>${escapeText(labels.toc)}</h1>
+<h1>${escapeXmlContent(labels.toc)}</h1>
 <ol>
 ${items}
 </ol>
@@ -270,15 +239,15 @@ function contentOpf(
   const imageItems = images
     .map(
       (image, index) =>
-        `<item id="img-${index + 1}" href="${escapeAttr(image.path)}" media-type="${escapeAttr(image.mediaType)}"/>`,
+        `<item id="img-${index + 1}" href="${escapeXml(image.path)}" media-type="${escapeXml(image.mediaType)}"/>`,
     )
     .join('\n');
   return `<?xml version="1.0" encoding="UTF-8"?>
 <package version="3.0" unique-identifier="bookid" xmlns="http://www.idpf.org/2007/opf">
 <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
-<dc:identifier id="bookid">${escapeText(identifier)}</dc:identifier>
-<dc:title>${escapeText(title)}</dc:title>
-<dc:language>${escapeText(lang)}</dc:language>
+<dc:identifier id="bookid">${escapeXmlContent(identifier)}</dc:identifier>
+<dc:title>${escapeXmlContent(title)}</dc:title>
+<dc:language>${escapeXmlContent(lang)}</dc:language>
 <meta property="dcterms:modified">${modified}</meta>
 </metadata>
 <manifest>

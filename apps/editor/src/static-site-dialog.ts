@@ -1,3 +1,4 @@
+import { wireDialogDismiss } from './dialog.js';
 import { EXPORT_TEMPLATES, type ExportTemplateId } from './export-templates.js';
 import { t } from './i18n.js';
 import type { StaticSiteConfig } from './static-site.js';
@@ -62,21 +63,10 @@ export function createStaticSiteDialog(options: StaticSiteDialogOptions): Static
     elements.dialog.close();
   }
 
-  elements.closeButton.addEventListener('click', () => {
-    elements.dialog.close();
-  });
-
-  elements.cancelButton.addEventListener('click', () => {
-    elements.dialog.close();
-  });
+  wireDialogDismiss(elements.dialog, elements.closeButton, elements.cancelButton);
 
   elements.runButton.addEventListener('click', () => {
     run();
-  });
-
-  elements.dialog.addEventListener('cancel', (event: Event) => {
-    event.preventDefault();
-    elements.dialog.close();
   });
 
   return {

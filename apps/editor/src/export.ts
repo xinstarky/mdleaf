@@ -5,6 +5,7 @@ import {
   findExportPaper,
   findExportTemplate,
 } from './export-templates.js';
+import { escapeHtml } from './html.js';
 import { t } from './i18n.js';
 
 const EXPORT_CSS = `:root{color-scheme:light dark;--bg:#fff;--fg:#26231f;--muted:#6b665f;--line:#e5e1da;--soft:#f4f2ee;--accent:#2563eb;--code:#f7f6f3}
@@ -90,11 +91,7 @@ const LAYOUT_CSS = `.export-header{max-width:46rem;margin:0 auto;padding:.75rem 
 .export-toc .toc-level-2{margin-left:1em}
 .export-toc .toc-level-3{margin-left:2em}`;
 
-export const escapeHtml = (text: string): string =>
-  text.replace(
-    /[&<>"]/gu,
-    (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[char] as string,
-  );
+export { escapeHtml };
 
 function replaceMath(clone: HTMLElement): void {
   for (const element of clone.querySelectorAll<HTMLElement>('[data-tex]')) {

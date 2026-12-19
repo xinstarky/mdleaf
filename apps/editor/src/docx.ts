@@ -1,3 +1,4 @@
+import { escapeXml, sanitizeXmlText } from './xml.js';
 import { createZip, type ZipEntry } from './zip.js';
 
 const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
@@ -63,31 +64,6 @@ function tagOf(element: Element): string {
 
 function styleKey(style: RunStyle): string {
   return `${style.bold ? 1 : 0}${style.italic ? 1 : 0}${style.strike ? 1 : 0}${style.code ? 1 : 0}${style.underline ? 1 : 0}`;
-}
-
-function sanitizeXmlText(text: string): string {
-  let result = '';
-  for (const char of text) {
-    const code = char.codePointAt(0) ?? 0;
-    const invalid =
-      code <= 8 ||
-      code === 11 ||
-      code === 12 ||
-      (code >= 14 && code <= 31) ||
-      code === 0xfffe ||
-      code === 0xffff;
-    if (!invalid) result += char;
-  }
-  return result;
-}
-
-function escapeXmlText(text: string): string {
-  return sanitizeXmlText(text)
-    .replace(/&/gu, '&amp;')
-    .replace(/</gu, '&lt;')
-    .replace(/>/gu, '&gt;')
-    .replace(/"/gu, '&quot;')
-    .replace(/'/gu, '&apos;');
 }
 
 function appendRun(runs: Run[], text: string, style: RunStyle): void {
@@ -178,7 +154,7 @@ function runXml(run: Run): string {
   const body = lines
     .map((line, index) => {
       const breakTag = index > 0 ? '<w:br/>' : '';
-      const textTag = line === '' ? '' : `<w:t xml:space="preserve">${escapeXmlText(line)}</w:t>`;
+      const textTag = line === '' ? '' : `<w:t xml:space="preserve">${escapeXml(line)}</w:t>`;
       return `${breakTag}${textTag}`;
     })
     .join('');

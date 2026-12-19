@@ -1,4 +1,5 @@
 import type { PromptTemplate } from './ai-writing.js';
+import { wireDialogDismiss } from './dialog.js';
 
 export interface PromptTemplateDialogElements {
   dialog: HTMLDialogElement;
@@ -39,24 +40,13 @@ export function createPromptTemplateDialog(
     syncPreview();
   });
 
-  elements.closeButton.addEventListener('click', () => {
-    elements.dialog.close();
-  });
-
-  elements.cancelButton.addEventListener('click', () => {
-    elements.dialog.close();
-  });
+  wireDialogDismiss(elements.dialog, elements.closeButton, elements.cancelButton);
 
   elements.runButton.addEventListener('click', () => {
     const template = selectedTemplate();
     if (template === undefined) return;
     elements.dialog.close();
     options.onRun(template);
-  });
-
-  elements.dialog.addEventListener('cancel', (event: Event) => {
-    event.preventDefault();
-    elements.dialog.close();
   });
 
   return {

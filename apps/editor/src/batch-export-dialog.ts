@@ -1,4 +1,5 @@
 import type { BatchExportFormat } from './batch-export.js';
+import { wireDialogDismiss } from './dialog.js';
 import { t } from './i18n.js';
 
 export interface BatchExportDialogElements {
@@ -44,21 +45,10 @@ export function createBatchExportDialog(options: BatchExportDialogOptions): Batc
     elements.dialog.close();
   }
 
-  elements.closeButton.addEventListener('click', () => {
-    elements.dialog.close();
-  });
-
-  elements.cancelButton.addEventListener('click', () => {
-    elements.dialog.close();
-  });
+  wireDialogDismiss(elements.dialog, elements.closeButton, elements.cancelButton);
 
   elements.runButton.addEventListener('click', () => {
     run();
-  });
-
-  elements.dialog.addEventListener('cancel', (event: Event) => {
-    event.preventDefault();
-    elements.dialog.close();
   });
 
   return {

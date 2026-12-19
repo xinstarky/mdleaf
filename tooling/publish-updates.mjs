@@ -21,7 +21,9 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { isLoopbackHost } from '../apps/editor/src/net.ts';
 import { updateManifestSigningPayload } from '../apps/editor/src/update-signing.ts';
+import { extractReleaseNotes } from './lib/release-notes.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const TAG_PATTERN = /^v\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$/u;
@@ -120,22 +122,6 @@ function parseArgs(argv) {
   return { tag, skipUpload };
 }
 
-function extractReleaseNotes(version) {
-  const changelogPath = join(root, 'CHANGELOG.md');
-  if (!existsSync(changelogPath)) return '';
-  const escaped = version.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
-  const heading = new RegExp(`^## ${escaped}(?![0-9A-Za-z.-])`, 'u');
-  const lines = readFileSync(changelogPath, 'utf8').split(/\r?\n/u);
-  const start = lines.findIndex((line) => heading.test(line));
-  if (start === -1) return '';
-  const collected = [];
-  for (let index = start + 1; index < lines.length; index += 1) {
-    if (lines[index].startsWith('## ')) break;
-    collected.push(lines[index]);
-  }
-  return collected.join('\n').trim();
-}
-
 function resolvePublicUrl() {
   const raw = (process.env.MDLEAF_UPDATE_PUBLIC_URL?.trim() || DEFAULT_PUBLIC_URL).replace(
     /\/+$/u,
@@ -148,7 +134,7 @@ function resolvePublicUrl() {
     fail(`MDLEAF_UPDATE_PUBLIC_URL 不是合法 URL：${raw}`);
   }
   const host = parsed.hostname.replace(/^\[|\]$/gu, '');
-  const loopback = host === 'localhost' || host === '127.0.0.1' || host === '::1';
+  const loopback = isLoopbackHost(host);
   if (
     (parsed.protocol !== 'https:' && !(parsed.protocol === 'http:' && loopback)) ||
     (host.includes('.') === false && !loopback)

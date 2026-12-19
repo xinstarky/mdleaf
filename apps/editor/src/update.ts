@@ -4,7 +4,9 @@
  * - 只读取远端 JSON 清单并做严格校验，不下载、不执行任何内容；
  * - 自动检查每 24 小时最多一次，失败静默；手动检查返回结果供设置面板显示。
  */
+import { isRecord } from './guards.js';
 import { LICENSE_API_URL } from './license-config.js';
+import { isLoopbackHost } from './net.js';
 import { readLocal, writeLocal } from './storage.js';
 import {
   base64ToBytes,
@@ -129,15 +131,6 @@ const defaultStorage: UpdateStorage = {
   getItem: readLocal,
   setItem: writeLocal,
 };
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-function isLoopbackHost(hostname: string): boolean {
-  const host = hostname.toLowerCase().replace(/^\[|\]$/gu, '');
-  return host === 'localhost' || host === '127.0.0.1' || host === '::1';
-}
 
 function isAllowedUrl(url: URL): boolean {
   return url.protocol === 'https:' || (url.protocol === 'http:' && isLoopbackHost(url.hostname));

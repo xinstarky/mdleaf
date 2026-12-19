@@ -21,6 +21,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { extractReleaseNotes } from './lib/release-notes.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const DEFAULT_GITEA_URL = 'http://127.0.0.1:3000';
@@ -110,25 +111,6 @@ function resolveToken() {
       '将令牌保存到上述文件（或设置环境变量 GITEA_TOKEN）；不要提交到仓库。',
     ].join('\n'),
   );
-}
-
-function extractReleaseNotes(tag) {
-  const fallback = `Mdleaf ${tag}`;
-  const changelogPath = join(root, 'CHANGELOG.md');
-  if (!existsSync(changelogPath)) return fallback;
-  const version = tag.replace(/^v/u, '');
-  const escaped = version.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
-  const heading = new RegExp(`^## ${escaped}(?![0-9A-Za-z.-])`, 'u');
-  const lines = readFileSync(changelogPath, 'utf8').split(/\r?\n/u);
-  const start = lines.findIndex((line) => heading.test(line));
-  if (start === -1) return fallback;
-  const collected = [];
-  for (let index = start + 1; index < lines.length; index += 1) {
-    if (lines[index].startsWith('## ')) break;
-    collected.push(lines[index]);
-  }
-  const body = collected.join('\n').trim();
-  return body === '' ? fallback : body;
 }
 
 function collectAssets(version) {
@@ -233,7 +215,7 @@ async function main() {
   }
 
   const name = `Mdleaf ${tag}`;
-  const body = extractReleaseNotes(tag);
+  const body = extractReleaseNotes(tag.replace(/^v/u, ''), `Mdleaf ${tag}`);
 
   console.log(`→ 创建/更新 Gitea Release：${repo} ${tag}`);
   let release = await getReleaseByTag();

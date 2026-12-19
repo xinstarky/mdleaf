@@ -1,11 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { isIP } from 'node:net';
 import { defineConfig } from 'tsdown';
-
-function isLoopbackHost(hostname: string): boolean {
-  const host = hostname.toLowerCase().replace(/^\[|\]$/gu, '');
-  return host === 'localhost' || host === '127.0.0.1' || host === '::1';
-}
+import { isLoopbackHost } from './src/net.ts';
 
 /**
  * 构建期校验授权服务地址：

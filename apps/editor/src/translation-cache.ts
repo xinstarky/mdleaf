@@ -1,3 +1,4 @@
+import { isRecord } from './guards.js';
 import { readLocal, writeLocal } from './storage.js';
 
 export const TRANSLATION_CACHE_MAX_ENTRIES: number = 20;
@@ -45,10 +46,6 @@ export function translationCacheKey(source: string, target: string, signature: s
 
 function utf8Bytes(text: string): number {
   return new TextEncoder().encode(text).byteLength;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === 'object';
 }
 
 function validateEntry(value: unknown): CacheEntry | null {

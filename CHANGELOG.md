@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.2.4（2026-12-19）
+
+### 清理与整合
+
+- **共用模块抽取**：将编辑器内重复的对话框关闭/文本输入逻辑、HTML/XML 转义、回环地址判断、对象校验与 IndexedDB 打开逻辑抽取为 `dialog.ts`、`html.ts`、`xml.ts`、`net.ts`、`guards.ts`、`idb.ts` 共用模块，合并知识面板与关系图的重复标签逻辑；发布脚本共用 `tooling/lib/release-notes.mjs` 提取 CHANGELOG 版本说明，净减少约 330 行重复代码。
+- **行为保持**：`escapeHtml` 统一转义单双引号；其余重构保持原有交互与输出语义，全部单元测试与 E2E 回归通过。
+- **本地清理**：删除 Playwright 临时测试产物与 16 GB 以上的 Cargo 调试缓存、历史 Tauri 构建目录，仅保留当前有效的 release 构建产物与指纹。
+
+
 ## 1.2.3（2026-12-19）
 
 ### 安全加固

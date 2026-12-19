@@ -1,5 +1,10 @@
 import { t } from './i18n.js';
-import { collectDocumentTags, type KnowledgeEntry, type WorkspaceKnowledge } from './knowledge.js';
+import {
+  collectDocumentTags,
+  type KnowledgeEntry,
+  knowledgeEntryLabel,
+  type WorkspaceKnowledge,
+} from './knowledge.js';
 
 export interface KnowledgePanelElements {
   card: HTMLElement;
@@ -18,18 +23,6 @@ export interface KnowledgePanel {
 }
 
 type TagGroup = { tag: string; entries: KnowledgeEntry[] };
-
-function baseName(path: string): string {
-  const normalized = path.replace(/\\/gu, '/');
-  return normalized.split('/').pop() ?? normalized;
-}
-
-function entryLabel(entry: KnowledgeEntry): string {
-  const title = entry.title.trim();
-  if (title !== '') return title;
-  const name = baseName(entry.path);
-  return name.replace(/\.(?:md|markdown)$/iu, '');
-}
 
 function sectionTitle(text: string): HTMLHeadingElement {
   const heading = document.createElement('h4');
@@ -57,7 +50,7 @@ function fileButton(entry: KnowledgeEntry, onOpenFile: (path: string) => void): 
   button.className = 'knowledge-link';
   button.dataset.path = entry.path;
   button.title = entry.path;
-  button.textContent = entryLabel(entry);
+  button.textContent = knowledgeEntryLabel(entry);
   button.addEventListener('click', () => onOpenFile(entry.path));
   return button;
 }

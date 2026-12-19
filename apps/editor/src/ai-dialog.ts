@@ -6,6 +6,7 @@ import {
   runWritingAction,
 } from './ai-writing.js';
 import { diffLines } from './diff.js';
+import { escapeHtml } from './html.js';
 import { t } from './i18n.js';
 import { describeTranslationError, type TranslationConfig } from './translation.js';
 
@@ -118,15 +119,6 @@ function presetDisplayName(preset: AiDialogOpenPreset): string {
 function presetActionKey(preset: AiDialogOpenPreset): string {
   if (preset.template !== undefined) return preset.template.name;
   return preset.action ?? '';
-}
-
-function escapeHtml(text: string): string {
-  return text
-    .replace(/&/gu, '&amp;')
-    .replace(/</gu, '&lt;')
-    .replace(/>/gu, '&gt;')
-    .replace(/"/gu, '&quot;')
-    .replace(/'/gu, '&#39;');
 }
 
 function renderDiffHtml(previous: string, next: string): string {

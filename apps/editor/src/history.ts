@@ -3,6 +3,7 @@
  * 每个文档按 docKey（文件路径或标签页 id）保留最近若干条快照，供历史版本对话框预览与恢复。
  */
 
+import { createIndexedDatabase } from './idb.js';
 import { isPathSameOrInside, normalizeFsPath, renamePathPrefix } from './paths.js';
 
 export type HistoryKind = 'auto' | 'save' | 'before-restore';
@@ -29,36 +30,18 @@ const DB_VERSION = 1;
 const STORE = 'snapshots';
 const INDEX = 'docKey';
 
-let databasePromise: Promise<IDBDatabase> | null = null;
-
-function openDatabase(): Promise<IDBDatabase> {
-  return new Promise<IDBDatabase>((resolve, reject) => {
-    if (typeof indexedDB === 'undefined') {
-      reject(new Error('IndexedDB is unavailable'));
-      return;
+const database = createIndexedDatabase({
+  name: DB_NAME,
+  version: DB_VERSION,
+  upgrade: (db) => {
+    if (!db.objectStoreNames.contains(STORE)) {
+      const store = db.createObjectStore(STORE, { keyPath: 'id' });
+      store.createIndex(INDEX, 'docKey', { unique: false });
     }
-    const request = indexedDB.open(DB_NAME, DB_VERSION);
-    request.onupgradeneeded = () => {
-      const database = request.result;
-      if (!database.objectStoreNames.contains(STORE)) {
-        const store = database.createObjectStore(STORE, { keyPath: 'id' });
-        store.createIndex(INDEX, 'docKey', { unique: false });
-      }
-    };
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error ?? new Error('Could not open history database'));
-  });
-}
-
-function database(): Promise<IDBDatabase> {
-  if (databasePromise === null) {
-    databasePromise = openDatabase().catch((error: unknown) => {
-      databasePromise = null;
-      throw error;
-    });
-  }
-  return databasePromise;
-}
+  },
+  unavailableMessage: () => 'IndexedDB is unavailable',
+  openErrorMessage: () => 'Could not open history database',
+});
 
 function requestValue<T>(request: IDBRequest<T>): Promise<T> {
   return new Promise<T>((resolve, reject) => {
