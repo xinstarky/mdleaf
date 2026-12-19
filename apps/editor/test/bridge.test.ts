@@ -1,8 +1,10 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  desktopDownloadUpdate,
   desktopHideWindow,
   desktopInitialFile,
+  desktopInstallUpdate,
   desktopListen,
   desktopListWorkspace,
   desktopOnFileDrop,
@@ -14,6 +16,7 @@ import {
   desktopSave,
   desktopSearchWorkspace,
   desktopSetAlwaysOnTop,
+  desktopUpdateMode,
   desktopWriteBinary,
   directoryOf,
   HTML_FILTER,
@@ -328,6 +331,34 @@ describe('bridge 桌面调用', () => {
     setTauri({ core: { invoke } });
     await quitApp();
     expect(invoke).toHaveBeenCalledWith('quit_app');
+  });
+
+  it('应用内更新桥接检测模式、下载并安装', async () => {
+    const invoke = invokeOf(async (command) =>
+      command === 'update_target_mode' ? 'installed' : null,
+    );
+    setTauri({ core: { invoke } });
+    await expect(desktopUpdateMode()).resolves.toBe('installed');
+    await desktopDownloadUpdate(
+      'https://mdleaf.xinstarky.cn/updates/files/a.exe',
+      10,
+      'a'.repeat(64),
+    );
+    await desktopInstallUpdate('installer');
+    expect(invoke).toHaveBeenCalledWith('update_target_mode');
+    expect(invoke).toHaveBeenCalledWith('download_update', {
+      url: 'https://mdleaf.xinstarky.cn/updates/files/a.exe',
+      size: 10,
+      sha256: 'a'.repeat(64),
+    });
+    expect(invoke).toHaveBeenCalledWith('install_update', { kind: 'installer' });
+
+    setTauri(undefined);
+    await expect(desktopUpdateMode()).rejects.toThrow('当前不是桌面环境');
+    await expect(
+      desktopDownloadUpdate('https://example.com/a.exe', 1, 'a'.repeat(64)),
+    ).rejects.toThrow('当前不是桌面环境');
+    await expect(desktopInstallUpdate('portable')).rejects.toThrow('当前不是桌面环境');
   });
 
   it('隐藏窗口到托盘调用 hide_main_window，非桌面环境直接忽略', async () => {

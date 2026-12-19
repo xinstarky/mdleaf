@@ -19,9 +19,11 @@ mod atomic_file;
 mod grants;
 mod license_anchor;
 mod share;
+mod update;
 
 use grants::*;
 use share::*;
+use update::*;
 
 const MAX_TEXT_BYTES: u64 = 32 * 1024 * 1024;
 const MAX_BINARY_BYTES: u64 = 20 * 1024 * 1024;
@@ -2386,6 +2388,7 @@ pub fn run() {
             }
             app.manage(Grants::with_store(store));
             app.manage(ShareServer(Mutex::new(None)));
+            app.manage(UpdateDownload::default());
             let saved_window = app
                 .path()
                 .app_config_dir()
@@ -2506,7 +2509,10 @@ pub fn run() {
             stop_lan_share,
             initial_file,
             license_anchor_read,
-            license_anchor_write
+            license_anchor_write,
+            update_target_mode,
+            download_update,
+            install_update
         ])
         .build(tauri::generate_context!())
         .expect("Mdleaf 启动失败");

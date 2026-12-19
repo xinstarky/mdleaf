@@ -503,6 +503,35 @@ export async function quitApp(): Promise<void> {
   await call('quit_app');
 }
 
+export type DesktopUpdateMode = 'portable' | 'installed';
+export type DesktopUpdateKind = 'portable' | 'installer';
+
+/** 当前程序是便携版还是 NSIS 安装版，决定应用内更新使用便携版替换还是安装包覆盖 */
+export async function desktopUpdateMode(): Promise<DesktopUpdateMode> {
+  const call = invoke();
+  if (call === null) throw new Error(t('当前不是桌面环境'));
+  const mode = await call<string>('update_target_mode');
+  return mode === 'installed' ? 'installed' : 'portable';
+}
+
+/** 在应用内下载更新文件到临时目录，并由 Rust 校验大小与 SHA-256 */
+export async function desktopDownloadUpdate(
+  url: string,
+  size: number,
+  sha256: string,
+): Promise<void> {
+  const call = invoke();
+  if (call === null) throw new Error(t('当前不是桌面环境'));
+  await call('download_update', { url, size, sha256 });
+}
+
+/** 退出后由后台脚本覆盖安装或替换当前程序并重新启动 */
+export async function desktopInstallUpdate(kind: DesktopUpdateKind): Promise<void> {
+  const call = invoke();
+  if (call === null) throw new Error(t('当前不是桌面环境'));
+  await call('install_update', { kind });
+}
+
 /** 隐藏主窗口到系统托盘（不退出应用），由托盘图标或菜单恢复 */
 export async function desktopHideWindow(): Promise<void> {
   const call = invoke();

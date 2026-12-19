@@ -37,15 +37,18 @@ import { createBatchExportDialog } from './batch-export-dialog.js';
 import { createBatchTranslateDialog } from './batch-translate-dialog.js';
 import { bilingualFileName, buildBilingualHtml } from './bilingual-export.js';
 import {
+  type DesktopUpdateKind,
   desktopCreateShareTempDir,
   desktopCreateWorkspace,
   desktopCreateWorkspaceDir,
   desktopCreateWorkspaceFile,
   desktopDeleteWorkspaceEntry,
+  desktopDownloadUpdate,
   desktopFileStamp,
   desktopHideWindow,
   desktopHtmlToPdf,
   desktopInitialFile,
+  desktopInstallUpdate,
   desktopLicenseAnchorRead,
   desktopLicenseAnchorWrite,
   desktopListen,
@@ -67,6 +70,7 @@ import {
   desktopSetWindowTheme,
   desktopStartLanShare,
   desktopStopLanShare,
+  desktopUpdateMode,
   desktopWindowTheme,
   desktopWorkspaceKnowledge,
   desktopWriteText,
@@ -394,11 +398,15 @@ import {
   updateCurrentVersion,
   updateDismissButton,
   updateDownloadButton,
+  updateInstallButton,
   updateLastChecked,
   updateMessage,
   updateNotes,
   updateNotesWrap,
   updatePortableButton,
+  updateProgress,
+  updateProgressFill,
+  updateProgressText,
   updateStatusNote,
   viewButtons,
   windowClose,
@@ -604,6 +612,10 @@ const updateManager = createUpdateManager({
   feedUrl: UPDATE_FEED_URL,
 });
 let updateChecking = false;
+let updateDownloading = false;
+let updateInstalling = false;
+let updateProgressDownloaded = 0;
+let updateProgressTotal = 0;
 let updateResult: UpdateCheckResult | null = null;
 
 /** 导出文档使用的语言标记：英文界面输出 en，其余按中文处理 */
@@ -653,10 +665,10 @@ function formatUpdateTime(ms: number): string {
 }
 
 function formatAssetSize(bytes: number): string {
-  if (!Number.isFinite(bytes) || bytes <= 0) return '';
+  if (!Number.isFinite(bytes) || bytes < 0) return '';
   if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
   if (bytes >= 1024) return `${Math.round(bytes / 1024)} KB`;
-  return `${bytes} B`;
+  return `${Math.round(bytes)} B`;
 }
 
 function updateErrorLabel(code: string): string {
@@ -687,15 +699,43 @@ function updateDownloadLabel(label: string, asset: UpdateAsset): string {
   return size === '' ? label : t('{label}（{size}）', { label, size });
 }
 
+function syncUpdateProgress(): void {
+  const busy = updateDownloading || updateInstalling;
+  if (!busy) {
+    updateProgress.hidden = true;
+    updateProgressFill.style.width = '0%';
+    updateProgressText.textContent = '';
+    return;
+  }
+  updateProgress.hidden = false;
+  const total = updateProgressTotal;
+  const downloaded = updateInstalling ? total : Math.min(updateProgressDownloaded, total);
+  const percent = total > 0 ? Math.min(100, Math.round((downloaded / total) * 100)) : 0;
+  updateProgressFill.style.width = `${percent}%`;
+  updateProgressText.textContent = updateInstalling
+    ? t('正在安装更新，应用即将重启…')
+    : t('正在下载更新 {downloaded} / {total}（{percent}%）', {
+        downloaded: formatAssetSize(downloaded),
+        total: formatAssetSize(total),
+        percent,
+      });
+}
+
 function syncUpdateUI(): void {
   const available = updateManager.getAvailableUpdate();
+  const desktop = inDesktop();
+  const busy = updateDownloading || updateInstalling;
   updateCurrentVersion.textContent = t('当前版本：v{version}', { version: APP_VERSION });
   const last = updateManager.lastCheckedAt();
   updateLastChecked.textContent =
     last > 0 ? t('上次检查：{time}', { time: formatUpdateTime(last) }) : t('尚未检查更新');
   let note: string;
   let tone: 'available' | 'idle' | 'error' = 'idle';
-  if (updateChecking) {
+  if (updateDownloading) {
+    note = t('正在下载更新…');
+  } else if (updateInstalling) {
+    note = t('正在安装更新，应用即将重启…');
+  } else if (updateChecking) {
     note = t('正在检查更新…');
   } else if (available !== null) {
     note = t('发现新版本 v{version}', { version: available.version });
@@ -713,11 +753,24 @@ function syncUpdateUI(): void {
   }
   updateStatusNote.textContent = note;
   updateStatusNote.dataset.state = tone;
-  updateCheckButton.disabled = updateChecking;
+  updateCheckButton.disabled = updateChecking || busy;
   updateCheckButton.textContent = updateChecking ? t('检查中…') : t('检查更新');
-  updateDownloadButton.hidden = available === null;
-  updatePortableButton.hidden = available?.portable === undefined;
+  updateInstallButton.hidden = !desktop || available === null;
+  updateInstallButton.disabled = busy || updateChecking;
+  updateInstallButton.textContent = updateDownloading
+    ? t('下载中…')
+    : updateInstalling
+      ? t('正在安装…')
+      : t('立即更新');
+  updateDownloadButton.hidden = desktop || available === null;
+  updatePortableButton.hidden = desktop || available?.portable === undefined;
   updateDismissButton.hidden = available === null;
+  updateDownloadButton.disabled = busy;
+  updatePortableButton.disabled = busy;
+  updateDismissButton.disabled = busy;
+  updateBannerDownload.disabled = busy;
+  updateBannerDownload.textContent = desktop ? t('立即更新') : t('下载更新');
+  updateBannerIgnore.disabled = busy;
   if (available !== null) {
     updateDownloadButton.textContent = updateDownloadLabel(t('下载安装包'), available.installer);
     if (available.portable !== undefined) {
@@ -736,6 +789,7 @@ function syncUpdateUI(): void {
     showBanner && available !== null
       ? t('发现新版本 v{version}', { version: available.version })
       : '';
+  syncUpdateProgress();
 }
 
 function openUpdateAsset(asset: UpdateAsset): void {
@@ -744,8 +798,71 @@ function openUpdateAsset(asset: UpdateAsset): void {
   });
 }
 
+function updateFailed(error: unknown): void {
+  updateDownloading = false;
+  updateInstalling = false;
+  updateProgressDownloaded = 0;
+  updateProgressTotal = 0;
+  setUpdateMessage(t('无法更新：{error}', { error: errorMessage(error) }), 'error');
+  syncUpdateUI();
+}
+
+/** 桌面端应用内更新：下载到临时目录校验后覆盖当前程序并重启；浏览器端回退为打开下载链接 */
+async function runInAppUpdate(): Promise<void> {
+  if (updateChecking || updateDownloading || updateInstalling) return;
+  const available = updateManager.getAvailableUpdate();
+  if (available === null) return;
+  if (!inDesktop()) {
+    openUpdateAsset(available.installer);
+    return;
+  }
+  if (anyDirtyTab()) {
+    toast(t('请先保存未保存的修改，再更新应用'), 'warning', 3800);
+    return;
+  }
+  clearUpdateMessage();
+  let kind: DesktopUpdateKind = 'installer';
+  let asset = available.installer;
+  try {
+    const mode = await desktopUpdateMode();
+    if (mode === 'portable' && available.portable !== undefined) {
+      kind = 'portable';
+      asset = available.portable;
+    }
+  } catch (error) {
+    updateFailed(error);
+    return;
+  }
+  updateDownloading = true;
+  updateInstalling = false;
+  updateProgressDownloaded = 0;
+  updateProgressTotal = asset.size;
+  syncUpdateUI();
+  try {
+    await desktopDownloadUpdate(asset.url, asset.size, asset.sha256);
+  } catch (error) {
+    updateFailed(error);
+    return;
+  }
+  updateDownloading = false;
+  updateInstalling = true;
+  updateProgressDownloaded = asset.size;
+  syncUpdateUI();
+  try {
+    await desktopInstallUpdate(kind);
+  } catch (error) {
+    updateFailed(error);
+    return;
+  }
+  await captureHistoryForExit();
+  await saveSession(sessionSnapshot(), sessionHandles());
+  speech.stop();
+  allowUnload = true;
+  await quitApp();
+}
+
 async function runUpdateCheck(manual: boolean): Promise<void> {
-  if (updateChecking) return;
+  if (updateChecking || updateDownloading || updateInstalling) return;
   updateChecking = true;
   if (manual) clearUpdateMessage();
   syncUpdateUI();
@@ -771,12 +888,13 @@ async function runUpdateCheck(manual: boolean): Promise<void> {
 }
 
 async function autoCheckUpdates(): Promise<void> {
-  if (!settings.checkUpdates || updateChecking) return;
+  if (!settings.checkUpdates || updateChecking || updateDownloading || updateInstalling) return;
   if (!updateManager.shouldAutoCheck()) return;
   await runUpdateCheck(false);
 }
 
 function dismissUpdateVersion(manifest: UpdateManifest): void {
+  if (updateDownloading || updateInstalling) return;
   updateManager.dismiss(manifest.version);
   syncUpdateUI();
 }
@@ -4747,6 +4865,10 @@ recentList.addEventListener('click', (event) => {
 });
 
 updateBannerDownload.addEventListener('click', () => {
+  if (inDesktop()) {
+    void runInAppUpdate();
+    return;
+  }
   const available = updateManager.getAvailableUpdate();
   if (available !== null) openUpdateAsset(available.installer);
 });
@@ -4755,6 +4877,7 @@ updateBannerIgnore.addEventListener('click', () => {
   if (available !== null) dismissUpdateVersion(available);
 });
 updateCheckButton.addEventListener('click', () => void runUpdateCheck(true));
+updateInstallButton.addEventListener('click', () => void runInAppUpdate());
 updateDownloadButton.addEventListener('click', () => {
   const available = updateManager.getAvailableUpdate();
   if (available !== null) openUpdateAsset(available.installer);
@@ -5669,6 +5792,16 @@ if (inDesktop()) {
   });
   // 托盘菜单「退出」：Rust 已先显示窗口，这里走既有退出确认与 quit_app
   desktopListen('tray-quit', () => void requestQuit());
+  desktopListen('update-progress', (payload) => {
+    if (!updateDownloading || typeof payload !== 'object' || payload === null) return;
+    const { downloaded, total } = payload as { downloaded?: unknown; total?: unknown };
+    if (typeof downloaded !== 'number' || !Number.isFinite(downloaded) || downloaded < 0) return;
+    if (typeof total === 'number' && Number.isFinite(total) && total > 0) {
+      updateProgressTotal = total;
+    }
+    updateProgressDownloaded = downloaded;
+    syncUpdateProgress();
+  });
   void desktopInitialFile().then((path) => {
     if (path !== null) void openPath(path);
   });

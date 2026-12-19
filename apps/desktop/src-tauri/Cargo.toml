@@ -1,6 +1,6 @@
 [package]
 name = "mdleaf-desktop"
-version = "1.2.0"
+version = "1.2.1"
 description = "Mdleaf 桌面编辑器"
 edition = "2021"
 rust-version = "1.94"
@@ -13,9 +13,11 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+base64 = "0.23"
 regex = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+sha2 = "0.11"
 tauri = { version = "2", features = ["tray-icon"] }
 tauri-plugin-dialog = "2"
 tauri-plugin-clipboard-manager = "2"
@@ -25,6 +27,7 @@ tauri-plugin-window-state = "2"
 [target.'cfg(target_os = "windows")'.dependencies]
 webview2-com = "0.39"
 windows-core = "0.62"
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Networking_WinHttp"] }
 
 [profile.release]
 codegen-units = 1

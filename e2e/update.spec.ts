@@ -134,3 +134,112 @@ test('检查更新失败时显示原因与排查建议，且不重复提示', as
   await expect(panel.locator('#update-message')).toHaveAttribute('data-tone', 'error');
   await expect(page.locator('#toasts')).not.toContainText('检查更新失败');
 });
+
+test('桌面端可在应用内下载、校验并覆盖更新，不打开外部网站', async ({ page }) => {
+  await page.addInitScript(() => {
+    const listeners = new Map<string, Array<(event: { payload: unknown }) => void>>();
+    const calls: Array<{ command: string; args: Record<string, unknown> | undefined }> = [];
+    const opened: string[] = [];
+    (window as unknown as { __updateCalls?: typeof calls }).__updateCalls = calls;
+    (window as unknown as { __openedUrls?: string[] }).__openedUrls = opened;
+    window.open = ((url: string | URL | undefined) => {
+      if (url !== undefined) opened.push(String(url));
+      return null;
+    }) as typeof window.open;
+    const emit = (name: string, payload: unknown): void => {
+      for (const handler of listeners.get(name) ?? []) handler({ payload });
+    };
+    const invoke = async (command: string, args?: Record<string, unknown>): Promise<unknown> => {
+      calls.push({ command, args });
+      if (command === 'update_target_mode') return 'portable';
+      if (command === 'download_update') {
+        const total = Number(args?.size ?? 0);
+        emit('update-progress', { downloaded: Math.floor(total / 2), total });
+        emit('update-progress', { downloaded: total, total });
+        return null;
+      }
+      return null;
+    };
+    (window as unknown as { __TAURI__?: unknown }).__TAURI__ = {
+      core: { invoke },
+      event: {
+        listen: async (name: string, handler: (event: { payload: unknown }) => void) => {
+          const list = listeners.get(name) ?? [];
+          list.push(handler);
+          listeners.set(name, list);
+          return () => {};
+        },
+      },
+      window: {
+        getCurrentWindow: () => ({
+          minimize: async () => {},
+          toggleMaximize: async () => {},
+          isMaximized: async () => false,
+          setFullscreen: async () => {},
+          isFullscreen: async () => false,
+          setAlwaysOnTop: async () => {},
+          setTheme: async () => {},
+          theme: async () => null,
+          onThemeChanged: async () => {},
+          onResized: async () => {},
+        }),
+      },
+    };
+  });
+  let feedOrigin = '';
+  await page.route('**/updates/latest.json', (route) => {
+    feedOrigin = new URL(route.request().url()).origin;
+    return route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: updateFeed(feedOrigin, '999.0.0', '- 应用内更新测试'),
+    });
+  });
+  await page.goto('/');
+  await ensureTrialStarted(page);
+
+  const banner = page.locator('#update-banner');
+  await expect(banner).toBeVisible({ timeout: 10_000 });
+  const bannerDownload = page.locator('#update-banner-download');
+  await expect(bannerDownload).toHaveText('立即更新');
+
+  await page.keyboard.press('Control+,');
+  const dialog = page.locator('#settings-dialog');
+  await expect(dialog).toBeVisible();
+  await dialog.locator('[data-settings-tab="update"]').click();
+  const panel = dialog.locator('[data-settings-panel="update"]');
+  await expect(panel.locator('#update-install')).toBeVisible();
+  await expect(panel.locator('#update-download')).toBeHidden();
+  await expect(panel.locator('#update-portable')).toBeHidden();
+
+  await panel.locator('#update-install').click();
+  await expect(panel.locator('#update-progress')).toBeVisible();
+  await expect(panel.locator('#update-progress-text')).toHaveText('正在安装更新，应用即将重启…');
+
+  const calls = await page.evaluate(
+    () =>
+      (
+        window as unknown as {
+          __updateCalls?: Array<{ command: string; args?: Record<string, unknown> }>;
+        }
+      ).__updateCalls ?? [],
+  );
+  const commands = calls.map((call) => call.command);
+  expect(commands).toContain('update_target_mode');
+  expect(commands).toContain('install_update');
+  expect(commands.indexOf('download_update')).toBeLessThan(commands.indexOf('install_update'));
+  expect(commands.indexOf('install_update')).toBeLessThan(commands.indexOf('quit_app'));
+  const download = calls.find((call) => call.command === 'download_update');
+  expect(download?.args).toEqual({
+    url: `${feedOrigin}/updates/files/mdleaf-999.0.0.exe`,
+    size: 11 * 1024 * 1024,
+    sha256: 'b'.repeat(64),
+  });
+  expect(calls.find((call) => call.command === 'install_update')?.args).toEqual({
+    kind: 'portable',
+  });
+  const opened = await page.evaluate(
+    () => (window as unknown as { __openedUrls?: string[] }).__openedUrls ?? [],
+  );
+  expect(opened).toEqual([]);
+});

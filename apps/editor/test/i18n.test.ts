@@ -626,6 +626,7 @@ describe('i18n', () => {
     expect(document.getElementById('update-banner-download')?.textContent).toBe('Download update');
     expect(document.getElementById('update-banner-ignore')?.textContent).toBe('Skip this version');
     expect(document.getElementById('update-check')?.textContent).toBe('Check for updates');
+    expect(document.getElementById('update-install')?.textContent).toBe('Update now');
     const toggle = panel?.querySelector('.switch-row .switch-copy strong');
     expect(toggle?.textContent).toBe('Check for updates automatically');
     expect(panel?.querySelector('#update-notes-wrap .update-notes-title')?.textContent).toBe(
@@ -641,6 +642,15 @@ describe('i18n', () => {
     expect(t('服务器返回错误（HTTP {status}），请稍后重试', { status: '503' })).toBe(
       'The update service returned an error (HTTP 503). Please try again later',
     );
+    expect(t('立即更新')).toBe('Update now');
+    expect(
+      t('正在下载更新 {downloaded} / {total}（{percent}%）', {
+        downloaded: '1.0 MB',
+        total: '6.1 MB',
+        percent: 16,
+      }),
+    ).toBe('Downloading update 1.0 MB / 6.1 MB (16%)');
+    expect(t('无法更新：{error}', { error: '网络错误' })).toBe('Update failed: 网络错误');
     expect(t('{label}（{size}）', { label: t('下载安装包'), size: '12.0 MB' })).toBe(
       'Download installer (12.0 MB)',
     );

@@ -417,9 +417,14 @@ export const updateStatusNote: HTMLParagraphElement =
 export const updateLastChecked: HTMLParagraphElement =
   byId<HTMLParagraphElement>('update-last-checked');
 export const updateCheckButton: HTMLButtonElement = byId<HTMLButtonElement>('update-check');
+export const updateInstallButton: HTMLButtonElement = byId<HTMLButtonElement>('update-install');
 export const updateDownloadButton: HTMLButtonElement = byId<HTMLButtonElement>('update-download');
 export const updatePortableButton: HTMLButtonElement = byId<HTMLButtonElement>('update-portable');
 export const updateDismissButton: HTMLButtonElement = byId<HTMLButtonElement>('update-dismiss');
 export const updateMessage: HTMLParagraphElement = byId<HTMLParagraphElement>('update-message');
+export const updateProgress: HTMLDivElement = byId<HTMLDivElement>('update-progress');
+export const updateProgressFill: HTMLSpanElement = byId<HTMLSpanElement>('update-progress-fill');
+export const updateProgressText: HTMLParagraphElement =
+  byId<HTMLParagraphElement>('update-progress-text');
 export const updateNotesWrap: HTMLDivElement = byId<HTMLDivElement>('update-notes-wrap');
 export const updateNotes: HTMLPreElement = byId<HTMLPreElement>('update-notes');
