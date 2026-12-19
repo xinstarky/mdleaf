@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.1.19（2026-12-19）
+
+### 发布
+
+- **正式授权服务上线**：授权服务部署至 `https://mdleaf.xinstarky.cn`（Nginx 反向代理 + Let's Encrypt HTTPS + systemd 守护，SQLite 数据库与私钥仅保存在服务器）；客户端正式构建注入该授权地址。
+
 ## 1.1.18（2026-12-19）
 
 ### 修复与优化
