@@ -6,7 +6,7 @@ use std::net::{TcpListener, UdpSocket};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use crate::{comparable, create_private_temp_dir, too_broad, unique_temp_name, Grants};
 
@@ -112,8 +112,10 @@ pub(crate) fn share_response(
     body: &[u8],
     include_body: bool,
 ) -> Vec<u8> {
+    // 分享内容来自导出的 HTML/SVG，加上严格 CSP 与 nosniff，
+    // 即使文件里混入脚本或外链也不会在查看者的浏览器里执行。
     let mut response = format!(
-        "HTTP/1.1 {status} {reason}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n",
+        "HTTP/1.1 {status} {reason}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nReferrer-Policy: no-referrer\r\nContent-Security-Policy: default-src 'none'; img-src 'self' data: blob: https: http:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'\r\nConnection: close\r\n\r\n",
         body.len()
     )
     .into_bytes();
@@ -290,7 +292,11 @@ pub(crate) fn start_lan_share(
                     let _ = stream.set_write_timeout(Some(Duration::from_millis(1500)));
                     let mut request = Vec::new();
                     let mut chunk = [0u8; 2048];
+                    let read_deadline = Instant::now() + Duration::from_secs(3);
                     loop {
+                        if Instant::now() >= read_deadline {
+                            break;
+                        }
                         match stream.read(&mut chunk) {
                             Ok(0) => break,
                             Ok(read) => {

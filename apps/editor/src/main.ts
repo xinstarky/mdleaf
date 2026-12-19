@@ -5189,10 +5189,25 @@ previewEl.addEventListener(
         }
         return;
       }
+      // 除页内锚点（#...）外，不允许链接在应用窗口内导航：
+      // 相对路径、协议相对地址（//evil.example）等若放行会把整个应用窗口带去外部页面。
+      if (!href.startsWith('#')) {
+        event.preventDefault();
+      }
       return;
     }
     const image = target.closest<HTMLImageElement>('img.zoomable');
     if (image !== null) imageTools.openLightbox(image.src, image.alt);
+  },
+  false,
+);
+
+previewEl.addEventListener(
+  'auxclick',
+  (event) => {
+    if (event.button !== 1) return;
+    const target = event.target as Element;
+    if (target.closest('a[href]') !== null) event.preventDefault();
   },
   false,
 );

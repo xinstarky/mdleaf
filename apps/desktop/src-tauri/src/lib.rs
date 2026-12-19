@@ -44,6 +44,24 @@ const WORKSPACE_SEARCH_MAX_MATCHES: usize = 500;
 const WORKSPACE_SEARCH_MAX_BYTES: u64 = 2 * 1024 * 1024;
 const WORKSPACE_PREVIEW_MAX_CHARS: usize = 240;
 
+/// 只允许 WebView 停留在应用自身页面：拦截外部链接或重定向在应用窗口内导航，
+/// 避免渲染层出现注入内容后把主窗口带到远程站点。
+fn is_allowed_app_navigation(url: &tauri::Url) -> bool {
+    let scheme = url.scheme();
+    let host = url.host_str();
+    if matches!(scheme, "tauri" | "asset") {
+        return host == Some("localhost");
+    }
+    if matches!(scheme, "http" | "https") {
+        if host == Some("tauri.localhost") {
+            return true;
+        }
+        // 开发模式（devUrl）允许本机回环地址
+        return cfg!(debug_assertions) && matches!(host, Some("localhost" | "127.0.0.1" | "::1"));
+    }
+    false
+}
+
 /// 另存为时用户可能不写扩展名（Linux 的原生对话框不会自动补），按过滤器首项补齐，
 /// 这样 `write_text` 就能一律要求合法扩展名。
 fn complete_extension(path: PathBuf, fallback: &str) -> PathBuf {
@@ -2434,7 +2452,10 @@ pub fn run() {
             .decorations(false)
             .visible(false)
             // 否则 WebView2 会吞掉 Ctrl+T / Ctrl+W / Ctrl+F 等快捷键
-            .browser_accelerator_keys(false);
+            .browser_accelerator_keys(false)
+            .on_navigation(is_allowed_app_navigation)
+            // 外部链接一律交给系统浏览器（open_external），应用内不允许新开窗口
+            .on_new_window(|_, _| tauri::webview::NewWindowResponse::Deny);
             // Windows / Linux 走便携数据目录；macOS 的 WKWebView 不支持自定义目录
             #[cfg(any(target_os = "windows", target_os = "linux"))]
             let builder = match portable_data_dir() {
@@ -4677,7 +4698,37 @@ mod tests {
 
         let bad = share_response_text(&build_share_response(&root, b"\r\n\r\n"));
         assert!(bad.starts_with("HTTP/1.1 400 Bad Request\r\n"));
+        assert!(get_root_text.contains("X-Content-Type-Options: nosniff\r\n"));
+        assert!(get_root_text.contains("Content-Security-Policy: default-src 'none';"));
 
         let _ = fs::remove_dir_all(&parent);
+    }
+
+    #[test]
+    fn app_navigation_allows_only_own_origin() {
+        assert!(is_allowed_app_navigation(
+            &tauri::Url::parse("http://tauri.localhost/index.html").unwrap()
+        ));
+        assert!(is_allowed_app_navigation(
+            &tauri::Url::parse("tauri://localhost/index.html").unwrap()
+        ));
+        assert!(is_allowed_app_navigation(
+            &tauri::Url::parse("http://tauri.localhost/index.html#section").unwrap()
+        ));
+        assert!(!is_allowed_app_navigation(
+            &tauri::Url::parse("https://evil.example/").unwrap()
+        ));
+        assert!(!is_allowed_app_navigation(
+            &tauri::Url::parse("http://tauri.localhost.evil.example/").unwrap()
+        ));
+        assert!(!is_allowed_app_navigation(
+            &tauri::Url::parse("file:///C:/Windows/win.ini").unwrap()
+        ));
+        assert!(!is_allowed_app_navigation(
+            &tauri::Url::parse("javascript:alert(1)").unwrap()
+        ));
+        assert!(!is_allowed_app_navigation(
+            &tauri::Url::parse("about:blank").unwrap()
+        ));
     }
 }

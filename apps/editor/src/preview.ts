@@ -284,6 +284,7 @@ function renderMath(container: HTMLElement): void {
         displayMode: display,
         throwOnError: false,
         strict: 'ignore',
+        trust: false,
       });
       element.innerHTML = html;
       element.classList.add('math-rendered');

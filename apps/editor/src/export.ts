@@ -107,6 +107,7 @@ function replaceMath(clone: HTMLElement): void {
         output: 'mathml',
         throwOnError: false,
         strict: 'ignore',
+        trust: false,
       });
       element.classList.add('math-rendered');
     } catch {
