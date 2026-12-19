@@ -46,3 +46,5 @@ Thumbs.db
 tooling/license-server/keys/
 license-data/
 *.pem
+# 更新清单验签公钥（公开信息，必须随源码提交；私钥保存在仓库外）
+!apps/desktop/src-tauri/update-public-key.pem
