@@ -78,6 +78,29 @@ function resolveAppVersion(): string {
   return version.trim();
 }
 
+/**
+ * 更新清单验签公钥：默认读取仓库内的生产公钥文件；
+ * 仅 MDLEAF_E2E=1 的测试构建允许通过 MDLEAF_UPDATE_PUBLIC_KEY 注入测试公钥。
+ */
+function resolveUpdatePublicKey(): string {
+  const override = (process.env.MDLEAF_UPDATE_PUBLIC_KEY ?? '').trim();
+  if (override !== '') {
+    if (process.env.MDLEAF_E2E !== '1') {
+      throw new Error('MDLEAF_UPDATE_PUBLIC_KEY 仅允许在 MDLEAF_E2E=1 的测试构建中使用');
+    }
+    if (!override.includes('-----BEGIN PUBLIC KEY-----')) {
+      throw new Error('MDLEAF_UPDATE_PUBLIC_KEY 不是合法的 SPKI 公钥 PEM');
+    }
+    return override;
+  }
+  const keyPath = new URL('../desktop/src-tauri/update-public-key.pem', import.meta.url);
+  const pem = readFileSync(keyPath, 'utf8').trim();
+  if (!pem.includes('-----BEGIN PUBLIC KEY-----')) {
+    throw new Error('apps/desktop/src-tauri/update-public-key.pem 不是合法的 SPKI 公钥 PEM');
+  }
+  return pem;
+}
+
 const licenseApiUrl = resolveLicenseApiUrl();
 
 export default defineConfig({
@@ -94,6 +117,7 @@ export default defineConfig({
   define: {
     __MDLEAF_LICENSE_API_URL__: JSON.stringify(licenseApiUrl),
     __MDLEAF_UPDATE_API_URL__: JSON.stringify(resolveUpdateApiUrl(licenseApiUrl)),
+    __MDLEAF_UPDATE_PUBLIC_KEY__: JSON.stringify(resolveUpdatePublicKey()),
     __MDLEAF_APP_VERSION__: JSON.stringify(resolveAppVersion()),
   },
   // 浏览器产物：workspace 依赖与 CodeMirror / KaTeX / highlight.js 全部打进单文件

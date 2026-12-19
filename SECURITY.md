@@ -34,6 +34,8 @@
 - Mermaid 以官方预编译的 `mermaid.min.js` 随应用分发（`apps/editor/vendor/`），其中内置 DOMPurify 3.4.17 与 KaTeX。上游剩余的 DOMPurify 公告只在启用 `SAFE_FOR_TEMPLATES`、`IN_PLACE` 或自定义 hook 时触发，Mermaid 与 Mdleaf 均未使用这些选项；升级 Mermaid 时仍应重新检查内置版本。
 - 预览默认开启 HTML 过滤，Mermaid 使用 `securityLevel: 'strict'`。
 
-## 已知限制
+## 更新与发布安全
 
-Windows 发布产物目前未做代码签名，首次运行可能触发 SmartScreen 提示；签名流程见 [docs/RELEASE.md](docs/RELEASE.md)。
+- 更新清单使用离线私钥做 ECDSA P-256 签名，客户端（Rust 下载/安装与前端更新检查）在信任清单前均使用内嵌公钥验签，拒绝未签名、签名格式错误、内容被篡改或公钥不匹配的清单。
+- Windows 发布产物（便携版与 NSIS 安装包）在构建与发布流程中做 Authenticode 代码签名并验签，签名凭据只保存在仓库外。
+- 当前使用的自签名代码签名证书不受 Windows 默认信任，可校验产物完整性但**不能消除 SmartScreen「未知发布者」提示**；取得正式 OV/EV 证书或云签名后即可替换，流程见 [docs/RELEASE.md](docs/RELEASE.md)。

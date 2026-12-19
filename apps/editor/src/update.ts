@@ -6,9 +6,15 @@
  */
 import { LICENSE_API_URL } from './license-config.js';
 import { readLocal, writeLocal } from './storage.js';
+import {
+  base64ToBytes,
+  UPDATE_SIGNATURE_BYTES,
+  verifyUpdateManifestSignature as verifyManifestSignature,
+} from './update-signing.js';
 
 declare const __MDLEAF_APP_VERSION__: string | undefined;
 declare const __MDLEAF_UPDATE_API_URL__: string | undefined;
+declare const __MDLEAF_UPDATE_PUBLIC_KEY__: string | undefined;
 
 export const APP_VERSION: string =
   typeof __MDLEAF_APP_VERSION__ === 'string' && __MDLEAF_APP_VERSION__.trim() !== ''
@@ -17,6 +23,10 @@ export const APP_VERSION: string =
 
 const BUILD_UPDATE_FEED_URL: string =
   typeof __MDLEAF_UPDATE_API_URL__ === 'string' ? __MDLEAF_UPDATE_API_URL__.trim() : '';
+
+/** 更新清单验签公钥（ECDSA P-256 SPKI PEM）；构建时读取 apps/desktop/src-tauri/update-public-key.pem 注入。 */
+const UPDATE_PUBLIC_KEY: string =
+  typeof __MDLEAF_UPDATE_PUBLIC_KEY__ === 'string' ? __MDLEAF_UPDATE_PUBLIC_KEY__.trim() : '';
 
 /** 更新清单地址；未单独配置时跟随授权服务域名。为空表示当前构建未配置更新服务。 */
 export const UPDATE_FEED_URL: string =
@@ -31,6 +41,8 @@ const STORAGE_KEY = 'mdleaf.update.v1';
 const DEFAULT_TIMEOUT_MS = 10_000;
 const MAX_MANIFEST_BYTES = 256 * 1024;
 const MAX_NOTES_LENGTH = 20_000;
+const MAX_RELEASED_AT_LENGTH = 64;
+const MAX_UPDATE_BYTES = 256 * 1024 * 1024;
 const VERSION_PATTERN = /^v?(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?)$/u;
 const SHA256_PATTERN = /^[0-9a-fA-F]{64}$/u;
 
@@ -47,6 +59,8 @@ export interface UpdateManifest {
   readonly notes: string;
   readonly installer: UpdateAsset;
   readonly portable?: UpdateAsset;
+  /** 离线私钥签发的 ECDSA P-256 签名（Base64，64 字节 P1363 原始格式）。 */
+  readonly signature: string;
 }
 
 type UpdateErrorCode = 'timeout' | 'network' | 'invalid_response' | `http_${number}`;
@@ -81,6 +95,9 @@ export interface UpdateManagerOptions {
   timeoutMs?: number;
   now?: () => number;
   storage?: UpdateStorage;
+  /** 测试或特殊构建可覆盖验签公钥；默认使用构建注入的 UPDATE_PUBLIC_KEY。 */
+  publicKey?: string;
+  subtle?: SubtleCrypto;
 }
 
 export interface UpdateManager {
@@ -141,7 +158,8 @@ function parseAsset(raw: unknown, feed: URL): UpdateAsset | null {
   }
   // 只允许同源 HTTPS 下载地址，避免清单被篡改后把用户引向任意站点
   if (!isAllowedUrl(parsed) || parsed.origin !== feed.origin) return null;
-  if (typeof size !== 'number' || !Number.isInteger(size) || size < 0) return null;
+  if (typeof size !== 'number' || !Number.isSafeInteger(size) || size <= 0) return null;
+  if (size > MAX_UPDATE_BYTES) return null;
   if (typeof sha256 !== 'string' || !SHA256_PATTERN.test(sha256)) return null;
   return {
     name: assetName,
@@ -162,7 +180,9 @@ export function parseUpdateManifest(raw: unknown, feedUrl: string): UpdateManife
   }
   if (!isAllowedUrl(feed)) return null;
   if (typeof raw.version !== 'string') return null;
-  const versionMatch = VERSION_PATTERN.exec(raw.version.trim());
+  const versionText = raw.version.trim();
+  if (versionText.length > 64) return null;
+  const versionMatch = VERSION_PATTERN.exec(versionText);
   if (versionMatch === null) return null;
   const version = versionMatch[1] ?? '';
   const installer = parseAsset(raw.installer, feed);
@@ -172,14 +192,25 @@ export function parseUpdateManifest(raw: unknown, feedUrl: string): UpdateManife
     const parsedPortable = parseAsset(raw.portable, feed);
     if (parsedPortable !== null) portable = parsedPortable;
   }
-  const releasedAt = typeof raw.releasedAt === 'string' ? raw.releasedAt.trim().slice(0, 64) : '';
-  const notes = typeof raw.notes === 'string' ? raw.notes.slice(0, MAX_NOTES_LENGTH) : '';
+  const releasedAtRaw = typeof raw.releasedAt === 'string' ? raw.releasedAt.trim() : '';
+  if (releasedAtRaw.length > MAX_RELEASED_AT_LENGTH || !/^[\x20-\x7E]*$/u.test(releasedAtRaw)) {
+    return null;
+  }
+  const notesRaw = typeof raw.notes === 'string' ? raw.notes : '';
+  if (notesRaw.length > MAX_NOTES_LENGTH) return null;
+  if (typeof raw.signature !== 'string') return null;
+  const signature = raw.signature.trim();
+  const signatureBytes = base64ToBytes(signature);
+  if (signatureBytes === null || signatureBytes.byteLength !== UPDATE_SIGNATURE_BYTES) {
+    return null;
+  }
   return {
     version,
-    releasedAt,
-    notes,
+    releasedAt: releasedAtRaw,
+    notes: notesRaw,
     installer,
     ...(portable !== undefined ? { portable } : {}),
+    signature,
   };
 }
 
@@ -299,6 +330,8 @@ export function createUpdateManager(options: UpdateManagerOptions): UpdateManage
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const now = options.now ?? (() => Date.now());
   const storage = options.storage ?? defaultStorage;
+  const publicKey = options.publicKey ?? UPDATE_PUBLIC_KEY;
+  const subtle = options.subtle ?? globalThis.crypto?.subtle;
   const state = loadPersisted(storage, feedUrl);
 
   function persist(): void {
@@ -351,7 +384,10 @@ export function createUpdateManager(options: UpdateManagerOptions): UpdateManage
           }
         }
         const manifest = parseUpdateManifest(raw, feedUrl);
-        if (manifest === null) {
+        const verified =
+          manifest !== null &&
+          (await verifyManifestSignature(manifest, manifest.signature, publicKey, subtle));
+        if (!verified || manifest === null) {
           result = { status: 'error', currentVersion, error: 'invalid_response' };
         } else {
           state.manifest = manifest;

@@ -10,15 +10,18 @@
  *   MDLEAF_UPDATE_DIR         服务器目录，默认 /var/www/mdleaf-updates
  *   MDLEAF_UPDATE_PUBLIC_URL  对外基础地址，默认 https://mdleaf.xinstarky.cn/updates
  *   MDLEAF_UPDATE_SSH_KEY     SSH 身份文件，默认 ~/.ssh/id_ed25519
+ *   MDLEAF_UPDATE_SIGNING_KEY 更新清单签名私钥，默认 ~/.config/mdleaf/update-signing-key.pem
  *
+ * 清单会用离线私钥签名（ECDSA P-256 / SHA-256），并用仓库内 update-public-key.pem 自检。
  * 需要在服务器上预先配置好免密 SSH 登录（authorized_keys），脚本不保存任何密码。
  */
 import { spawnSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
+import { createHash, createPrivateKey, createPublicKey, sign, verify } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { updateManifestSigningPayload } from '../apps/editor/src/update-signing.ts';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const TAG_PATTERN = /^v\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$/u;
@@ -27,6 +30,65 @@ const REMOTE_DIR_PATTERN = /^\/[A-Za-z0-9._/-]+$/u;
 const DEFAULT_HOST = 'root@mdleaf.xinstarky.cn';
 const DEFAULT_REMOTE_DIR = '/var/www/mdleaf-updates';
 const DEFAULT_PUBLIC_URL = 'https://mdleaf.xinstarky.cn/updates';
+const DEFAULT_SIGNING_KEY = join(homedir(), '.config', 'mdleaf', 'update-signing-key.pem');
+const PUBLIC_KEY_PATH = join(root, 'apps', 'desktop', 'src-tauri', 'update-public-key.pem');
+const MAX_NOTES_LENGTH = 20_000;
+
+/** 按 UTF-16 长度截断更新说明且不拆开代理对，与客户端校验上限保持一致。 */
+function truncateNotes(text) {
+  let out = '';
+  for (const char of text) {
+    if (out.length + char.length > MAX_NOTES_LENGTH) break;
+    out += char;
+  }
+  return out;
+}
+
+function loadUpdateSigningKey() {
+  const keyPath = process.env.MDLEAF_UPDATE_SIGNING_KEY?.trim() || DEFAULT_SIGNING_KEY;
+  if (!existsSync(keyPath)) {
+    fail(
+      `未找到更新清单签名私钥：${keyPath}\n请先运行 node tooling/generate-update-keys.mjs 生成密钥（或设置 MDLEAF_UPDATE_SIGNING_KEY）。`,
+    );
+  }
+  let key;
+  try {
+    key = createPrivateKey(readFileSync(keyPath, 'utf8'));
+  } catch (error) {
+    fail(
+      `无法解析更新清单签名私钥（${keyPath}）：${error instanceof Error ? error.message : String(error)}`,
+    );
+  }
+  if (key.asymmetricKeyType !== 'ec' || key.asymmetricKeyDetails?.namedCurve !== 'prime256v1') {
+    fail(`更新清单签名私钥必须是 EC P-256（prime256v1）密钥：${keyPath}`);
+  }
+  return key;
+}
+
+/**
+ * 用本地离线私钥对更新清单签名，并用仓库内的客户端公钥复验，
+ * 防止发布脚本误用与已构建客户端不匹配的密钥。
+ */
+function signUpdateManifest(manifest) {
+  const privateKey = loadUpdateSigningKey();
+  if (!existsSync(PUBLIC_KEY_PATH)) {
+    fail(`缺少客户端更新公钥：${PUBLIC_KEY_PATH}（请运行 node tooling/generate-update-keys.mjs）`);
+  }
+  const publicKeyPem = readFileSync(PUBLIC_KEY_PATH, 'utf8');
+  const payload = Buffer.from(updateManifestSigningPayload(manifest));
+  const signatureBytes = sign('sha256', payload, {
+    key: privateKey,
+    dsaEncoding: 'ieee-p1363',
+  });
+  const publicKey = createPublicKey(publicKeyPem);
+  if (
+    signatureBytes.byteLength !== 64 ||
+    !verify('sha256', payload, { key: publicKey, dsaEncoding: 'ieee-p1363' }, signatureBytes)
+  ) {
+    fail('更新清单签名自检失败：私钥与仓库内的 update-public-key.pem 不匹配');
+  }
+  return { ...manifest, signature: signatureBytes.toString('base64') };
+}
 
 function fail(message) {
   console.error(message);
@@ -96,7 +158,8 @@ function resolvePublicUrl() {
   if (/^\d{1,3}(?:\.\d{1,3}){3}$/u.test(host) && !loopback) {
     fail(`MDLEAF_UPDATE_PUBLIC_URL 不能使用裸 IP：${raw}`);
   }
-  return raw;
+  // 与客户端 new URL().toString() 规范化结果保持一致（小写主机名、去掉默认端口与多余斜杠）。
+  return parsed.toString().replace(/\/+$/u, '');
 }
 
 function resolveRemoteDir() {
@@ -208,17 +271,18 @@ function main() {
   const installer = describeFile(installerPath, installerName, publicBaseUrl);
   const portable = describeFile(portablePath, `mdleaf-${version}.exe`, publicBaseUrl);
 
-  const manifest = {
+  const unsignedManifest = {
     version,
     releasedAt: new Date().toISOString(),
-    notes: extractReleaseNotes(version),
+    notes: truncateNotes(extractReleaseNotes(version)),
     installer: installer.asset,
     portable: portable.asset,
   };
+  const manifest = signUpdateManifest(unsignedManifest);
   const manifestJson = `${JSON.stringify(manifest, null, 2)}\n`;
 
   console.log(
-    `→ 生成更新清单 ${version}（安装包 ${manifest.installer.size} 字节，便携版 ${manifest.portable.size} 字节）`,
+    `→ 生成更新清单 ${version}（安装包 ${manifest.installer.size} 字节，便携版 ${manifest.portable.size} 字节，已离线签名）`,
   );
   if (skipUpload) {
     console.log(manifestJson);

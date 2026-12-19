@@ -2,7 +2,7 @@
 
 [English](README.en.md) · 中文
 
-当前版本：**v1.2.2** · 变更记录见 [CHANGELOG.md](CHANGELOG.md)。
+当前版本：**v1.2.3** · 变更记录见 [CHANGELOG.md](CHANGELOG.md)。
 
 零运行时依赖的 TypeScript Markdown 内核（**CommonMark 0.31.2** + **GFM**）+ 官方插件 + CLI + Tauri 2 桌面编辑器（Windows，中英双语界面）。架构为统一 AST 微内核 + 插件挂点。
 
@@ -87,13 +87,13 @@ cat note.md | mdleaf html --html allow --no-sanitize   # 仅限完全可信内�
 - **桌面集成**：系统托盘常驻、可选关闭到托盘（默认关闭，可在设置中开启）、窗口置顶、单实例聚焦、文件关联（`.md` / `.markdown` / `.mdx`）与便携数据目录（`mdleaf-data/`）。
 - **主题与自定义 CSS**：浅色、深色、暖纸、青竹、深海、咖啡、樱花、海盐、暮紫、墨绿十套内置主题及跟随系统，另含排版设置；可在「设置 → 外观」导入自定义 CSS 叠加样式（应用前移除 `@import`、外部 `url()` 等）。
 - **许可与激活**：首次同意试用后开始 14 天全功能试用，到期只读；许可面板支持激活、查看剩余天数与设备解绑/转移。
-- **版本更新**：启动时及每 24 小时最多检查一次更新清单（自动检查仅读取版本信息，不自动下载或安装）；发现新版本时显示提示条，可在「设置 → 更新」查看更新说明并点击「立即更新」在应用内下载、校验 SHA-256 后直接覆盖安装/替换便携版并重启（浏览器版仍提供安装包/便携版下载链接），也可忽略此版本或在命令面板手动检查。
+- **版本更新**：启动时及每 24 小时最多检查一次更新清单（自动检查仅读取版本信息，不自动下载或安装）；清单须通过内嵌公钥的离线 ECDSA P-256 签名验证，未签名或被篡改的清单会被拒绝。发现新版本时显示提示条，可在「设置 → 更新」查看更新说明并点击「立即更新」在应用内下载、校验 SHA-256 后直接覆盖安装/替换便携版并重启（浏览器版仍提供安装包/便携版下载链接），也可忽略此版本或在命令面板手动检查。
 
 更多实现细节与完整变更见 [CHANGELOG.md](CHANGELOG.md) 或源码。
 
 ## 测试与指标
 
-- `pnpm test`：单元测试 112 个测试文件、1418 个用例，含 CommonMark 全量比对、GFM 官方语料门禁与增量解析对比测试；`pnpm test:e2e` 另有 38 条 Playwright 浏览器端到端链路。
+- `pnpm test`：单元测试 112 个测试文件、1420 个用例，含 CommonMark 全量比对、GFM 官方语料门禁与增量解析对比测试；`pnpm test:e2e` 另有 38 条 Playwright 浏览器端到端链路。
 - CommonMark 精确一致率 **652/652（100%）**。开启 GFM 后为 641/652：5 例来自 Autolinks（GFM 语义不同），6 例来自 tagfilter（九个原始标签的 `<` 转义）；关闭 tagfilter 后为 647/652，`gfm-spec.test.ts` 逐例锁定该归属。
 - GFM 官方语料（`pnpm gfm:corpus`，`pnpm test` 同跑）：`gfm-spec.txt` **661/670**，`gfm-extensions.txt` **23/30**。口径为 cmark-gfm 上游语料与官方 runner 语义：恰好 32 个反引号开块、示例编号先自增再判 `disabled`、`→` 两侧替换为 TAB、`<IGNORE>` 判过、`--no-normalize` 精确相等、逐例启用围栏标注的扩展；**不是** GitHub 生产环境的行为认证，且 `spec.txt` 基准为 CommonMark **0.29**（剩余 9 例 Emphasis 差异源于版本差）。剩余失败与原因登记在 `tooling/test-utils/fixtures/gfm-exclusions.json`。
 - 内置 255 条命名实体（非 HTML5 全量）；规范跑测刻意使用 `sanitize: false`。

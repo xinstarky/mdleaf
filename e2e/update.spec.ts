@@ -1,24 +1,27 @@
 import { expect, test } from '@playwright/test';
 import { ensureTrialStarted } from './helpers.js';
+import { signTestUpdateManifest } from './update-signing.js';
 
 function updateFeed(origin: string, version: string, notes: string): string {
-  return JSON.stringify({
-    version,
-    releasedAt: '2026-12-19T10:00:00.000Z',
-    notes,
-    installer: {
-      name: `Mdleaf_${version}_x64-setup.exe`,
-      url: `${origin}/updates/files/Mdleaf_${version}_x64-setup.exe`,
-      size: 12 * 1024 * 1024,
-      sha256: 'a'.repeat(64),
-    },
-    portable: {
-      name: `mdleaf-${version}.exe`,
-      url: `${origin}/updates/files/mdleaf-${version}.exe`,
-      size: 11 * 1024 * 1024,
-      sha256: 'b'.repeat(64),
-    },
-  });
+  return JSON.stringify(
+    signTestUpdateManifest({
+      version,
+      releasedAt: '2026-12-19T10:00:00.000Z',
+      notes,
+      installer: {
+        name: `Mdleaf_${version}_x64-setup.exe`,
+        url: `${origin}/updates/files/Mdleaf_${version}_x64-setup.exe`,
+        size: 12 * 1024 * 1024,
+        sha256: 'a'.repeat(64),
+      },
+      portable: {
+        name: `mdleaf-${version}.exe`,
+        url: `${origin}/updates/files/mdleaf-${version}.exe`,
+        size: 11 * 1024 * 1024,
+        sha256: 'b'.repeat(64),
+      },
+    }),
+  );
 }
 
 test('自动检查发现新版本时显示横幅，可忽略并在设置中查看更新说明', async ({ page }) => {

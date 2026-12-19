@@ -8,6 +8,7 @@
 import { spawnSync } from 'node:child_process';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { TEST_UPDATE_PUBLIC_KEY_PEM } from '../e2e/update-signing.ts';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 // 通过 pnpm 脚本启动时 npm_execpath 指向 pnpm 本体；直接运行脚本时回退到 PATH 中的 pnpm。
@@ -29,5 +30,9 @@ run(['--filter', '@mdleaf/editor', 'build'], {
   ...process.env,
   MDLEAF_LICENSE_API_URL:
     process.env.MDLEAF_LICENSE_API_URL?.trim() || 'https://license.e2e.invalid',
+  // E2E 更新清单由 e2e/update-signing.ts 中的测试密钥签名
+  MDLEAF_E2E: '1',
+  MDLEAF_UPDATE_PUBLIC_KEY:
+    process.env.MDLEAF_UPDATE_PUBLIC_KEY?.trim() || TEST_UPDATE_PUBLIC_KEY_PEM,
 });
 run(['exec', 'playwright', 'test']);

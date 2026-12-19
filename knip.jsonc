@@ -1,5 +1,7 @@
 {
   "$schema": "https://unpkg.com/knip@6/schema.json",
   // copy-assets.mjs 通过 createRequire 从 apps/editor 读取这两个运行时资源
-  "ignoreDependencies": ["mermaid", "katex"]
+  "ignoreDependencies": ["mermaid", "katex"],
+  // Windows 签名/证书工具在发布机系统环境中提供
+  "ignoreBinaries": ["openssl", "where"]
 }

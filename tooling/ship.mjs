@@ -12,7 +12,7 @@
  * 只在 main 分支上执行；运行前请关闭正在使用的 mdleaf.exe。
  */
 import { spawnSync } from 'node:child_process';
-import { closeSync, existsSync, openSync, readFileSync } from 'node:fs';
+import { closeSync, existsSync, openSync, readdirSync, readFileSync } from 'node:fs';
 import { isIP } from 'node:net';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -78,6 +78,7 @@ if (branch !== 'main') {
 // 提前校验版本标签：已有标签必须指向当前 HEAD（允许发布中断后的重跑），
 // 否则说明修改代码后忘记升级 package.json 版本号，继续发布会把新产物挂到旧标签上
 const packageVersion = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).version;
+const releaseExe = join(root, 'apps/desktop/src-tauri/target/release/mdleaf-desktop.exe');
 const versionTag = `v${packageVersion}`;
 const existingTagCommit = spawnSync('git', ['rev-list', '-n', '1', `refs/tags/${versionTag}`], {
   cwd: root,
@@ -171,11 +172,48 @@ if (skipBuild) {
   // 所以必须先跑根构建，避免把旧内核打进 exe。
   console.log('→ 构建所有包（core → plugins → cli/editor）');
   runPnpm(['build']);
-  console.log('→ 构建桌面端（便携版 + NSIS 安装包）');
-  runPnpm(['--filter', '@mdleaf/desktop', 'exec', 'tauri', 'build', '--bundles', 'nsis']);
+  // 正式发布强制要求签名：所有签名调用在无凭据时失败
+  process.env.MDLEAF_REQUIRE_SIGNING = '1';
+  const signScript = join(root, 'tooling', 'sign-windows.mjs');
+  console.log('→ 构建桌面端可执行文件');
+  // 先只编译可执行文件：tauri build 的二进制补丁步骤会重写 exe 并可能留下未签名产物，
+  // 因此显式签名后再用 bundle 打包，并跳过会破坏签名的补丁（本应用使用自有更新器）。
+  runPnpm(['--filter', '@mdleaf/desktop', 'exec', 'tauri', 'build', '--no-bundle']);
+  console.log('→ 签名便携版可执行文件');
+  run(process.execPath, [signScript, releaseExe]);
+  console.log('→ 打包 NSIS 安装包并签名');
+  runPnpm([
+    '--filter',
+    '@mdleaf/desktop',
+    'exec',
+    'tauri',
+    'bundle',
+    '--bundles',
+    'nsis',
+    '--no-binary-patching',
+  ]);
+
+  console.log('→ 校验 Windows 产物代码签名');
+  run(process.execPath, [signScript, '--verify-only', releaseExe]);
+  const nsisDir = join(root, 'apps/desktop/src-tauri/target/release/bundle/nsis');
+  const installerPattern = new RegExp(
+    `^Mdleaf_${packageVersion.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&')}(?:[_.-]|$).*\\.exe$`,
+    'iu',
+  );
+  const installerName = existsSync(nsisDir)
+    ? readdirSync(nsisDir)
+        .filter((name) => installerPattern.test(name))
+        .sort()[0]
+    : undefined;
+  if (installerName === undefined) {
+    console.error(`找不到当前版本（${packageVersion}）的 NSIS 安装包：${nsisDir}`);
+    process.exit(1);
+  }
+  const installerPath = join(nsisDir, installerName);
+  // 确保安装包本身带签名（若 Tauri 已签过则更新签名并复验）
+  run(process.execPath, [signScript, installerPath]);
 }
 
-const releaseExe = join(root, 'apps/desktop/src-tauri/target/release/mdleaf-desktop.exe');
 if (skipLocalSync) {
   console.log('→ 跳过同步根目录 mdleaf.exe（--skip-local-sync）');
 } else if (skipBuild && !existsSync(releaseExe)) {

@@ -2,7 +2,7 @@
 
 [中文](README.md) · English
 
-Current version: **v1.2.2** · See [CHANGELOG.md](CHANGELOG.md).
+Current version: **v1.2.3** · See [CHANGELOG.md](CHANGELOG.md).
 
 A zero-runtime-dependency TypeScript Markdown kernel (**CommonMark 0.31.2** + **GFM**) with official plugins, a CLI, and a Tauri 2 desktop editor (Windows, Chinese/English UI). The architecture is a small unified AST core with plugin hooks.
 
@@ -87,13 +87,13 @@ With a single input, `--out` is a filename; with multiple inputs it is a directo
 - **Desktop integration**: system tray, optional close to tray (off by default; enable in Settings), always on top, single-instance focus, file associations (`.md` / `.markdown` / `.mdx`) and a portable data directory (`mdleaf-data/`).
 - **Themes and custom CSS**: ten built-in themes (Light, Dark, Paper, Sage, Midnight, Mocha, Sakura, Sea Salt, Dusk, Forest) plus Follow system and typography settings; import custom CSS under Settings → Appearance to layer styles (with `@import`, external `url()` and similar constructs removed first).
 - **License and activation**: a 14-day full-feature trial starts when you first agree to try it, then read-only on expiry; the license panel supports activation, days remaining and device deactivation/transfer.
-- **Version updates**: checks the update manifest at startup and at most once every 24 hours (auto-checks only read version info; they never download or install automatically); when a new version is available a banner appears, and Settings → Updates shows release notes and an **Update now** action that downloads inside the app, verifies SHA-256, overwrites the installed/portable app and restarts (the browser build still offers installer/portable download links); you can also skip that version or check manually from the command palette.
+- **Version updates**: checks the update manifest at startup and at most once every 24 hours (auto-checks only read version info; they never download or install automatically); the manifest must carry a valid offline ECDSA P-256 signature verified with the embedded public key, and unsigned or tampered manifests are rejected. When a new version is available a banner appears, and Settings → Updates shows release notes and an **Update now** action that downloads inside the app, verifies SHA-256, overwrites the installed/portable app and restarts (the browser build still offers installer/portable download links); you can also skip that version or check manually from the command palette.
 
 See [CHANGELOG.md](CHANGELOG.md) or the source for implementation details and the full change history.
 
 ## Tests and metrics
 
-- `pnpm test`: 112 test files, 1418 cases, covering the full CommonMark comparison, the official GFM corpus gate and incremental-vs-full parsing comparisons; `pnpm test:e2e` adds 38 Playwright browser end-to-end flows.
+- `pnpm test`: 112 test files, 1420 cases, covering the full CommonMark comparison, the official GFM corpus gate and incremental-vs-full parsing comparisons; `pnpm test:e2e` adds 38 Playwright browser end-to-end flows.
 - CommonMark exact match rate **652/652 (100%)**. With GFM enabled it is 641/652: 5 Autolinks cases (GFM semantics differ) and 6 tagfilter cases (the `<` of nine raw tags is escaped); disabling tagfilter restores 647/652, and `gfm-spec.test.ts` pins that attribution case by case.
 - Official GFM corpora (`pnpm gfm:corpus`; `pnpm test` runs the same gate): `gfm-spec.txt` **661/670**, `gfm-extensions.txt` **23/30**. These follow cmark-gfm upstream corpora and official runner semantics: exactly 32 backticks open a block, example numbers increment before the `disabled` check, `→` becomes a TAB on both sides, `<IGNORE>` passes, `--no-normalize` exact equality, per-example extensions from the fence tag; they are **not** a certification of GitHub production behavior, and `spec.txt` is based on CommonMark **0.29** (the remaining 9 Emphasis failures follow from that version difference). Every remaining failure and its reason is registered in `tooling/test-utils/fixtures/gfm-exclusions.json`.
 - 255 named entities are built in (not the full HTML5 set); spec runs deliberately use `sanitize: false`.

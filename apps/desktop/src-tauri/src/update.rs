@@ -7,6 +7,10 @@
 //! 只允许下载清单中声明的、比当前版本更高的同源 HTTPS 文件；页面脚本传入的地址、
 //! 大小与 SHA-256 必须与清单完全一致才会下载，避免渲染层被控后变成任意代码执行。
 
+use base64::Engine as _;
+use p256::ecdsa::signature::Verifier;
+use p256::ecdsa::{Signature, VerifyingKey};
+use p256::pkcs8::DecodePublicKey;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::fs;
@@ -21,7 +25,11 @@ use crate::{create_private_temp_file, unique_temp_name};
 
 const MAX_UPDATE_BYTES: u64 = 256 * 1024 * 1024;
 const MAX_MANIFEST_BYTES: usize = 256 * 1024;
+const MAX_NOTES_LENGTH: usize = 20_000;
+const MAX_RELEASED_AT_LENGTH: usize = 64;
 const PROGRESS_INTERVAL: Duration = Duration::from_millis(120);
+/// 更新清单离线验签公钥（构建时随客户端打包，对应私钥只保存在发布者本机）。
+const UPDATE_PUBLIC_KEY_PEM: &str = include_str!("../update-public-key.pem");
 
 fn update_feed_url() -> &'static str {
     option_env!("MDLEAF_UPDATE_FEED_URL").unwrap_or("")
@@ -107,6 +115,17 @@ fn same_origin(left: &HttpsUrl, right: &HttpsUrl) -> bool {
     left.host == right.host && left.port == right.port
 }
 
+impl HttpsUrl {
+    /// 与浏览器 `new URL(...).toString()` 对同源 HTTPS 地址的规范化结果保持一致。
+    fn canonical_string(&self) -> String {
+        if self.port == 443 {
+            format!("https://{}{}", self.host, self.path)
+        } else {
+            format!("https://{}:{}{}", self.host, self.port, self.path)
+        }
+    }
+}
+
 #[derive(Debug, Clone, Deserialize)]
 struct ManifestAsset {
     name: String,
@@ -118,13 +137,20 @@ struct ManifestAsset {
 #[derive(Debug, Deserialize)]
 struct UpdateManifest {
     version: String,
+    #[serde(rename = "releasedAt", default)]
+    released_at: String,
+    #[serde(default)]
+    notes: String,
     installer: ManifestAsset,
     #[serde(default)]
     portable: Option<ManifestAsset>,
+    #[serde(default)]
+    signature: String,
 }
 
 #[derive(Debug, Clone)]
 struct VerifiedAsset {
+    name: String,
     url: String,
     size: u64,
     sha256: String,
@@ -132,8 +158,11 @@ struct VerifiedAsset {
 
 struct ParsedManifest {
     version: String,
+    released_at: String,
+    notes: String,
     installer: VerifiedAsset,
     portable: Option<VerifiedAsset>,
+    signature: Vec<u8>,
 }
 
 fn validate_manifest_asset(
@@ -141,11 +170,10 @@ fn validate_manifest_asset(
     feed: &HttpsUrl,
 ) -> Result<VerifiedAsset, String> {
     let name = asset.name.trim();
-    if name.is_empty() || name.len() > 200 || name.chars().any(char::is_control) {
+    if name.is_empty() || name.encode_utf16().count() > 200 || name.chars().any(char::is_control) {
         return Err("更新清单中的文件名称无效".to_string());
     }
-    let url = asset.url.trim();
-    let parsed = parse_https_url(url)?;
+    let parsed = parse_https_url(asset.url.trim())?;
     if !same_origin(&parsed, feed) {
         return Err("更新清单中的文件地址不在更新服务域名下".to_string());
     }
@@ -156,10 +184,52 @@ fn validate_manifest_asset(
         return Err("更新清单中的文件校验值无效".to_string());
     }
     Ok(VerifiedAsset {
-        url: url.to_string(),
+        name: name.to_string(),
+        url: parsed.canonical_string(),
         size: asset.size,
         sha256: asset.sha256.to_ascii_lowercase(),
     })
+}
+
+/// 更新清单规范化待签名载荷；与 apps/editor/src/update-signing.ts 的字段顺序、
+/// 长度前缀算法完全一致，任一字段被改动都会导致验签失败。
+fn manifest_signing_payload(manifest: &ParsedManifest) -> Vec<u8> {
+    fn push_field(out: &mut Vec<u8>, key: &str, value: &str) {
+        out.extend_from_slice(key.as_bytes());
+        out.push(b':');
+        out.extend_from_slice(value.len().to_string().as_bytes());
+        out.push(b':');
+        out.extend_from_slice(value.as_bytes());
+        out.push(b'\n');
+    }
+    fn push_asset(out: &mut Vec<u8>, prefix: &str, asset: &VerifiedAsset) {
+        push_field(out, &format!("{prefix}name"), &asset.name);
+        push_field(out, &format!("{prefix}url"), &asset.url);
+        push_field(out, &format!("{prefix}size"), &asset.size.to_string());
+        push_field(out, &format!("{prefix}sha256"), &asset.sha256);
+    }
+    let mut out = b"MDLEAF-UPDATE-V1\n".to_vec();
+    push_field(&mut out, "version", &manifest.version);
+    push_field(&mut out, "releasedAt", &manifest.released_at);
+    push_field(&mut out, "notes", &manifest.notes);
+    push_asset(&mut out, "installer.", &manifest.installer);
+    if let Some(portable) = manifest.portable.as_ref() {
+        push_asset(&mut out, "portable.", portable);
+    }
+    out
+}
+
+fn verify_manifest_signature(
+    manifest: &ParsedManifest,
+    public_key_pem: &str,
+) -> Result<(), String> {
+    let key = VerifyingKey::from_public_key_pem(public_key_pem)
+        .map_err(|_| "更新清单验签公钥无效".to_string())?;
+    let signature = Signature::from_slice(&manifest.signature)
+        .map_err(|_| "更新清单签名格式无效".to_string())?;
+    let payload = manifest_signing_payload(manifest);
+    key.verify(&payload, &signature)
+        .map_err(|_| "更新清单签名验证失败".to_string())
 }
 
 fn parse_version(input: &str) -> Option<(u64, u64, u64, Vec<String>)> {
@@ -240,15 +310,41 @@ fn version_is_newer(candidate: &str, current: &str) -> bool {
     )
 }
 
-fn parse_update_manifest(bytes: &[u8], feed_url: &str) -> Result<ParsedManifest, String> {
+fn parse_update_manifest_unsigned(bytes: &[u8], feed_url: &str) -> Result<ParsedManifest, String> {
     if bytes.len() > MAX_MANIFEST_BYTES {
         return Err("更新清单过大".to_string());
     }
     let feed = parse_https_url(feed_url)?;
     let manifest: UpdateManifest =
         serde_json::from_slice(bytes).map_err(|_| "更新清单格式无效".to_string())?;
-    if manifest.version.len() > 64 || parse_version(&manifest.version).is_none() {
+    let raw_version = manifest.version.trim();
+    let version = raw_version
+        .strip_prefix('v')
+        .unwrap_or(raw_version)
+        .to_string();
+    if raw_version.len() > 64 || parse_version(&version).is_none() {
         return Err("更新清单版本号无效".to_string());
+    }
+    let released_at = manifest.released_at.trim();
+    if released_at.len() > MAX_RELEASED_AT_LENGTH
+        || !released_at
+            .bytes()
+            .all(|byte| (0x20..=0x7E).contains(&byte))
+    {
+        return Err("更新清单发布时间无效".to_string());
+    }
+    if manifest.notes.encode_utf16().count() > MAX_NOTES_LENGTH {
+        return Err("更新清单说明过长".to_string());
+    }
+    let signature_text = manifest.signature.trim();
+    if signature_text.is_empty() || signature_text.len() > 512 {
+        return Err("更新清单缺少有效签名".to_string());
+    }
+    let signature = base64::engine::general_purpose::STANDARD
+        .decode(signature_text)
+        .map_err(|_| "更新清单签名格式无效".to_string())?;
+    if signature.len() != 64 {
+        return Err("更新清单签名格式无效".to_string());
     }
     let installer = validate_manifest_asset(&manifest.installer, &feed)?;
     // 与前端解析保持一致：可选的便携版条目无效时忽略，只使用安装包。
@@ -257,10 +353,23 @@ fn parse_update_manifest(bytes: &[u8], feed_url: &str) -> Result<ParsedManifest,
         .as_ref()
         .and_then(|asset| validate_manifest_asset(asset, &feed).ok());
     Ok(ParsedManifest {
-        version: manifest.version,
+        version,
+        released_at: released_at.to_string(),
+        notes: manifest.notes,
         installer,
         portable,
+        signature,
     })
+}
+
+fn parse_update_manifest_with_key(
+    bytes: &[u8],
+    feed_url: &str,
+    public_key_pem: &str,
+) -> Result<ParsedManifest, String> {
+    let manifest = parse_update_manifest_unsigned(bytes, feed_url)?;
+    verify_manifest_signature(&manifest, public_key_pem)?;
+    Ok(manifest)
 }
 
 fn validate_download_request(url: &str, size: u64, sha256: &str) -> Result<HttpsUrl, String> {
@@ -284,12 +393,35 @@ fn resolve_verified_asset(
     requested_size: u64,
     requested_sha256: &str,
 ) -> Result<(VerifiedAsset, &'static str), String> {
+    resolve_verified_asset_with_key(
+        feed_url,
+        manifest_bytes,
+        current_version,
+        mode,
+        requested_url,
+        requested_size,
+        requested_sha256,
+        UPDATE_PUBLIC_KEY_PEM,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn resolve_verified_asset_with_key(
+    feed_url: &str,
+    manifest_bytes: &[u8],
+    current_version: &str,
+    mode: &str,
+    requested_url: &str,
+    requested_size: u64,
+    requested_sha256: &str,
+    public_key_pem: &str,
+) -> Result<(VerifiedAsset, &'static str), String> {
     let requested = validate_download_request(requested_url, requested_size, requested_sha256)?;
     let feed = parse_https_url(feed_url)?;
     if !same_origin(&requested, &feed) {
         return Err("更新地址不在更新服务域名下".to_string());
     }
-    let manifest = parse_update_manifest(manifest_bytes, feed_url)?;
+    let manifest = parse_update_manifest_with_key(manifest_bytes, feed_url, public_key_pem)?;
     if !version_is_newer(&manifest.version, current_version) {
         return Err("更新清单版本不高于当前版本".to_string());
     }
@@ -739,11 +871,60 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+    use p256::ecdsa::signature::Signer as _;
+    use p256::ecdsa::SigningKey;
+    use p256::pkcs8::{EncodePublicKey, LineEnding};
 
     const FEED: &str = "https://mdleaf.xinstarky.cn/updates/latest.json";
 
-    fn manifest_json(version: &str, portable_url: Option<&str>) -> String {
+    fn test_key() -> (SigningKey, String) {
+        let signing = SigningKey::from_slice(&[7u8; 32]).expect("test signing key");
+        let pem = signing
+            .verifying_key()
+            .to_public_key_pem(LineEnding::LF)
+            .expect("test public key pem");
+        (signing, pem)
+    }
+
+    fn manifest_json_signed(
+        version: &str,
+        portable_url: Option<&str>,
+        signing_key: &SigningKey,
+    ) -> String {
         let sha = "a".repeat(64);
+        let feed = parse_https_url(FEED).expect("feed url");
+        let parsed_portable = portable_url.and_then(|url| {
+            let parsed = parse_https_url(url).ok()?;
+            if !same_origin(&parsed, &feed) {
+                return None;
+            }
+            Some(VerifiedAsset {
+                name: "mdleaf-2.0.0.exe".to_string(),
+                url: parsed.canonical_string(),
+                size: 90,
+                sha256: sha.clone(),
+            })
+        });
+        let parsed = ParsedManifest {
+            version: version
+                .trim()
+                .strip_prefix('v')
+                .unwrap_or(version.trim())
+                .to_string(),
+            released_at: "2026-01-01T00:00:00Z".to_string(),
+            notes: String::new(),
+            installer: VerifiedAsset {
+                name: "mdleaf-setup.exe".to_string(),
+                url: "https://mdleaf.xinstarky.cn/updates/files/mdleaf-setup.exe".to_string(),
+                size: 100,
+                sha256: sha.clone(),
+            },
+            portable: parsed_portable,
+            signature: Vec::new(),
+        };
+        let payload = manifest_signing_payload(&parsed);
+        let signature: Signature = signing_key.sign(&payload);
+        let signature_b64 = base64::engine::general_purpose::STANDARD.encode(signature.to_bytes());
         let portable = match portable_url {
             Some(url) => format!(
                 r#","portable":{{"name":"mdleaf-2.0.0.exe","url":"{url}","size":90,"sha256":"{sha}"}}"#
@@ -751,7 +932,7 @@ mod tests {
             None => String::new(),
         };
         format!(
-            r#"{{"version":"{version}","releasedAt":"2026-01-01T00:00:00Z","notes":"","installer":{{"name":"mdleaf-setup.exe","url":"https://mdleaf.xinstarky.cn/updates/files/mdleaf-setup.exe","size":100,"sha256":"{sha}"}}{portable}}}"#
+            r#"{{"version":"{version}","releasedAt":"2026-01-01T00:00:00Z","notes":"","installer":{{"name":"mdleaf-setup.exe","url":"https://mdleaf.xinstarky.cn/updates/files/mdleaf-setup.exe","size":100,"sha256":"{sha}"}}{portable},"signature":"{signature_b64}"}}"#
         )
     }
 
@@ -761,6 +942,10 @@ mod tests {
         assert_eq!(parsed.host, "mdleaf.xinstarky.cn");
         assert_eq!(parsed.port, 443);
         assert_eq!(parsed.path, "/updates/files/a.exe");
+        assert_eq!(
+            parsed.canonical_string(),
+            "https://mdleaf.xinstarky.cn/updates/files/a.exe"
+        );
         assert!(parse_https_url("http://mdleaf.xinstarky.cn/a.exe").is_err());
         assert!(parse_https_url("https://user@mdleaf.xinstarky.cn/a.exe").is_err());
         assert!(parse_https_url("https://mdleaf.xinstarky.cn/a b.exe").is_err());
@@ -831,13 +1016,88 @@ mod tests {
     }
 
     #[test]
+    fn manifest_signing_payload_matches_canonical_format() {
+        let parsed = ParsedManifest {
+            version: "2.0.0".to_string(),
+            released_at: "2026-12-19T10:00:00.000Z".to_string(),
+            notes: "abc".to_string(),
+            installer: VerifiedAsset {
+                name: "setup.exe".to_string(),
+                url: "https://mdleaf.xinstarky.cn/updates/files/setup.exe".to_string(),
+                size: 100,
+                sha256: "a".repeat(64),
+            },
+            portable: None,
+            signature: Vec::new(),
+        };
+        let payload = String::from_utf8(manifest_signing_payload(&parsed)).unwrap();
+        assert_eq!(
+            payload,
+            format!(
+                "MDLEAF-UPDATE-V1\nversion:5:2.0.0\nreleasedAt:24:2026-12-19T10:00:00.000Z\nnotes:3:abc\ninstaller.name:9:setup.exe\ninstaller.url:51:https://mdleaf.xinstarky.cn/updates/files/setup.exe\ninstaller.size:3:100\ninstaller.sha256:64:{}\n",
+                "a".repeat(64)
+            )
+        );
+    }
+
+    #[test]
+    fn update_public_key_is_valid_pem() {
+        assert!(VerifyingKey::from_public_key_pem(UPDATE_PUBLIC_KEY_PEM).is_ok());
+    }
+
+    #[test]
+    fn manifest_signature_must_be_valid() {
+        let (signing, public_key) = test_key();
+        let signed = manifest_json_signed("2.0.0", None, &signing);
+        assert!(parse_update_manifest_with_key(signed.as_bytes(), FEED, &public_key).is_ok());
+
+        // 同版本号但内容被篡改（例如更新说明或资产名称）
+        let tampered = signed.replace("mdleaf-setup.exe", "evil-setup.exe");
+        assert!(parse_update_manifest_with_key(tampered.as_bytes(), FEED, &public_key).is_err());
+        let tampered_notes = signed.replace(r#""notes":"""#, r#""notes":"tampered""#);
+        assert!(
+            parse_update_manifest_with_key(tampered_notes.as_bytes(), FEED, &public_key).is_err()
+        );
+        // 版本号被篡改
+        let tampered_version = signed.replace(r#""version":"2.0.0""#, r#""version":"9.9.9""#);
+        assert!(
+            parse_update_manifest_with_key(tampered_version.as_bytes(), FEED, &public_key).is_err()
+        );
+        // 换一把公钥验证
+        let other_signing = SigningKey::from_slice(&[9u8; 32]).expect("other key");
+        let other_pem = other_signing
+            .verifying_key()
+            .to_public_key_pem(LineEnding::LF)
+            .expect("other pem");
+        assert!(parse_update_manifest_with_key(signed.as_bytes(), FEED, &other_pem).is_err());
+        // 生产公钥与测试密钥不匹配
+        assert!(
+            parse_update_manifest_with_key(signed.as_bytes(), FEED, UPDATE_PUBLIC_KEY_PEM).is_err()
+        );
+        // 缺少签名
+        let signature = signed
+            .split(r#""signature":""#)
+            .nth(1)
+            .and_then(|rest| rest.split('"').next())
+            .unwrap_or("");
+        let missing = signed.replace(&format!(r#","signature":"{signature}""#), "");
+        assert!(parse_update_manifest_with_key(missing.as_bytes(), FEED, &public_key).is_err());
+        // 签名格式不对
+        let short = manifest_json_signed("2.0.0", None, &signing)
+            .replace("\"signature\":\"", "\"signature\":\"AAAA");
+        assert!(parse_update_manifest_with_key(short.as_bytes(), FEED, &public_key).is_err());
+    }
+
+    #[test]
     fn resolves_only_manifest_declared_assets() {
+        let (signing, public_key) = test_key();
         let sha = "A".repeat(64);
-        let bytes = manifest_json(
+        let bytes = manifest_json_signed(
             "2.0.0",
             Some("https://mdleaf.xinstarky.cn/updates/files/mdleaf-2.0.0.exe"),
+            &signing,
         );
-        let (asset, kind) = resolve_verified_asset(
+        let (asset, kind) = resolve_verified_asset_with_key(
             FEED,
             bytes.as_bytes(),
             "1.2.1",
@@ -845,12 +1105,14 @@ mod tests {
             "https://mdleaf.xinstarky.cn/updates/files/mdleaf-2.0.0.exe",
             90,
             &sha,
+            &public_key,
         )
         .expect("portable asset");
         assert_eq!(kind, "portable");
         assert_eq!(asset.size, 90);
+        assert_eq!(asset.name, "mdleaf-2.0.0.exe");
 
-        let (asset, kind) = resolve_verified_asset(
+        let (asset, kind) = resolve_verified_asset_with_key(
             FEED,
             bytes.as_bytes(),
             "1.2.1",
@@ -858,14 +1120,15 @@ mod tests {
             "https://mdleaf.xinstarky.cn/updates/files/mdleaf-setup.exe",
             100,
             &sha,
+            &public_key,
         )
         .expect("installer asset");
         assert_eq!(kind, "installer");
         assert_eq!(asset.size, 100);
 
         // 便携模式但清单没有 portable：回退到安装包。
-        let no_portable = manifest_json("2.0.0", None);
-        let (_, kind) = resolve_verified_asset(
+        let no_portable = manifest_json_signed("2.0.0", None, &signing);
+        let (_, kind) = resolve_verified_asset_with_key(
             FEED,
             no_portable.as_bytes(),
             "1.2.1",
@@ -873,6 +1136,7 @@ mod tests {
             "https://mdleaf.xinstarky.cn/updates/files/mdleaf-setup.exe",
             100,
             &sha,
+            &public_key,
         )
         .expect("fallback installer");
         assert_eq!(kind, "installer");
@@ -880,9 +1144,10 @@ mod tests {
 
     #[test]
     fn rejects_untrusted_or_mismatched_update_requests() {
+        let (signing, public_key) = test_key();
         let sha = "A".repeat(64);
         let portable_url = "https://mdleaf.xinstarky.cn/updates/files/mdleaf-2.0.0.exe";
-        let bytes = manifest_json("2.0.0", Some(portable_url));
+        let bytes = manifest_json_signed("2.0.0", Some(portable_url), &signing);
         let cases = [
             // 页面请求任意第三方地址
             (
@@ -934,8 +1199,17 @@ mod tests {
         ];
         for (url, size, hash, current, mode) in cases {
             assert!(
-                resolve_verified_asset(FEED, bytes.as_bytes(), current, mode, url, size, &hash)
-                    .is_err(),
+                resolve_verified_asset_with_key(
+                    FEED,
+                    bytes.as_bytes(),
+                    current,
+                    mode,
+                    url,
+                    size,
+                    &hash,
+                    &public_key
+                )
+                .is_err(),
                 "应拒绝未通过校验的更新请求: {url}"
             );
         }
@@ -943,13 +1217,16 @@ mod tests {
 
     #[test]
     fn rejects_external_asset_in_manifest() {
+        let (signing, public_key) = test_key();
         let sha = "A".repeat(64);
         let bytes = format!(
             r#"{{"version":"2.0.0","installer":{{"name":"setup.exe","url":"https://evil.example/setup.exe","size":100,"sha256":"{sha}"}}}}"#
         );
-        assert!(parse_update_manifest(bytes.as_bytes(), FEED).is_err());
-        let bad_portable = manifest_json("2.0.0", Some("https://evil.example/mdleaf.exe"));
-        let parsed = parse_update_manifest(bad_portable.as_bytes(), FEED).expect("installer valid");
+        assert!(parse_update_manifest_with_key(bytes.as_bytes(), FEED, &public_key).is_err());
+        let bad_portable =
+            manifest_json_signed("2.0.0", Some("https://evil.example/mdleaf.exe"), &signing);
+        let parsed = parse_update_manifest_with_key(bad_portable.as_bytes(), FEED, &public_key)
+            .expect("installer valid");
         assert!(parsed.portable.is_none());
     }
 

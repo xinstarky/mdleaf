@@ -9,10 +9,61 @@ import {
   type UpdateFetch,
   type UpdateStorage,
 } from '../src/update.js';
+import {
+  type SignableUpdateManifest,
+  updateManifestSigningPayload,
+} from '../src/update-signing.js';
 
 const FEED_URL = 'https://mdleaf.xinstarky.cn/updates/latest.json';
 const INSTALLER_SHA = 'a'.repeat(64);
 const PORTABLE_SHA = 'b'.repeat(64);
+const TEST_SIGNATURE = `${'A'.repeat(86)}==`;
+
+// 测试专用 EC P-256 密钥对（与生产更新签名密钥无关）
+const TEST_PRIVATE_KEY_PEM =
+  '-----BEGIN PRIVATE KEY-----\nMIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQguJLe6Pqeetl5VEmZ\nGAGQ5WnSyupCLsBUP1N+tBsVr/6hRANCAARgPMR0VokvRxnJDaVIP7doz08LopPc\nrY6oKSqkkep55uD0EJiGoqP6HqpVTs4JL2yYkdmyg1+zCr9pcbvPtzrw\n-----END PRIVATE KEY-----\n';
+const TEST_PUBLIC_KEY_PEM =
+  '-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEYDzEdFaJL0cZyQ2lSD+3aM9PC6KT\n3K2OqCkqpJHqeebg9BCYhqKj+h6qVU7OCS9smJHZsoNfswq/aXG7z7c68A==\n-----END PUBLIC KEY-----\n';
+
+function pemBodyToBytes(pem: string): Uint8Array<ArrayBuffer> {
+  const body = pem.replace(/-----[^-]+-----/gu, '').replace(/\s+/gu, '');
+  const binary = atob(body);
+  const bytes = new Uint8Array(new ArrayBuffer(binary.length));
+  for (let index = 0; index < binary.length; index += 1) {
+    bytes[index] = binary.charCodeAt(index);
+  }
+  return bytes;
+}
+
+async function signManifest(
+  fields: SignableUpdateManifest,
+): Promise<SignableUpdateManifest & { signature: string }> {
+  const subtle = globalThis.crypto.subtle;
+  const key = await subtle.importKey(
+    'pkcs8',
+    pemBodyToBytes(TEST_PRIVATE_KEY_PEM),
+    { name: 'ECDSA', namedCurve: 'P-256' },
+    false,
+    ['sign'],
+  );
+  const signature = new Uint8Array(
+    await subtle.sign(
+      { name: 'ECDSA', hash: 'SHA-256' },
+      key,
+      updateManifestSigningPayload(fields),
+    ),
+  );
+  let binary = '';
+  for (const byte of signature) binary += String.fromCharCode(byte);
+  return { ...fields, signature: btoa(binary) };
+}
+
+async function signedManifest(overrides: Record<string, unknown> = {}): Promise<unknown> {
+  const raw = manifest(overrides);
+  // 仅用于字段本身合法的测试清单；调用方保证 overrides 不会破坏规范化字段
+  const fields = raw as unknown as SignableUpdateManifest;
+  return signManifest(fields);
+}
 
 function manifest(overrides: Record<string, unknown> = {}): Record<string, unknown> {
   return {
@@ -31,6 +82,7 @@ function manifest(overrides: Record<string, unknown> = {}): Record<string, unkno
       size: 12_000_000,
       sha256: PORTABLE_SHA,
     },
+    signature: TEST_SIGNATURE,
     ...overrides,
   };
 }
@@ -138,6 +190,29 @@ describe('更新清单校验', () => {
     expect(parseUpdateManifest(manifest({ version: 'latest' }), FEED_URL)).toBeNull();
     expect(parseUpdateManifest(manifest({ installer: null }), FEED_URL)).toBeNull();
     expect(parseUpdateManifest('not-an-object', FEED_URL)).toBeNull();
+    expect(parseUpdateManifest(manifest({ signature: undefined }), FEED_URL)).toBeNull();
+    expect(parseUpdateManifest(manifest({ signature: 'not-base64' }), FEED_URL)).toBeNull();
+    expect(parseUpdateManifest(manifest({ signature: 'AAAA' }), FEED_URL)).toBeNull();
+    expect(parseUpdateManifest(manifest({ notes: 'x'.repeat(20_001) }), FEED_URL)).toBeNull();
+  });
+
+  it('生成与 Rust 端一致的规范化签名载荷', () => {
+    const payload = new TextDecoder().decode(
+      updateManifestSigningPayload({
+        version: '2.0.0',
+        releasedAt: '2026-12-19T10:00:00.000Z',
+        notes: 'abc',
+        installer: {
+          name: 'setup.exe',
+          url: 'https://mdleaf.xinstarky.cn/updates/files/setup.exe',
+          size: 100,
+          sha256: 'a'.repeat(64),
+        },
+      }),
+    );
+    expect(payload).toBe(
+      `MDLEAF-UPDATE-V1\nversion:5:2.0.0\nreleasedAt:24:2026-12-19T10:00:00.000Z\nnotes:3:abc\ninstaller.name:9:setup.exe\ninstaller.url:51:https://mdleaf.xinstarky.cn/updates/files/setup.exe\ninstaller.size:3:100\ninstaller.sha256:64:${'a'.repeat(64)}\n`,
+    );
   });
 
   it('忽略不合法的可选便携版条目', () => {
@@ -185,7 +260,7 @@ describe('更新检查控制器', () => {
 
   it('发现新版本时保存清单并支持忽略与跨会话恢复', async () => {
     const storage = memoryStorage();
-    const fetchImpl = vi.fn<UpdateFetch>(async () => jsonResponse(manifest()));
+    const fetchImpl = vi.fn<UpdateFetch>(async () => jsonResponse(await signedManifest()));
     const now = 1_000_000;
     const manager = createUpdateManager({
       currentVersion: '1.1.19',
@@ -193,6 +268,7 @@ describe('更新检查控制器', () => {
       fetchImpl,
       storage,
       now: () => now,
+      publicKey: TEST_PUBLIC_KEY_PEM,
     });
 
     expect(manager.shouldAutoCheck()).toBe(true);
@@ -232,8 +308,9 @@ describe('更新检查控制器', () => {
     const manager = createUpdateManager({
       currentVersion: '1.1.20',
       feedUrl: FEED_URL,
-      fetchImpl: async () => jsonResponse(manifest({ version: '1.1.20' })),
+      fetchImpl: async () => jsonResponse(await signedManifest({ version: '1.1.20' })),
       storage: memoryStorage(),
+      publicKey: TEST_PUBLIC_KEY_PEM,
     });
     const result = await manager.check();
     expect(result.status).toBe('up-to-date');
@@ -307,13 +384,51 @@ describe('更新检查控制器', () => {
       currentVersion: '1.1.19',
       feedUrl: FEED_URL,
       storage,
-      fetchImpl: async () => jsonResponse(manifest()),
+      fetchImpl: async () => jsonResponse(await signedManifest()),
+      publicKey: TEST_PUBLIC_KEY_PEM,
     });
     expect(manager.lastCheckedAt()).toBe(0);
     expect(manager.getManifest()).toBeNull();
     expect(manager.shouldAutoCheck()).toBe(true);
     const result = await manager.check();
     expect(result.status).toBe('available');
+  });
+
+  it('拒绝被篡改或未通过验签的更新清单', async () => {
+    const signed = (await signedManifest()) as Record<string, unknown>;
+    const tampered = { ...signed, notes: '被篡改的更新说明' };
+    const tamperedManager = createUpdateManager({
+      currentVersion: '1.1.19',
+      feedUrl: FEED_URL,
+      fetchImpl: async () => jsonResponse(tampered),
+      storage: memoryStorage(),
+      publicKey: TEST_PUBLIC_KEY_PEM,
+    });
+    expect(await tamperedManager.check()).toEqual({
+      status: 'error',
+      currentVersion: '1.1.19',
+      error: 'invalid_response',
+    });
+    expect(tamperedManager.getAvailableUpdate()).toBeNull();
+
+    const unsigned = manifest({ signature: undefined });
+    const unsignedManager = createUpdateManager({
+      currentVersion: '1.1.19',
+      feedUrl: FEED_URL,
+      fetchImpl: async () => jsonResponse(unsigned),
+      storage: memoryStorage(),
+      publicKey: TEST_PUBLIC_KEY_PEM,
+    });
+    expect((await unsignedManager.check()).status).toBe('error');
+
+    const noKeyManager = createUpdateManager({
+      currentVersion: '1.1.19',
+      feedUrl: FEED_URL,
+      fetchImpl: async () => jsonResponse(await signedManifest()),
+      storage: memoryStorage(),
+      publicKey: '',
+    });
+    expect((await noKeyManager.check()).status).toBe('error');
   });
 
   it('持久化清单会按当前更新源重新校验', () => {

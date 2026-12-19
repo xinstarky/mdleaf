@@ -1,6 +1,6 @@
 {
   "name": "mdleaf-workspace",
-  "version": "1.2.2",
+  "version": "1.2.3",
   "private": true,
   "license": "UNLICENSED",
   "author": "xinstarky",
@@ -31,7 +31,10 @@
     "desktop:build": "pnpm build && pnpm --filter @mdleaf/desktop exec tauri build --bundles nsis && node tooling/sync-desktop.mjs",
     "release:gitea": "node tooling/release-gitea.mjs",
     "ship": "node tooling/ship.mjs",
-    "publish:updates": "node tooling/publish-updates.mjs"
+    "publish:updates": "node tooling/publish-updates.mjs",
+    "update:keys": "node tooling/generate-update-keys.mjs",
+    "windows:cert": "node tooling/generate-windows-cert.mjs",
+    "windows:sign": "node tooling/sign-windows.mjs"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.10",

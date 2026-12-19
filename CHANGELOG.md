@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.2.3（2026-12-19）
+
+### 安全加固
+
+- **更新清单离线签名验证**：发布脚本 `tooling/publish-updates.mjs` 使用本机离线私钥（默认 `%USERPROFILE%\.config\mdleaf\update-signing-key.pem`，可用 `MDLEAF_UPDATE_SIGNING_KEY` 覆盖）对更新清单签名：ECDSA P-256 + SHA-256，签名采用 IEEE P1363 原始 `r||s`（64 字节）并写入清单顶层 `signature` 字段；签名对象为带长度前缀、固定字段顺序的规范化载荷（URL 规范化后参与签名），发布时会用仓库内公钥自检。
+- **双端强制验签**：桌面端 Rust 更新模块（下载/安装路径）与编辑器前端（更新检查路径）均内嵌 `apps/desktop/src-tauri/update-public-key.pem` 公钥，在信任清单前强制验证签名；缺失、格式错误、被篡改或公钥不匹配的清单一律拒绝，不再继续展示或下载。
+- **签名发布工具与测试**：新增 `tooling/generate-update-keys.mjs`（`pnpm update:keys`）生成密钥对，私钥写入仓库外配置目录并拒绝写入仓库；Rust/前端/E2E 测试全部改用测试密钥签发清单，并覆盖篡改字段、未签名、错误公钥等拒绝路径。
+
+### Windows 代码签名
+
+- **构建与发布流水线签名**：Tauri `bundle.windows.signCommand` 在打包可执行文件与 NSIS 安装包时自动调用 `tooling/sign-windows.mjs`，使用 `signtool` 做 SHA-256 Authenticode 签名并加 RFC 3161 时间戳；`pnpm ship` 构建前设置 `MDLEAF_REQUIRE_SIGNING=1`，构建后复验便携版可执行文件签名并对安装包签名/复验，无签名凭据时正式发布直接失败。
+- **凭据配置与自签名限制**：支持 Windows 证书存储（`MDLEAF_SIGN_CERT_THUMBPRINT`）与 PFX（`MDLEAF_SIGN_PFX` + 密码）两种正式证书；本机暂无 CA 代码签名证书，已通过 `tooling/generate-windows-cert.mjs`（`pnpm windows:cert`）生成自签名证书完成流水线签名。自签名仅用于验证产物完整性，不消除 SmartScreen 提示，取得正式 OV/EV 证书或云签名后替换凭据重新发布即可。
+
 ## 1.2.2（2026-12-19）
 
 ### 安全加固
