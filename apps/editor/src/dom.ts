@@ -404,3 +404,22 @@ export const licenseDeviceName: HTMLParagraphElement =
   byId<HTMLParagraphElement>('license-device-name');
 export const licenseDevicesNote: HTMLParagraphElement =
   byId<HTMLParagraphElement>('license-devices-note');
+export const updateBanner: HTMLDivElement = byId<HTMLDivElement>('update-banner');
+export const updateBannerText: HTMLSpanElement = byId<HTMLSpanElement>('update-banner-text');
+export const updateBannerDownload: HTMLButtonElement =
+  byId<HTMLButtonElement>('update-banner-download');
+export const updateBannerIgnore: HTMLButtonElement =
+  byId<HTMLButtonElement>('update-banner-ignore');
+export const updateCurrentVersion: HTMLParagraphElement =
+  byId<HTMLParagraphElement>('update-current-version');
+export const updateStatusNote: HTMLParagraphElement =
+  byId<HTMLParagraphElement>('update-status-note');
+export const updateLastChecked: HTMLParagraphElement =
+  byId<HTMLParagraphElement>('update-last-checked');
+export const updateCheckButton: HTMLButtonElement = byId<HTMLButtonElement>('update-check');
+export const updateDownloadButton: HTMLButtonElement = byId<HTMLButtonElement>('update-download');
+export const updatePortableButton: HTMLButtonElement = byId<HTMLButtonElement>('update-portable');
+export const updateDismissButton: HTMLButtonElement = byId<HTMLButtonElement>('update-dismiss');
+export const updateMessage: HTMLParagraphElement = byId<HTMLParagraphElement>('update-message');
+export const updateNotesWrap: HTMLDivElement = byId<HTMLDivElement>('update-notes-wrap');
+export const updateNotes: HTMLPreElement = byId<HTMLPreElement>('update-notes');

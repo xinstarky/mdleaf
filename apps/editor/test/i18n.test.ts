@@ -534,6 +534,7 @@ describe('i18n', () => {
       'Markdown & preview',
       'Translation & AI',
       'License',
+      'Updates',
     ]);
     expect(dialog?.querySelector('.settings-nav')?.getAttribute('aria-label')).toBe(
       'Settings categories',
@@ -611,6 +612,34 @@ describe('i18n', () => {
     );
     expect(t('授权码格式不正确')).toBe('Invalid license key format');
     expect(t('请输入正确的邮箱')).toBe('Enter a valid email address');
+  });
+
+  it('更新面板与更新提示文案有英文映射并随静态界面翻译', () => {
+    const body = /<body[^>]*>([\s\S]*)<\/body>/iu.exec(indexHtml)?.[1] ?? '';
+    document.body.innerHTML = body.replace(/<(link|script)\b[^>]*>/giu, '');
+
+    setUiLanguage('en');
+    translateStaticDom();
+
+    const panel = document.getElementById('settings-panel-update');
+    expect(panel?.querySelector('h3')?.textContent).toBe('Software updates');
+    expect(document.getElementById('update-banner-download')?.textContent).toBe('Download update');
+    expect(document.getElementById('update-banner-ignore')?.textContent).toBe('Skip this version');
+    expect(document.getElementById('update-check')?.textContent).toBe('Check for updates');
+    const toggle = panel?.querySelector('.switch-row .switch-copy strong');
+    expect(toggle?.textContent).toBe('Check for updates automatically');
+    expect(panel?.querySelector('#update-notes-wrap .update-notes-title')?.textContent).toBe(
+      "What's new",
+    );
+    expect(t('更新')).toBe('Updates');
+    expect(t('发现新版本 v{version}', { version: '1.2.0' })).toBe('New version available: v1.2.0');
+    expect(t('已是最新版本')).toBe('You are on the latest version');
+    expect(t('检查更新失败：{error}', { error: t('请求超时') })).toBe(
+      'Update check failed: Request timed out',
+    );
+    expect(t('{label}（{size}）', { label: t('下载安装包'), size: '12.0 MB' })).toBe(
+      'Download installer (12.0 MB)',
+    );
   });
 
   it('首次启动试用对话框静态文案与动态文案有英文映射', () => {

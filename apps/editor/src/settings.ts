@@ -56,6 +56,7 @@ export interface Settings {
   alwaysOnTop: boolean;
   closeToTray: boolean;
   autosave: boolean;
+  checkUpdates: boolean;
   lineNumbers: boolean;
   spellcheck: boolean;
   snippets: boolean;
@@ -94,6 +95,7 @@ export const DEFAULT_SETTINGS: Settings = {
   alwaysOnTop: false,
   closeToTray: false,
   autosave: false,
+  checkUpdates: true,
   lineNumbers: true,
   spellcheck: false,
   snippets: true,
@@ -164,6 +166,7 @@ function normalize(raw: unknown): Settings {
     alwaysOnTop: asBool(value.alwaysOnTop, DEFAULT_SETTINGS.alwaysOnTop),
     closeToTray: asBool(value.closeToTray, DEFAULT_SETTINGS.closeToTray),
     autosave: asBool(value.autosave, DEFAULT_SETTINGS.autosave),
+    checkUpdates: asBool(value.checkUpdates, DEFAULT_SETTINGS.checkUpdates),
     lineNumbers: asBool(value.lineNumbers, DEFAULT_SETTINGS.lineNumbers),
     spellcheck: asBool(value.spellcheck, DEFAULT_SETTINGS.spellcheck),
     snippets: asBool(value.snippets, DEFAULT_SETTINGS.snippets),

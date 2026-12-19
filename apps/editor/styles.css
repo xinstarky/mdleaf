@@ -6957,6 +6957,66 @@ body.presenting {
   margin-top: 14px;
 }
 
+.update-banner {
+  border-bottom-color: color-mix(in srgb, var(--accent) 35%, var(--line));
+  background: color-mix(in srgb, var(--accent) 10%, var(--surface));
+  color: var(--accent);
+}
+
+.update-status .license-status-text {
+  color: var(--fg);
+}
+
+.update-status .license-status-note[data-state="available"] {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.update-status .license-status-note[data-state="error"] {
+  color: var(--danger);
+}
+
+.update-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.update-actions .btn:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.update-notes-wrap {
+  margin-top: 16px;
+}
+
+.update-notes-title {
+  margin: 0;
+  color: var(--fg-muted);
+  font-size: 12px;
+  font-weight: 650;
+  letter-spacing: 0.02em;
+}
+
+.update-notes {
+  max-height: 240px;
+  margin: 8px 0 0;
+  padding: 10px 12px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface-2);
+  color: var(--fg-muted);
+  font-family: inherit;
+  font-size: 12px;
+  line-height: 1.65;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 .license-readonly .cm-content {
   cursor: default;
 }

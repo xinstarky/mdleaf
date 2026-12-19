@@ -230,6 +230,14 @@
     </div>
   </div>
 
+  <div id="update-banner" class="license-banner update-banner" role="status" hidden>
+    <span id="update-banner-text" class="license-banner-text"></span>
+    <div class="license-banner-actions">
+      <button type="button" id="update-banner-download" class="btn primary small">下载更新</button>
+      <button type="button" id="update-banner-ignore" class="btn ghost small">忽略此版本</button>
+    </div>
+  </div>
+
   <main class="shell" id="shell">
     <aside id="outline-panel" class="outline-panel" aria-label="文档大纲">
       <section id="workspace-panel" class="workspace-panel" hidden>
@@ -406,6 +414,10 @@
                     <button type="button" class="settings-tab" role="tab" id="settings-tab-license" aria-selected="false" aria-controls="settings-panel-license" tabindex="-1" data-settings-tab="license">
             <span data-icon="key" data-icon-size="15"></span>
             <span class="settings-tab-label">许可</span>
+          </button>
+          <button type="button" class="settings-tab" role="tab" id="settings-tab-update" aria-selected="false" aria-controls="settings-panel-update" tabindex="-1" data-settings-tab="update">
+            <span data-icon="refresh" data-icon-size="15"></span>
+            <span class="settings-tab-label">更新</span>
           </button>
         </nav>
         <div class="sheet-body settings-panels">
@@ -825,6 +837,33 @@
               <div class="license-device-info">
                 <p class="setting-hint" id="license-device-name"></p>
                 <p class="setting-hint" id="license-devices-note"></p>
+              </div>
+            </section>
+          </section>
+
+          <section class="settings-panel" role="tabpanel" id="settings-panel-update" aria-labelledby="settings-tab-update" data-settings-panel="update" hidden>
+            <section class="setting-group">
+              <h3>版本更新</h3>
+              <div class="license-status update-status">
+                <p id="update-current-version" class="license-status-text"></p>
+                <p id="update-status-note" class="license-status-note"></p>
+                <p id="update-last-checked" class="license-status-meta"></p>
+              </div>
+              <label class="switch-row">
+                <span class="switch-copy"><strong>自动检查更新</strong><small>启动时及每 24 小时最多检查一次新版本，仅读取版本信息，不会自动下载或安装</small></span>
+                <input type="checkbox" data-setting="checkUpdates" />
+                <span class="switch" aria-hidden="true"></span>
+              </label>
+              <div class="update-actions">
+                <button type="button" id="update-check" class="btn primary">检查更新</button>
+                <button type="button" id="update-download" class="btn ghost" hidden>下载安装包</button>
+                <button type="button" id="update-portable" class="btn ghost" hidden>下载便携版</button>
+                <button type="button" id="update-dismiss" class="btn ghost" hidden>忽略此版本</button>
+              </div>
+              <p id="update-message" class="license-message" role="status" hidden></p>
+              <div id="update-notes-wrap" class="update-notes-wrap" hidden>
+                <h4 class="update-notes-title">更新内容</h4>
+                <pre id="update-notes" class="update-notes"></pre>
               </div>
             </section>
           </section>

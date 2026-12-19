@@ -1,6 +1,6 @@
 {
   "name": "@mdleaf/editor",
-  "version": "1.1.19",
+  "version": "1.1.20",
   "description": "Split-pane Markdown editor with live preview built on the Mdleaf kernel",
   "license": "UNLICENSED",
   "author": "xinstarky",

@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { isIP } from 'node:net';
 import { defineConfig } from 'tsdown';
 
@@ -39,6 +40,46 @@ function resolveLicenseApiUrl(): string {
   throw new Error('MDLEAF_LICENSE_API_URL 必须使用 HTTPS（仅本机回环地址允许 http://）');
 }
 
+/**
+ * 更新清单地址：MDLEAF_UPDATE_API_URL 未设置时跟随授权服务域名
+ * （<MDLEAF_LICENSE_API_URL>/updates/latest.json）；校验规则与授权地址一致。
+ */
+function resolveUpdateApiUrl(licenseApiUrl: string): string {
+  const raw = (process.env.MDLEAF_UPDATE_API_URL ?? '').trim().replace(/\/+$/u, '');
+  if (raw === '') {
+    return licenseApiUrl === '' ? '' : `${licenseApiUrl}/updates/latest.json`;
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(raw);
+  } catch {
+    throw new Error(`MDLEAF_UPDATE_API_URL 不是合法 URL：${raw}`);
+  }
+  const host = parsed.hostname.replace(/^\[|\]$/gu, '');
+  if (parsed.protocol === 'https:') {
+    if (isIP(host) !== 0 && !isLoopbackHost(host)) {
+      throw new Error(
+        'MDLEAF_UPDATE_API_URL 不能使用裸 IP：受信任证书通常签发给域名，请填写如 https://license.example.com/updates/latest.json 的正式地址',
+      );
+    }
+    return raw;
+  }
+  if (parsed.protocol === 'http:' && isLoopbackHost(host)) return raw;
+  throw new Error('MDLEAF_UPDATE_API_URL 必须使用 HTTPS（仅本机回环地址允许 http://）');
+}
+
+function resolveAppVersion(): string {
+  const raw: unknown = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8'));
+  const version =
+    typeof raw === 'object' && raw !== null ? (raw as { version?: unknown }).version : undefined;
+  if (typeof version !== 'string' || version.trim() === '') {
+    throw new Error('无法从 apps/editor/package.json 读取版本号');
+  }
+  return version.trim();
+}
+
+const licenseApiUrl = resolveLicenseApiUrl();
+
 export default defineConfig({
   entry: ['src/main.ts'],
   format: ['esm'],
@@ -51,7 +92,9 @@ export default defineConfig({
   platform: 'browser',
   target: 'es2022',
   define: {
-    __MDLEAF_LICENSE_API_URL__: JSON.stringify(resolveLicenseApiUrl()),
+    __MDLEAF_LICENSE_API_URL__: JSON.stringify(licenseApiUrl),
+    __MDLEAF_UPDATE_API_URL__: JSON.stringify(resolveUpdateApiUrl(licenseApiUrl)),
+    __MDLEAF_APP_VERSION__: JSON.stringify(resolveAppVersion()),
   },
   // 浏览器产物：workspace 依赖与 CodeMirror / KaTeX / highlight.js 全部打进单文件
   deps: {

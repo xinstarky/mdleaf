@@ -33,9 +33,9 @@ pnpm version:check         # 发布前检查
 
 仓库附带 Gitea Actions 检查工作流（`.gitea/workflows/ci.yml`），但自动发布不使用远程工作流，发布统一在本地通过 `pnpm ship` 完成：
 
-`pnpm ship "说明"` 会执行 lint / typecheck / test / test:e2e / check:specs / no-dom / knip / check:audit / 版本检查、重新生成 `THIRD-PARTY-NOTICES.md`、Rust fmt / clippy / test，然后构建 Tauri release（含 NSIS 安装包）、同步根目录 `mdleaf.exe`、提交、推送 `main` 与 `vX.Y.Z` 标签到本地 Gitea 的 `origin`（`ssh://git@127.0.0.1:2222/xinstarky/mdleaf.git`），并在推送后自动创建/更新 Gitea Release，上传 `mdleaf.exe`、与当前版本对应的 NSIS 安装包、`LICENSE`、`THIRD-PARTY-NOTICES.md` 与 `SHA256SUMS.txt`（旧版本安装包会被忽略），并自动清理不在本次产物清单中的旧 Release 附件。
+`pnpm ship "说明"` 会执行 lint / typecheck / test / test:e2e / check:specs / no-dom / knip / check:audit / 版本检查、重新生成 `THIRD-PARTY-NOTICES.md`、Rust fmt / clippy / test，然后构建 Tauri release（含 NSIS 安装包）、同步根目录 `mdleaf.exe`、提交、推送 `main` 与 `vX.Y.Z` 标签到本地 Gitea 的 `origin`（`ssh://git@127.0.0.1:2222/xinstarky/mdleaf.git`），并在推送后自动创建/更新 Gitea Release，上传 `mdleaf.exe`、与当前版本对应的 NSIS 安装包、`LICENSE`、`THIRD-PARTY-NOTICES.md` 与 `SHA256SUMS.txt`（旧版本安装包会被忽略），并自动清理不在本次产物清单中的旧 Release 附件；最后把当前版本的安装包、便携版与 `latest.json` 更新清单发布到更新服务。
 
-`--skip-build` 跳过桌面端构建与附件上传，仍更新 Release 说明（从 `CHANGELOG.md` 提取对应版本段落），照常执行检查、提交与推送，适合只改文档或脚本时使用；本地存在已构建的 release 可执行文件时也会同步 `mdleaf.exe`，干净工作区则跳过这一步。
+`--skip-build` 跳过桌面端构建与附件上传，仍更新 Release 说明（从 `CHANGELOG.md` 提取对应版本段落），照常执行检查、提交与推送，适合只改文档或脚本时使用；本地存在已构建的 release 可执行文件时也会同步 `mdleaf.exe`，干净工作区则跳过这一步。`--skip-updates` 跳过更新清单发布（例如服务器暂时不可达），构建与 Release 仍照常完成，之后可单独补发。
 
 构建发布产物前必须设置授权服务地址（否则 `pnpm ship` 直接失败，避免把无法激活的客户端发出去）：
 
@@ -43,7 +43,17 @@ pnpm version:check         # 发布前检查
 export MDLEAF_LICENSE_API_URL=https://license.你的域名   # 必须是域名 + HTTPS，不能是裸 IP
 ```
 
-本地/CI 的普通 `pnpm build` 未设置该变量时仍会成功，但构建产物不包含授权地址，只用于测试。
+更新清单地址默认跟随授权服务域名（`<MDLEAF_LICENSE_API_URL>/updates/latest.json`），如需单独指定可设置 `MDLEAF_UPDATE_API_URL`（同样必须是域名 + HTTPS，不能是裸 IP），构建时会注入客户端。本地/CI 的普通 `pnpm build` 未设置该变量时仍会成功，但构建产物不包含授权地址与更新地址，只用于测试。
+
+### 更新清单发布（`publish-updates.mjs`）
+
+`pnpm ship` 在 Release 之后调用 `node tooling/publish-updates.mjs --tag vX.Y.Z`，把 `Mdleaf_X.Y.Z_x64-setup.exe`、便携版 `mdleaf-X.Y.Z.exe` 与 `latest.json` 上传到授权服务器（默认 `root@mdleaf.xinstarky.cn:/var/www/mdleaf-updates`，由 Nginx 以 `https://mdleaf.xinstarky.cn/updates/` 静态提供）：
+
+- 清单只包含版本号、发布时间、`CHANGELOG.md` 对应版本段落的更新说明，以及安装包 / 便携版的 HTTPS 下载地址、大小与 SHA-256；
+- 服务器需预先配置免密 SSH 登录（把本机 `~/.ssh/id_ed25519.pub` 写入 `/root/.ssh/authorized_keys`）；脚本不保存任何密码或令牌；
+- 可用 `MDLEAF_UPDATE_HOST`、`MDLEAF_UPDATE_DIR`、`MDLEAF_UPDATE_PUBLIC_URL`、`MDLEAF_UPDATE_SSH_KEY` 覆盖默认值；`--skip-upload` 只生成并打印清单；
+- 服务器不可达时 `pnpm ship --skip-updates` 可先完成其余发布，恢复后单独执行 `pnpm publish:updates --tag vX.Y.Z` 补发；
+- 验证：`curl https://mdleaf.xinstarky.cn/updates/latest.json` 应返回当前版本清单，安装包链接可下载且 SHA-256 与清单一致。
 
 提交阶段只暂存已跟踪文件的改动，以及源码 / 文档 / 脚本白名单目录下的新文件；`promo/`、`*.miora` 等未列入白名单的未跟踪文件会给出警告并跳过，避免把素材或本机文件误提交。
 
@@ -79,7 +89,7 @@ pnpm --filter @mdleaf/desktop exec tauri build --bundles nsis
 - 签名后再生成 `SHA256SUMS.txt`，保证校验和对应最终产物；
 - 不要把证书、密码或私钥提交到仓库。
 
-自动更新（Tauri updater）需要单独的签名密钥与更新地址。
+当前客户端只检查更新并跳转下载安装包 / 便携版，不自动下载或安装；如需后续接入 Tauri updater 自动安装，需要单独的签名密钥与更新地址。
 
 ## 发布检查清单
 
@@ -93,6 +103,7 @@ pnpm --filter @mdleaf/desktop exec tauri build --bundles nsis
 - [ ] 在干净的 Windows 10/11 虚拟机上安装、打开、保存、卸载
 - [ ] 验证 `.md` 文件关联与单实例（安装包）
 - [ ] 检查 `SHA256SUMS.txt` 与计划交付的安装包 / 便携版一致
+- [ ] `curl https://mdleaf.xinstarky.cn/updates/latest.json` 返回当前版本且下载链接可访问
 - [ ] 交付说明（购买平台页面）包含变更、已知问题和签名状态
 
 ## 本地 Gitea 位置与备份

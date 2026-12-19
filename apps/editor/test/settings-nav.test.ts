@@ -178,9 +178,10 @@ describe('设置弹窗结构', () => {
       'markdown',
       'translation',
       'license',
+      'update',
     ]);
-    expect(tabs).toHaveLength(6);
-    expect(panels).toHaveLength(6);
+    expect(tabs).toHaveLength(7);
+    expect(panels).toHaveLength(7);
     for (const tab of tabs) {
       expect(tab.getAttribute('type')).toBe('button');
       expect(tab.querySelector('[data-icon]')).not.toBeNull();
@@ -250,6 +251,14 @@ describe('设置弹窗结构', () => {
         '#license-buy-link',
         '#license-buy-hint',
       ],
+      update: [
+        '#update-current-version',
+        '#update-status-note',
+        '#update-check',
+        '#update-download',
+        '#update-notes',
+        '[data-setting="checkUpdates"]',
+      ],
     };
     for (const [key, selectors] of Object.entries(groups)) {
       const panel = dialog?.querySelector(`[data-settings-panel="${key}"]`);
@@ -259,17 +268,24 @@ describe('设置弹窗结构', () => {
     }
   });
 
-  it('许可分类位于最后，tab 与 panel 对应且控件位于许可面板内', () => {
+  it('许可与更新分类位于最后，tab 与 panel 对应且控件位于许可面板内', () => {
     loadPage();
     const dialog = document.getElementById('settings-dialog');
     const tabs = [...(dialog?.querySelectorAll<HTMLButtonElement>('[data-settings-tab]') ?? [])];
-    expect(tabs.at(-1)?.dataset.settingsTab).toBe('license');
-    const licenseTab = tabs.at(-1);
+    expect(tabs.at(-2)?.dataset.settingsTab).toBe('license');
+    const licenseTab = tabs.at(-2);
     expect(licenseTab?.id).toBe('settings-tab-license');
     expect(licenseTab?.getAttribute('aria-controls')).toBe('settings-panel-license');
     expect(licenseTab?.getAttribute('aria-selected')).toBe('false');
     expect(licenseTab?.querySelector('[data-icon="key"]')).not.toBeNull();
     expect(licenseTab?.querySelector('.settings-tab-label')?.textContent).toBe('许可');
+
+    const updateTab = tabs.at(-1);
+    expect(updateTab?.dataset.settingsTab).toBe('update');
+    expect(updateTab?.id).toBe('settings-tab-update');
+    expect(updateTab?.getAttribute('aria-controls')).toBe('settings-panel-update');
+    expect(updateTab?.querySelector('[data-icon="refresh"]')).not.toBeNull();
+    expect(updateTab?.querySelector('.settings-tab-label')?.textContent).toBe('更新');
 
     const licensePanel = document.getElementById('settings-panel-license');
     expect(licensePanel?.getAttribute('role')).toBe('tabpanel');

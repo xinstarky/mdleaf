@@ -20,13 +20,14 @@ const pnpm = process.platform === 'win32' ? 'pnpm.cmd' : 'pnpm';
 // pnpm 会把 `--` 原样传给脚本，先过滤掉，避免进入提交说明
 const args = process.argv.slice(2).filter((arg) => arg !== '--');
 const skipBuild = args.includes('--skip-build');
+const skipUpdates = args.includes('--skip-updates');
 const message = args
-  .filter((arg) => arg !== '--skip-build')
+  .filter((arg) => arg !== '--skip-build' && arg !== '--skip-updates')
   .join(' ')
   .trim();
 
 if (message === '') {
-  console.error('用法: pnpm ship "提交说明" [--skip-build]');
+  console.error('用法: pnpm ship "提交说明" [--skip-build] [--skip-updates]');
   process.exit(1);
 }
 
@@ -269,8 +270,19 @@ if (skipBuild) {
   run(process.execPath, ['tooling/release-gitea.mjs', '--tag', tag]);
 }
 
+if (skipBuild || skipUpdates) {
+  console.log(
+    skipBuild ? '→ 跳过发布更新清单（--skip-build）' : '→ 跳过发布更新清单（--skip-updates）',
+  );
+} else {
+  console.log('→ 发布更新清单与安装包到更新服务');
+  run(process.execPath, ['tooling/publish-updates.mjs', '--tag', tag]);
+}
+
 console.log(
   skipBuild
     ? '\n完成：已检查、跳过桌面构建与附件上传、提交、打标签、推送到本地 Gitea（origin）并更新 Release 说明。'
-    : '\n完成：已检查、构建、同步 mdleaf.exe、提交、打标签、推送到本地 Gitea（origin）并创建/更新 Release 与附件。',
+    : skipUpdates
+      ? '\n完成：已检查、构建、同步 mdleaf.exe、提交、打标签、推送到本地 Gitea（origin）并创建/更新 Release 与附件（跳过更新清单发布）。'
+      : '\n完成：已检查、构建、同步 mdleaf.exe、提交、打标签、推送到本地 Gitea（origin）、创建/更新 Release 与附件，并发布更新清单到更新服务。',
 );

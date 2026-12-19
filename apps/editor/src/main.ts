@@ -386,6 +386,20 @@ import {
   ttsPause,
   ttsStatus,
   ttsStop,
+  updateBanner,
+  updateBannerDownload,
+  updateBannerIgnore,
+  updateBannerText,
+  updateCheckButton,
+  updateCurrentVersion,
+  updateDismissButton,
+  updateDownloadButton,
+  updateLastChecked,
+  updateMessage,
+  updateNotes,
+  updateNotesWrap,
+  updatePortableButton,
+  updateStatusNote,
   viewButtons,
   windowClose,
   windowMaximize,
@@ -544,6 +558,15 @@ import {
   setCachedTranslation,
   translationCacheSignature,
 } from './translation-cache.js';
+import {
+  APP_VERSION,
+  createUpdateManager,
+  formatReleaseNotes,
+  UPDATE_FEED_URL,
+  type UpdateAsset,
+  type UpdateCheckResult,
+  type UpdateManifest,
+} from './update.js';
 import { createWindowControls } from './window-controls.js';
 import {
   createWorkspaceController,
@@ -576,6 +599,13 @@ const initialLicenseState: LicenseState = await licenseController.init();
 let licensePanel: LicensePanel | null = null;
 let settingsNav: SettingsNavController | null = null;
 
+const updateManager = createUpdateManager({
+  currentVersion: APP_VERSION,
+  feedUrl: UPDATE_FEED_URL,
+});
+let updateChecking = false;
+let updateResult: UpdateCheckResult | null = null;
+
 /** 导出文档使用的语言标记：英文界面输出 en，其余按中文处理 */
 function exportLanguage(): string {
   return uiLanguage() === 'en' ? 'en' : 'zh-CN';
@@ -607,6 +637,152 @@ function requireLicense(): boolean {
   if (!isLicenseLocked()) return true;
   showLicenseRequired();
   return false;
+}
+
+/* ---------------- 版本更新 ---------------- */
+
+function formatUpdateTime(ms: number): string {
+  try {
+    const date = new Date(ms);
+    if (Number.isNaN(date.getTime())) return '';
+    const pad = (value: number): string => String(value).padStart(2, '0');
+    return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+  } catch {
+    return '';
+  }
+}
+
+function formatAssetSize(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '';
+  if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  if (bytes >= 1024) return `${Math.round(bytes / 1024)} KB`;
+  return `${bytes} B`;
+}
+
+function updateErrorLabel(code: string): string {
+  if (code === 'timeout') return t('请求超时');
+  if (code === 'network') return t('网络连接失败');
+  if (code === 'invalid_response') return t('更新服务返回的数据无效');
+  const httpMatch = /^http_(\d+)$/u.exec(code);
+  if (httpMatch !== null) return t('服务器返回 HTTP {status}', { status: httpMatch[1] ?? '' });
+  return code;
+}
+
+function setUpdateMessage(text: string, tone: 'success' | 'error' | 'warning'): void {
+  updateMessage.textContent = text;
+  updateMessage.dataset.tone = tone;
+  updateMessage.hidden = text === '';
+}
+
+function clearUpdateMessage(): void {
+  updateMessage.textContent = '';
+  delete updateMessage.dataset.tone;
+  updateMessage.hidden = true;
+}
+
+function updateDownloadLabel(label: string, asset: UpdateAsset): string {
+  const size = formatAssetSize(asset.size);
+  return size === '' ? label : t('{label}（{size}）', { label, size });
+}
+
+function syncUpdateUI(): void {
+  const available = updateManager.getAvailableUpdate();
+  updateCurrentVersion.textContent = t('当前版本：v{version}', { version: APP_VERSION });
+  const last = updateManager.lastCheckedAt();
+  updateLastChecked.textContent =
+    last > 0 ? t('上次检查：{time}', { time: formatUpdateTime(last) }) : t('尚未检查更新');
+  let note: string;
+  let tone: 'available' | 'idle' | 'error' = 'idle';
+  if (updateChecking) {
+    note = t('正在检查更新…');
+  } else if (available !== null) {
+    note = t('发现新版本 v{version}', { version: available.version });
+    tone = 'available';
+  } else if (updateResult?.status === 'up-to-date') {
+    note = t('已是最新版本');
+  } else if (updateResult?.status === 'error') {
+    note = t('检查更新失败，请稍后重试');
+    tone = 'error';
+  } else if (updateResult?.status === 'unconfigured') {
+    note = t('当前版本未配置更新服务地址');
+    tone = 'error';
+  } else {
+    note = t('检查更新可获取最新版本与更新说明');
+  }
+  updateStatusNote.textContent = note;
+  updateStatusNote.dataset.state = tone;
+  updateCheckButton.disabled = updateChecking;
+  updateCheckButton.textContent = updateChecking ? t('检查中…') : t('检查更新');
+  updateDownloadButton.hidden = available === null;
+  updatePortableButton.hidden = available?.portable === undefined;
+  updateDismissButton.hidden = available === null;
+  if (available !== null) {
+    updateDownloadButton.textContent = updateDownloadLabel(t('下载安装包'), available.installer);
+    if (available.portable !== undefined) {
+      updatePortableButton.textContent = updateDownloadLabel(t('下载便携版'), available.portable);
+    }
+    const notes = formatReleaseNotes(available.notes);
+    updateNotes.textContent = notes;
+    updateNotesWrap.hidden = notes === '';
+  } else {
+    updateNotes.textContent = '';
+    updateNotesWrap.hidden = true;
+  }
+  const showBanner = available !== null && !updateManager.isDismissed(available.version);
+  updateBanner.hidden = !showBanner;
+  updateBannerText.textContent =
+    showBanner && available !== null
+      ? t('发现新版本 v{version}', { version: available.version })
+      : '';
+}
+
+function openUpdateAsset(asset: UpdateAsset): void {
+  void openExternal(asset.url).catch((error: unknown) => {
+    toast(t('打开下载链接失败：{error}', { error: errorMessage(error) }), 'error', 4200);
+  });
+}
+
+async function runUpdateCheck(manual: boolean): Promise<void> {
+  if (updateChecking) return;
+  updateChecking = true;
+  if (manual) clearUpdateMessage();
+  syncUpdateUI();
+  let result: UpdateCheckResult;
+  try {
+    result = await updateManager.check();
+  } catch {
+    result = { status: 'error', currentVersion: APP_VERSION, error: 'network' };
+  } finally {
+    updateChecking = false;
+  }
+  updateResult = result;
+  if (manual) {
+    if (result.status === 'available') {
+      toast(t('发现新版本 v{version}', { version: result.manifest.version }), 'success');
+    } else if (result.status === 'up-to-date') {
+      toast(t('已是最新版本'), 'success');
+    } else if (result.status === 'unconfigured') {
+      const message = t('当前版本未配置更新服务地址');
+      setUpdateMessage(message, 'warning');
+      toast(message, 'warning', 3200);
+    } else {
+      const message = t('检查更新失败：{error}', { error: updateErrorLabel(result.error) });
+      setUpdateMessage(message, 'error');
+      toast(message, 'error', 4200);
+    }
+  }
+  syncUpdateUI();
+}
+
+async function autoCheckUpdates(): Promise<void> {
+  if (!settings.checkUpdates || updateChecking) return;
+  if (!updateManager.shouldAutoCheck()) return;
+  await runUpdateCheck(false);
+}
+
+function dismissUpdateVersion(manifest: UpdateManifest): void {
+  updateManager.dismiss(manifest.version);
+  syncUpdateUI();
 }
 
 let processor: Processor | null = null;
@@ -2769,6 +2945,9 @@ function applySettingChange(key: keyof Settings): void {
         if (dirty) scheduleAutosave();
       } else cancelAutosave();
       break;
+    case 'checkUpdates':
+      if (settings.checkUpdates) void autoCheckUpdates();
+      break;
     case 'view':
       setView(settings.view, false);
       break;
@@ -2896,6 +3075,7 @@ function syncSettingsUI(): void {
   updateBadges();
   refreshCustomCssStatus();
   licensePanel?.syncUI();
+  syncUpdateUI();
 }
 
 function syncMenuChecks(): void {
@@ -4412,6 +4592,7 @@ renderRecentList(recentList, recentFiles, inDesktop());
 updateFileName();
 translateStaticDom();
 licensePanel?.applyState(currentLicenseState());
+syncUpdateUI();
 if (initialTab.cursor !== undefined) editor.setCursor(initialTab.cursor);
 renderNow();
 captureHistoryForActive('auto');
@@ -4421,6 +4602,9 @@ statusBar.updateSaveState();
 void licensePanel?.revalidate();
 window.addEventListener('focus', () => void licensePanel?.revalidate());
 window.addEventListener('online', () => void licensePanel?.revalidate());
+window.setTimeout(() => void autoCheckUpdates(), 1200);
+window.addEventListener('focus', () => void autoCheckUpdates());
+window.addEventListener('online', () => void autoCheckUpdates());
 window.setInterval(() => {
   if (!document.hidden) void licensePanel?.revalidate();
 }, LICENSE_RECHECK_INTERVAL_MS);
@@ -4564,6 +4748,28 @@ recentList.addEventListener('click', (event) => {
   const path = item.dataset.recentPath;
   closePopovers();
   if (path !== undefined) void openPath(path);
+});
+
+updateBannerDownload.addEventListener('click', () => {
+  const available = updateManager.getAvailableUpdate();
+  if (available !== null) openUpdateAsset(available.installer);
+});
+updateBannerIgnore.addEventListener('click', () => {
+  const available = updateManager.getAvailableUpdate();
+  if (available !== null) dismissUpdateVersion(available);
+});
+updateCheckButton.addEventListener('click', () => void runUpdateCheck(true));
+updateDownloadButton.addEventListener('click', () => {
+  const available = updateManager.getAvailableUpdate();
+  if (available !== null) openUpdateAsset(available.installer);
+});
+updatePortableButton.addEventListener('click', () => {
+  const available = updateManager.getAvailableUpdate();
+  if (available?.portable !== undefined) openUpdateAsset(available.portable);
+});
+updateDismissButton.addEventListener('click', () => {
+  const available = updateManager.getAvailableUpdate();
+  if (available !== null) dismissUpdateVersion(available);
 });
 
 settingsButton.addEventListener('click', () => openSettings());
@@ -5366,6 +5572,15 @@ function paletteCommands(): readonly PaletteCommand[] {
       hint: 'Ctrl /',
       keywords: 'shortcuts keys',
       run: () => routeMenu('shortcuts'),
+    },
+    {
+      label: t('检查更新…'),
+      hint: '',
+      keywords: 'update upgrade version latest',
+      run: () => {
+        openSettings('update');
+        void runUpdateCheck(true);
+      },
     },
     { label: t('加粗'), hint: 'Ctrl B', keywords: 'bold', run: () => routeMenu('bold') },
     { label: t('斜体'), hint: 'Ctrl I', keywords: 'italic', run: () => routeMenu('italic') },
