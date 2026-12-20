@@ -4,9 +4,11 @@ import { decoratePreviewNodes, type PreviewOptions } from '../editor/preview.js'
 import { replacePreview } from '../editor/preview-patch.js';
 import { blockRemoteContentInHtml } from '../editor/remote-content.js';
 import type { Settings } from '../settings/settings.js';
+import type { SettingsPrompt } from '../settings/settings-prompt.js';
 import { previewEl } from '../shared/dom.js';
 import { t, uiLanguage } from '../shared/i18n.js';
 import { toast } from '../ui/toast.js';
+import { translationSetupPrompt } from './setup-prompt.js';
 import type { TranslateDialogOpenPreset, TranslateScope } from './translate-dialog.js';
 import {
   effectiveTargetLanguage,
@@ -53,7 +55,7 @@ export interface TranslateFlowDeps {
     action?: { label: string; run: () => void },
     tone?: 'danger' | 'info',
   ): void;
-  openSettings(): void;
+  promptSettings: SettingsPrompt;
   ensureSafeProcessor(): Processor;
   ensureTranslatedProcessor(): Processor;
   describeRenderError(error: unknown): string;
@@ -118,11 +120,7 @@ export function createTranslateFlow(deps: TranslateFlowDeps): TranslateFlow {
   }
 
   function promptTranslationSetup(): void {
-    deps.showNotice(
-      t('请先在设置中配置翻译服务（API 地址与模型）'),
-      { label: t('打开设置'), run: () => deps.openSettings() },
-      'info',
-    );
+    deps.promptSettings(translationSetupPrompt(translationConfig(), 'translation'));
   }
 
   function ensureTranslationConfigured(): boolean {

@@ -118,4 +118,45 @@ describe('settings-ui', () => {
     const menuRow = document.querySelector<HTMLElement>('[data-menu-check="gfm"]');
     if (menuRow !== null) expect(menuRow.dataset.checked).toBe('true');
   });
+
+  it('openSettings 激活指定分类、打开设置并把焦点移到翻译配置项', () => {
+    const settings = { ...DEFAULT_SETTINGS };
+    const { deps, ui } = makeUi(settings);
+    const dialog = document.getElementById('settings-dialog') as HTMLDialogElement;
+    const showModal = vi.fn(() => {
+      Object.defineProperty(dialog, 'open', { value: true, configurable: true });
+    });
+    Object.defineProperty(dialog, 'open', { value: false, configurable: true });
+    dialog.showModal = showModal;
+
+    ui.openSettings('translation', 'translateApiKey');
+    expect(deps.activateSettingsTab).toHaveBeenCalledWith('translation');
+    expect(showModal).toHaveBeenCalledTimes(1);
+    expect(document.activeElement).toBe(document.getElementById('translate-api-key'));
+
+    ui.openSettings('translation', 'translateBaseUrl');
+    expect(document.activeElement).toBe(document.getElementById('translate-base-url'));
+    ui.openSettings('translation', 'translateModel');
+    expect(document.activeElement).toBe(document.getElementById('translate-model'));
+    expect(deps.activateSettingsTab).toHaveBeenCalledTimes(3);
+  });
+
+  it('openSettings 不带 tab 或 focus 时保持兼容', () => {
+    const settings = { ...DEFAULT_SETTINGS };
+    const { deps, ui } = makeUi(settings);
+    const dialog = document.getElementById('settings-dialog') as HTMLDialogElement;
+    const showModal = vi.fn(() => {
+      Object.defineProperty(dialog, 'open', { value: true, configurable: true });
+    });
+    Object.defineProperty(dialog, 'open', { value: false, configurable: true });
+    dialog.showModal = showModal;
+
+    ui.openSettings();
+    expect(showModal).toHaveBeenCalledTimes(1);
+    expect(deps.activateSettingsTab).not.toHaveBeenCalled();
+
+    ui.openSettings('license');
+    expect(deps.activateSettingsTab).toHaveBeenCalledWith('license');
+    expect(showModal).toHaveBeenCalledTimes(1);
+  });
 });

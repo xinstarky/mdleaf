@@ -31,15 +31,38 @@ test('试用到期后显示只读横幅，拦截编辑、新建与保存，并�
   expect(await editor.textContent()).toBe(before);
 
   const tabCount = await page.locator('#tabbar .tab').count();
+  const confirm = page.locator('#confirm-dialog');
   await page.locator('[data-new-tab]').click();
-  await expect(page.locator('#toasts')).toContainText('试用已结束，请激活后继续使用');
+  await expect(confirm).toBeVisible();
+  await expect(confirm.locator('#confirm-title')).toHaveText('需要激活许可');
+  await expect(confirm.locator('#confirm-message')).toHaveText('试用已结束，请激活后继续使用');
+  await expect(confirm.locator('#confirm-ok')).toHaveText('打开设置');
   await expect(page.locator('#tabbar .tab')).toHaveCount(tabCount);
 
+  // 取消不打开设置，tab 数量不变
+  await confirm.locator('#confirm-cancel').click();
+  await expect(confirm).toBeHidden();
+  await expect(page.locator('#settings-dialog')).toBeHidden();
+  await expect(page.locator('#tabbar .tab')).toHaveCount(tabCount);
+
+  // 确认后打开设置并激活许可分类
+  await page.locator('[data-new-tab]').click();
+  await expect(confirm).toBeVisible();
+  await confirm.locator('#confirm-ok').click();
+  await expect(confirm).toBeHidden();
+  const dialog = page.locator('#settings-dialog');
+  await expect(dialog).toBeVisible();
+  await expect(dialog.locator('[data-settings-panel="license"]')).toBeVisible();
+  await dialog.locator('.sheet-foot button[value="close"]').click();
+  await expect(dialog).toBeHidden();
+
   await page.locator('#save-state').click();
-  await expect(page.locator('#toasts').last()).toContainText('试用已结束，请激活后继续使用');
+  await expect(confirm).toBeVisible();
+  await expect(confirm.locator('#confirm-message')).toHaveText('试用已结束，请激活后继续使用');
+  await confirm.locator('#confirm-cancel').click();
+  await expect(confirm).toBeHidden();
 
   await page.locator('#license-banner-activate').click();
-  const dialog = page.locator('#settings-dialog');
   await expect(dialog).toBeVisible();
   await expect(dialog.locator('[data-settings-panel="license"]')).toBeVisible();
   await expect(dialog.locator('#license-status-text')).toHaveText('试用已结束');

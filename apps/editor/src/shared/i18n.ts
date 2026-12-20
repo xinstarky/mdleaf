@@ -582,6 +582,17 @@ const EN: Record<string, string> = {
   '请先在设置中配置翻译服务（API 地址、模型与目标语言）':
     'Configure the translation service first (API address, model, and target language)',
   打开设置: 'Open settings',
+  '需要设置 API Key': 'API key required',
+  需要配置翻译服务: 'Translation setup required',
+  '需要配置 AI 服务': 'AI setup required',
+  '翻译需要使用 API Key，请先在设置中填写后再试。':
+    'Translation requires an API key. Add it in settings and try again.',
+  'AI 功能需要使用 API Key，请先在设置中填写后再试。':
+    'AI features require an API key. Add it in settings and try again.',
+  '请先在设置中完成翻译服务配置（缺少：{fields}）。':
+    'Complete the translation service setup in settings first (missing: {fields}).',
+  '请先在设置中完成翻译 / AI 服务配置（缺少：{fields}）。':
+    'Complete the translation / AI service setup in settings first (missing: {fields}).',
   '原文或目标语言已变化，译文可能已过期':
     'Source or target language changed; the translation may be outdated',
   已复制译文: 'Translation copied',
@@ -957,6 +968,7 @@ const EN: Record<string, string> = {
   '同意试用后可开始 {days} 天免费试用，也可以直接输入授权码激活。':
     'Agree to the trial to start your {days}-day free trial, or activate with a license key now.',
   请先同意试用或激活授权码: 'Agree to the trial or activate a license key first',
+  需要激活许可: 'License activation required',
   '已开始 {days} 天免费试用': 'Started your {days}-day free trial',
   '授权已失效，当前为只读模式': 'License inactive — read-only mode',
   授权已失效: 'License inactive',

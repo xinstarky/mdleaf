@@ -1,9 +1,10 @@
+import type { SettingsPrompt } from '../settings/settings-prompt.js';
 import { t } from '../shared/i18n.js';
-import { toast } from '../ui/toast.js';
 import type { LicenseState } from './license.js';
 
 export interface LicenseGateDeps {
   getPanelState(): LicenseState | null;
+  promptSettings: SettingsPrompt;
 }
 
 export interface LicenseGate {
@@ -25,15 +26,15 @@ export function createLicenseGate(initialState: LicenseState, deps: LicenseGateD
 
   function showLicenseRequired(): void {
     const status = currentLicenseState().status;
+    let message: string;
     if (status === 'pending') {
-      toast(t('请先同意试用或激活授权码'), 'warning', 2600);
-      return;
+      message = t('请先同意试用或激活授权码');
+    } else if (status === 'revoked') {
+      message = t('授权已失效，请重新激活后继续使用');
+    } else {
+      message = t('试用已结束，请激活后继续使用');
     }
-    if (status === 'revoked') {
-      toast(t('授权已失效，请重新激活后继续使用'), 'warning', 2600);
-      return;
-    }
-    toast(t('试用已结束，请激活后继续使用'), 'warning', 2600);
+    deps.promptSettings({ title: t('需要激活许可'), message, tab: 'license' });
   }
 
   function requireLicense(): boolean {

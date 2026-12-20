@@ -96,6 +96,7 @@ import {
   type ThemeTone,
 } from './settings/settings.js';
 import { createSettingsNav, type SettingsNavController } from './settings/settings-nav.js';
+import { createSettingsPrompt } from './settings/settings-prompt.js';
 import { createSettingsUi } from './settings/settings-ui.js';
 import { createSerialQueue } from './shared/async-queue.js';
 import {
@@ -538,6 +539,7 @@ const updatePanel = createUpdatePanel({
 
 const licenseGate = createLicenseGate(initialLicenseState, {
   getPanelState: () => licensePanel?.getState() ?? null,
+  promptSettings: (request) => promptOpenSettings(request),
 });
 const { currentLicenseState, isLicenseLocked, showLicenseRequired, requireLicense } = licenseGate;
 
@@ -926,6 +928,13 @@ const confirmPrompt = createConfirmDialog({
   cancelButton: confirmCancel,
 });
 
+const promptOpenSettings = createSettingsPrompt({
+  ask: (message, okText, title) => confirmPrompt.ask(message, okText, title),
+  isDialogOpen: () => confirmDialog.open,
+  openSettings: (tab, focus) => settingsUi.openSettings(tab, focus),
+  defer: (run) => window.setTimeout(run, 0),
+});
+
 const linkDialogBox = createLinkDialog({
   dialog: linkDialog,
   form: linkForm,
@@ -958,7 +967,7 @@ const translateFlow = createTranslateFlow({
   persistSettings: () => persistSettings(),
   syncSettingsUI: () => settingsUi.syncSettingsUI(),
   showNotice: (message, action, tone) => showNotice(message, action, tone),
-  openSettings: () => settingsUi.openSettings(),
+  promptSettings: promptOpenSettings,
   ensureSafeProcessor: () => renderController.ensureSafeProcessor(),
   ensureTranslatedProcessor: () => renderController.ensureTranslatedProcessor(),
   describeRenderError,
@@ -986,9 +995,8 @@ const translateFlow = createTranslateFlow({
 
 const aiFlow = createAiFlow({
   getSettings: () => settings,
-  isServiceConfigured: () => translationConfigured(translateFlow.translationConfig()),
-  showNotice: (message, action, tone) => showNotice(message, action, tone),
-  openSettings: () => settingsUi.openSettings(),
+  getTranslationConfig: () => translateFlow.translationConfig(),
+  promptSettings: promptOpenSettings,
   requireLicense: () => requireLicense(),
   getSelectedText: () => editor.getSelectedText(),
   getValue: () => editor.getValue(),
@@ -2646,6 +2654,7 @@ const exportFlows = createExportFlows({
   getKnowledgeRoot: () => knowledgeFlow.getRoot(),
   refreshKnowledgeIndex: () => knowledgeFlow.refreshKnowledgeIndex(),
   requireLicense: () => requireLicense(),
+  ensureTranslationConfigured: () => translateFlow.ensureTranslationConfigured(),
   getPreviewOptions: () => previewOptions(),
   renderMarkdownFragment: (markdown) => translateFlow.renderMarkdownFragment(markdown),
   renderMarkdownSafeFragment: (markdown) => translateFlow.renderMarkdownSafeFragment(markdown),

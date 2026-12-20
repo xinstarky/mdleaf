@@ -113,6 +113,7 @@ export interface ExportFlowsDeps {
   getKnowledgeRoot(): string | null;
   refreshKnowledgeIndex(): Promise<void>;
   requireLicense(): boolean;
+  ensureTranslationConfigured(): boolean;
   getPreviewOptions(): PreviewOptions;
   renderMarkdownFragment(markdown: string): string;
   renderMarkdownSafeFragment(markdown: string): string;
@@ -515,6 +516,7 @@ export function createExportFlows(deps: ExportFlowsDeps): ExportFlows {
     if (!deps.requireLicense()) return;
     const current = deps.getCurrentTranslation();
     if (current === null) {
+      if (!deps.ensureTranslationConfigured()) return;
       toast(t('请先在预览区切换到「译文」生成翻译后再导出'), 'info');
       return;
     }

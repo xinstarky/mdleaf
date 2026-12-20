@@ -6,9 +6,12 @@ import { DEFAULT_SETTINGS } from '../../src/settings/settings.js';
 function flowWith(overrides: Partial<AiFlowDeps> = {}) {
   const deps: AiFlowDeps = {
     getSettings: () => ({ ...DEFAULT_SETTINGS, aiPrompts: '' }),
-    isServiceConfigured: () => true,
-    showNotice: vi.fn(),
-    openSettings: vi.fn(),
+    getTranslationConfig: () => ({
+      baseUrl: 'https://api.example.com/v1',
+      apiKey: 'sk-test',
+      model: 'model',
+    }),
+    promptSettings: vi.fn(),
     requireLicense: () => true,
     getSelectedText: () => '',
     getValue: () => '',
@@ -88,17 +91,53 @@ describe('ai-flow', () => {
     flow.runAiWriting('polish');
     expect(openAiDialog).not.toHaveBeenCalled();
 
-    const showNotice = vi.fn();
-    const openSettings = vi.fn();
+    const promptSettings = vi.fn();
     const unconfigured = flowWith({
-      isServiceConfigured: () => false,
-      showNotice,
-      openSettings,
+      getTranslationConfig: () => ({
+        baseUrl: 'https://api.example.com/v1',
+        apiKey: '',
+        model: 'model',
+      }),
+      promptSettings,
     });
     expect(unconfigured.flow.ensureAiServiceConfigured()).toBe(false);
-    expect(showNotice).toHaveBeenCalledTimes(1);
-    showNotice.mock.calls[0]?.[1]?.run();
-    expect(openSettings).toHaveBeenCalledTimes(1);
+    expect(promptSettings).toHaveBeenCalledTimes(1);
+    expect(promptSettings).toHaveBeenCalledWith({
+      title: '需要设置 API Key',
+      message: 'AI 功能需要使用 API Key，请先在设置中填写后再试。',
+      tab: 'translation',
+      focus: 'translateApiKey',
+    });
+
+    const missingAllPrompt = vi.fn();
+    const missingAll = flowWith({
+      getTranslationConfig: () => ({ baseUrl: '', apiKey: '', model: '' }),
+      promptSettings: missingAllPrompt,
+    });
+    expect(missingAll.flow.ensureAiServiceConfigured()).toBe(false);
+    expect(missingAllPrompt).toHaveBeenCalledWith({
+      title: '需要配置 AI 服务',
+      message: '请先在设置中完成翻译 / AI 服务配置（缺少：API 地址、模型）。',
+      tab: 'translation',
+      focus: 'translateBaseUrl',
+    });
+  });
+
+  it('配置完整时不提示设置', () => {
+    const promptSettings = vi.fn();
+    const { flow } = flowWith({ promptSettings });
+    expect(flow.ensureAiServiceConfigured()).toBe(true);
+    expect(promptSettings).not.toHaveBeenCalled();
+    const local = flowWith({
+      getTranslationConfig: () => ({
+        baseUrl: 'http://127.0.0.1:11434/v1',
+        apiKey: '',
+        model: 'qwen3',
+      }),
+      promptSettings,
+    });
+    expect(local.flow.ensureAiServiceConfigured()).toBe(true);
+    expect(promptSettings).not.toHaveBeenCalled();
   });
 
   it('applyAiResult 与 openAiResultInNewTab 遵守许可门禁并使用文件名', async () => {

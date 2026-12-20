@@ -75,7 +75,7 @@ export interface SettingsUi {
   refreshCustomCssStatus(): void;
   syncSettingsUI(): void;
   syncMenuChecks(): void;
-  openSettings(tab?: string): void;
+  openSettings(tab?: string, focus?: keyof Settings): void;
   applyAllSettings(): void;
 }
 
@@ -290,10 +290,25 @@ export function createSettingsUi(deps: SettingsUiDeps): SettingsUi {
     }
   }
 
-  function openSettings(tab?: string): void {
+  function findSettingInput(focus: keyof Settings): HTMLInputElement | HTMLTextAreaElement | null {
+    const translateInput = translateSettingInputs.find(
+      (input) => input.dataset.translateSetting === focus,
+    );
+    if (translateInput !== undefined) return translateInput;
+    return settingInputs.find((input) => input.dataset.setting === focus) ?? null;
+  }
+
+  function openSettings(tab?: string, focus?: keyof Settings): void {
     if (tab !== undefined) deps.activateSettingsTab(tab);
     syncSettingsUI();
     if (!settingsDialog.open) settingsDialog.showModal();
+    if (focus === undefined) return;
+    const input = findSettingInput(focus);
+    if (input === null) return;
+    input.focus();
+    if (typeof input.scrollIntoView === 'function') {
+      input.scrollIntoView({ block: 'nearest' });
+    }
   }
 
   function applyAllSettings(): void {
