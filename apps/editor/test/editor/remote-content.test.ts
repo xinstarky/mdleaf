@@ -117,4 +117,57 @@ describe('remote-content', () => {
     expect(root.querySelector('meta')).toBeNull();
     expect(root.querySelector('img')?.getAttribute('src')).toBe('relative.png');
   });
+
+  it('移除含远程地址的 ping，保留仅含本地相对地址的 ping', () => {
+    const root = parse(
+      '<a id="remote" href="https://example.com" ping="https://tracker.example/p https://tracker.example/q">外链</a><a id="mixed" href="https://example.com" ping="/local/ping https://tracker.example/r">混合</a><a id="local" href="https://example.com" ping="/local/ping ./p2">本地</a><area id="area" ping="//tracker.example/a" />',
+    );
+    expect(root.querySelector('#remote')?.hasAttribute('ping')).toBe(false);
+    expect(root.querySelector('#mixed')?.hasAttribute('ping')).toBe(false);
+    expect(root.querySelector('#local')?.getAttribute('ping')).toBe('/local/ping ./p2');
+    expect(root.querySelector('#area')?.hasAttribute('ping')).toBe(false);
+  });
+
+  it('移除表单远程 action/formaction，保留本地相对 action', () => {
+    const root = parse(
+      '<form id="remote" action="https://evil.example/post"></form><form id="local" action="/submit"></form><form id="proto" action="//evil.example/post"></form><button id="btn" formaction="https://evil.example/post">提交</button><input id="inp" formaction="//evil.example/post" /><button id="btn-local" formaction="/local/post">本地</button>',
+    );
+    expect(root.querySelector('#remote')?.hasAttribute('action')).toBe(false);
+    expect(root.querySelector('#proto')?.hasAttribute('action')).toBe(false);
+    expect(root.querySelector('#local')?.getAttribute('action')).toBe('/submit');
+    expect(root.querySelector('#btn')?.hasAttribute('formaction')).toBe(false);
+    expect(root.querySelector('#inp')?.hasAttribute('formaction')).toBe(false);
+    expect(root.querySelector('#btn-local')?.getAttribute('formaction')).toBe('/local/post');
+  });
+
+  it('移除 link 的远程 imagesrcset，保留本地相对 imagesrcset', () => {
+    const root = parse(
+      '<link rel="preload" as="image" imagesrcset="https://evil.example/a.png 1x" /><link id="local" rel="preload" as="image" imagesrcset="local.png 1x" />',
+    );
+    expect(root.querySelector('link[rel="preload"]:not(#local)')?.hasAttribute('imagesrcset')).toBe(
+      false,
+    );
+    expect(root.querySelector('#local')?.getAttribute('imagesrcset')).toBe('local.png 1x');
+  });
+
+  it('移除 SVG script 的远程 src/href/xlink:href 引用', () => {
+    // happy-dom 的 HTML 解析器会丢弃连续多个 SVG <script>，逐个解析更贴近浏览器单标签行为
+    const href = parse('<svg><script href="https://evil.example/x.js"></script></svg>');
+    const xlink = parse('<svg><script xlink:href="https://evil.example/y.js"></script></svg>');
+    const src = parse('<svg><script src="https://evil.example/z.js"></script></svg>');
+    const local = parse('<svg><script href="/local.js"></script></svg>');
+    expect(href.querySelector('script')?.hasAttribute('href')).toBe(false);
+    expect(xlink.querySelector('script')?.hasAttribute('xlink:href')).toBe(false);
+    expect(src.querySelector('script')?.hasAttribute('src')).toBe(false);
+    expect(local.querySelector('script')?.getAttribute('href')).toBe('/local.js');
+  });
+
+  it('blockRemoteContentInHtml 快速路径对 ping/formaction 与实体编码值同样生效', () => {
+    const html = blockRemoteContentInHtml(
+      '<a ping="&#104;ttps://tracker.example/p">a</a><form action="&#104;ttps://evil.example/post"></form><button formaction="&#104;ttps://evil.example/post">b</button>',
+    );
+    expect(html).not.toMatch(/\sping="/u);
+    expect(html).not.toMatch(/\saction="/u);
+    expect(html).not.toMatch(/\sformaction="/u);
+  });
 });

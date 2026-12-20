@@ -1,7 +1,8 @@
 /**
  * 预览与各界面渲染结果的远程内容阻止：
  * 在 DOM 插入前移除 `http://`、`https://` 与协议相对地址的资源引用，
- * 覆盖 `<img>`、媒体/嵌入元素、SVG 资源元素以及内联样式中的外部 `url()`，
+ * 覆盖 `<img>`、媒体/嵌入元素、SVG 资源元素、会静默外发的 `ping`/表单目标/预加载
+ * 资源属性以及内联样式中的外部 `url()`，
  * 避免打开不受信任文档或模型输出时产生第三方请求（泄露 IP 与阅读时间）。
  *
  * 导出的 HTML / PDF / EPUB / 静态站点不经过这里，仍保留文档原始远程图片地址
@@ -37,18 +38,26 @@ function srcsetHasRemote(value: string): boolean {
   });
 }
 
+/** `ping` 是空格分隔的 URL 列表，只要其中任一地址指向远程主机就需要整体移除。 */
+function pingHasRemote(value: string): boolean {
+  return value.split(/\s+/u).some((entry) => entry !== '' && isRemoteResourceUrl(entry));
+}
+
 const RESOURCE_ATTRIBUTES: Record<string, readonly string[]> = {
   source: ['src', 'srcset'],
   video: ['src', 'poster'],
   audio: ['src'],
   track: ['src'],
-  input: ['src'],
+  input: ['src', 'formaction'],
+  button: ['formaction'],
+  form: ['action'],
   iframe: ['src'],
   frame: ['src'],
   embed: ['src'],
   object: ['data'],
-  link: ['href'],
-  script: ['src'],
+  link: ['href', 'imagesrcset'],
+  // SVG 内联脚本的 `<script href>` / `xlink:href` 同样会加载远程脚本
+  script: ['src', 'href', 'xlink:href'],
   image: ['href', 'xlink:href'],
   use: ['href', 'xlink:href'],
   feimage: ['href', 'xlink:href'],
@@ -122,11 +131,16 @@ function blockElement(element: Element, options: RemoteContentOptions): void {
   for (const name of attributes) {
     const value = element.getAttribute(name);
     if (value === null) continue;
-    if (name === 'srcset') {
+    if (name === 'srcset' || name === 'imagesrcset') {
       if (srcsetHasRemote(value)) element.removeAttribute(name);
     } else if (isRemoteResourceUrl(value)) {
       element.removeAttribute(name);
     }
+  }
+  // <a>/<area> 的 ping 会在点击时静默 POST 到列表中的每个地址
+  if (tag === 'a' || tag === 'area') {
+    const ping = element.getAttribute('ping');
+    if (ping !== null && pingHasRemote(ping)) element.removeAttribute('ping');
   }
   // background 属性在旧式 HTML 中可出现在任意元素上
   const background = element.getAttribute('background');
@@ -156,7 +170,7 @@ export function blockRemoteContent(
  * 触发条件，不能只匹配 URL 文本，否则会跳过清理让浏览器解码后发出远程请求。
  */
 const MAY_CONTAIN_REMOTE =
-  /https?:|\/\/|\\\\|<style\b|style\s*=|srcdoc|\bsrc\s*=|\bhref\s*=|\bsrcset\s*=|\bposter\s*=|\bbackground\s*=|\bdata\s*=|\bxlink:href\s*=|\burl\s*\(|@import|\burl\s*=/iu;
+  /https?:|\/\/|\\\\|<style\b|style\s*=|srcdoc|\bsrc\s*=|\bhref\s*=|\bsrcset\s*=|\bimagesrcset\s*=|\bping\s*=|\bformaction\s*=|\baction\s*=|\bposter\s*=|\bbackground\s*=|\bdata\s*=|\bxlink:href\s*=|\burl\s*\(|@import|\burl\s*=/iu;
 
 /** 对一段 HTML 字符串执行远程内容阻止并返回清理后的 HTML（用于对话框/AI 输出等 innerHTML 场景）。 */
 export function blockRemoteContentInHtml(html: string, options: RemoteContentOptions = {}): string {
