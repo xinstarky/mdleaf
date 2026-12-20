@@ -1,4 +1,11 @@
-import { createCipheriv, createDecipheriv, createHash, randomBytes, randomInt } from 'node:crypto';
+import {
+  createCipheriv,
+  createDecipheriv,
+  createHash,
+  randomBytes,
+  randomInt,
+  timingSafeEqual,
+} from 'node:crypto';
 import { mkdirSync, readFileSync } from 'node:fs';
 import {
   createServer as createHttpServer,
@@ -10,14 +17,8 @@ import { dirname, join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 import { isDirectRun } from '../src/direct-run.ts';
-import {
-  generateLicenseKey,
-  hashLicenseKey,
-  isValidEmail,
-  normalizeEmail,
-  normalizeLicenseKey,
-} from '../src/keys.ts';
-import { LicenseStore, MAX_DEVICES } from '../src/store.ts';
+import { generateLicenseKey, hashLicenseKey, isValidEmail, normalizeEmail } from '../src/keys.ts';
+import { type DeviceRecord, LicenseStore, MAX_DEVICES } from '../src/store.ts';
 
 const DEFAULT_HOST: string = '127.0.0.1';
 const DEFAULT_PORT: number = 8791;
@@ -29,22 +30,29 @@ const SESSION_COOKIE_NAME: string = 'mdleaf_shop_session';
 const SESSION_TTL_MS: number = 7 * 24 * 60 * 60 * 1000;
 const SESSION_MAX_AGE_SECONDS: number = 7 * 24 * 60 * 60;
 const MAX_BODY_BYTES: number = 64 * 1024;
-const MAX_DEVICE_ID_LENGTH: number = 128;
-const MAX_DEVICE_NAME_LENGTH: number = 128;
-const DEFAULT_DEVICE_NAME: string = 'Web 测试设备';
-const UPSTREAM_TIMEOUT_MS: number = 10_000;
 const MIN_SECRET_LENGTH: number = 16;
+const DEFAULT_ADMIN_RATE_LIMIT_MAX: number = 60;
+const DEFAULT_ADMIN_RATE_LIMIT_WINDOW_MS: number = 60_000;
+const MAX_ADMIN_QUERY_LENGTH: number = 200;
 
 const SHOP_CSP: string =
   "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
 
 const SHOP_PUBLIC_DIR: string = fileURLToPath(new URL('./public/', import.meta.url));
+const SHOP_ADMIN_DIR: string = fileURLToPath(new URL('./admin/', import.meta.url));
 
 /** 静态文件白名单：仅映射固定文件名，不接受任意路径。 */
 const SHOP_STATIC_FILES: Readonly<Record<string, { file: string; contentType: string }>> = {
   '/shop/': { file: 'index.html', contentType: 'text/html; charset=utf-8' },
   '/shop/app.js': { file: 'app.js', contentType: 'application/javascript; charset=utf-8' },
   '/shop/styles.css': { file: 'styles.css', contentType: 'text/css; charset=utf-8' },
+};
+
+/** 商店管理后台静态文件白名单：仅映射固定文件名，不接受任意路径。 */
+const SHOP_ADMIN_STATIC_FILES: Readonly<Record<string, { file: string; contentType: string }>> = {
+  '/shop/admin/': { file: 'index.html', contentType: 'text/html; charset=utf-8' },
+  '/shop/admin/app.js': { file: 'app.js', contentType: 'application/javascript; charset=utf-8' },
+  '/shop/admin/styles.css': { file: 'styles.css', contentType: 'text/css; charset=utf-8' },
 };
 
 const SHOP_SCHEMA_SQL: string = `
@@ -98,8 +106,12 @@ export interface ShopServerOptions {
   secureCookies?: boolean;
   /** 可注入时钟（毫秒时间戳），便于测试。 */
   now?: () => number;
-  /** 可注入 fetch 实现，便于测试上游不可达。 */
-  fetchImpl?: typeof fetch;
+  /** 管理后台（/shop/admin、/shop/api/admin/*）管理员令牌；省略或去空白后为空时后台接口禁用。 */
+  adminToken?: string;
+  /** 管理后台接口每 IP 限速次数上限（默认 60；0 表示关闭限速）。 */
+  adminRateLimitMax?: number;
+  /** 管理后台接口限速窗口（毫秒，默认 60000）。 */
+  adminRateLimitWindowMs?: number;
 }
 
 export interface ShopServerHandle {
@@ -117,6 +129,7 @@ export interface ShopEnvConfig {
   licenseDbPath: string;
   licenseApiUrl: string;
   secret: string;
+  adminToken: string;
   priceCents: number;
   secureCookies: boolean;
 }
@@ -167,8 +180,6 @@ interface OrderDetail {
 type JsonBodyResult =
   | { ok: true; body: Record<string, unknown> }
   | { ok: false; code: string; message: string };
-
-type ParseResult<T> = { ok: true; value: T } | { ok: false; message: string };
 
 function sendJson(res: ServerResponse, status: number, payload: unknown): void {
   const body = JSON.stringify(payload);
@@ -282,41 +293,6 @@ function isNonEmptyString(value: unknown): value is string {
   return typeof value === 'string' && value.trim().length > 0;
 }
 
-function parseLicenseKeyField(body: Record<string, unknown>): ParseResult<string> {
-  if (!isNonEmptyString(body.licenseKey)) {
-    return { ok: false, message: '缺少或无效的 licenseKey' };
-  }
-  const key = normalizeLicenseKey(body.licenseKey);
-  if (key.length === 0) return { ok: false, message: '缺少或无效的 licenseKey' };
-  return { ok: true, value: key };
-}
-
-function parseDeviceIdField(body: Record<string, unknown>): ParseResult<string> {
-  if (!isNonEmptyString(body.deviceId)) {
-    return { ok: false, message: '缺少或无效的 deviceId' };
-  }
-  const deviceId = body.deviceId.trim();
-  if (deviceId.length > MAX_DEVICE_ID_LENGTH) {
-    return { ok: false, message: `deviceId 过长（最多 ${MAX_DEVICE_ID_LENGTH} 字符）` };
-  }
-  return { ok: true, value: deviceId };
-}
-
-function parseDeviceNameField(body: Record<string, unknown>): ParseResult<string> {
-  if (body.deviceName === undefined || body.deviceName === null) {
-    return { ok: true, value: DEFAULT_DEVICE_NAME };
-  }
-  if (typeof body.deviceName !== 'string') {
-    return { ok: false, message: 'deviceName 必须是字符串' };
-  }
-  const trimmed = body.deviceName.trim();
-  if (trimmed.length === 0) return { ok: true, value: DEFAULT_DEVICE_NAME };
-  if (trimmed.length > MAX_DEVICE_NAME_LENGTH) {
-    return { ok: false, message: `deviceName 过长（最多 ${MAX_DEVICE_NAME_LENGTH} 字符）` };
-  }
-  return { ok: true, value: trimmed };
-}
-
 function parseOptionalUrl(raw: string): string {
   let parsed: URL;
   try {
@@ -343,6 +319,84 @@ function validatePriceCents(value: number, source: string): number {
   return value;
 }
 
+class IpRateLimiter {
+  private readonly max: number;
+  private readonly windowMs: number;
+  private readonly hits: Map<string, number[]> = new Map();
+
+  constructor(max: number, windowMs: number) {
+    this.max = max;
+    this.windowMs = windowMs;
+  }
+
+  get enabled(): boolean {
+    return this.max > 0 && this.windowMs > 0;
+  }
+
+  allow(ip: string, nowMs: number): boolean {
+    if (!this.enabled) return true;
+    const cutoff = nowMs - this.windowMs;
+    const existing = this.hits.get(ip) ?? [];
+    const recent = existing.filter((timestamp) => timestamp > cutoff);
+    if (recent.length >= this.max) {
+      this.hits.set(ip, recent);
+      return false;
+    }
+    recent.push(nowMs);
+    this.hits.set(ip, recent);
+    if (this.hits.size > 10_000) {
+      for (const [key, list] of this.hits) {
+        if (list.length === 0 || list[list.length - 1]! <= cutoff) this.hits.delete(key);
+      }
+    }
+    return true;
+  }
+}
+
+/** 常量时间比较令牌：先对两侧做 SHA-256，确保定长后再 timingSafeEqual。 */
+function safeTokenEqual(provided: string, expected: string): boolean {
+  const left = createHash('sha256').update(provided, 'utf8').digest();
+  const right = createHash('sha256').update(expected, 'utf8').digest();
+  return timingSafeEqual(left, right);
+}
+
+function extractBearerToken(req: IncomingMessage): string | null {
+  const header = req.headers.authorization;
+  if (typeof header !== 'string') return null;
+  const match = /^Bearer[ \t]+(.+)$/i.exec(header.trim());
+  if (!match) return null;
+  const token = match[1]!.trim();
+  return token.length > 0 ? token : null;
+}
+
+function normalizeAdminToken(token: string | undefined): string {
+  return typeof token === 'string' ? token.trim() : '';
+}
+
+interface AdminDeviceEntry {
+  deviceId: string;
+  deviceName: string | null;
+  activatedAt: string;
+  lastSeenAt: string;
+  releasedAt: string | null;
+}
+
+interface AdminOrderEntry {
+  orderNo: string;
+  product: string;
+  amountCents: number;
+  currency: string;
+  status: 'pending' | 'paid';
+  createdAt: string;
+  paidAt: string | null;
+  licenseId: string | null;
+  licenseKey: string | null;
+  licenseStatus: 'active' | 'revoked' | null;
+  activeDevices: number;
+  totalDevices: number;
+  devices: AdminDeviceEntry[];
+}
+
 /**
  * 创建并启动自助购买与激活站服务（可连接测试或正式授权库/授权服务）。
  * - 仅使用 Node 内置模块与现有 LicenseStore，零第三方依赖；
@@ -354,13 +408,19 @@ export async function createShopServer(options: ShopServerOptions): Promise<Shop
     throw new Error(`SHOP_SECRET 无效：至少需要 ${MIN_SECRET_LENGTH} 个字符`);
   }
   const priceCents = validatePriceCents(options.priceCents ?? DEFAULT_PRICE_CENTS, 'priceCents');
-  const licenseApiUrl = parseOptionalUrl(options.licenseApiUrl);
+  // 保留对 SHOP_LICENSE_API_URL / licenseApiUrl 的参数校验（店铺不再代理调用授权服务）
+  parseOptionalUrl(options.licenseApiUrl);
   const encryptionKey = deriveEncryptionKey(secret);
   const host = options.host ?? DEFAULT_HOST;
   const port = options.port ?? DEFAULT_PORT;
   const secureCookies = options.secureCookies === true;
   const now = options.now ?? Date.now;
-  const fetchImpl = options.fetchImpl ?? fetch;
+  const adminToken = normalizeAdminToken(options.adminToken);
+  // 管理后台接口独立分桶限速：先于鉴权判定，防止暴力猜测令牌，也不占用公开 API 配额
+  const adminLimiter = new IpRateLimiter(
+    options.adminRateLimitMax ?? DEFAULT_ADMIN_RATE_LIMIT_MAX,
+    options.adminRateLimitWindowMs ?? DEFAULT_ADMIN_RATE_LIMIT_WINDOW_MS,
+  );
 
   if (options.shopDbPath !== ':memory:') {
     mkdirSync(dirname(options.shopDbPath), { recursive: true });
@@ -472,40 +532,6 @@ export async function createShopServer(options: ShopServerOptions): Promise<Shop
       .get(orderNo, customerId) as ShopOrderRow | undefined;
   };
 
-  interface UpstreamResult {
-    ok: boolean;
-    status?: number;
-    body?: unknown;
-  }
-
-  const callLicenseApi = async (
-    upstreamPath: string,
-    payload: Record<string, unknown>,
-  ): Promise<UpstreamResult> => {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), UPSTREAM_TIMEOUT_MS);
-    try {
-      const response = await fetchImpl(`${licenseApiUrl}${upstreamPath}`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-        signal: controller.signal,
-      });
-      const text = await response.text();
-      let parsed: unknown;
-      try {
-        parsed = JSON.parse(text);
-      } catch {
-        return { ok: false };
-      }
-      return { ok: true, status: response.status, body: parsed };
-    } catch {
-      return { ok: false };
-    } finally {
-      clearTimeout(timer);
-    }
-  };
-
   const handleSessionCreate = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
     const parsedBody = await readJsonBody(req);
     if (!parsedBody.ok) {
@@ -607,83 +633,221 @@ export async function createShopServer(options: ShopServerOptions): Promise<Shop
     sendJson(res, 200, { order: toOrderDetail(fresh) });
   };
 
-  const handleLicenseActivate = async (
+  const handleAdminRelease = async (
     req: IncomingMessage,
     res: ServerResponse,
-    session: SessionContext,
+    timestamp: number,
   ): Promise<void> => {
     const parsedBody = await readJsonBody(req);
     if (!parsedBody.ok) {
       sendError(res, 400, parsedBody.code, parsedBody.message);
       return;
     }
-    const key = parseLicenseKeyField(parsedBody.body);
-    if (!key.ok) {
-      sendError(res, 400, 'invalid_request', key.message);
+    if (!isNonEmptyString(parsedBody.body.email)) {
+      sendError(res, 400, 'invalid_request', '缺少或无效的 email');
       return;
     }
-    const deviceId = parseDeviceIdField(parsedBody.body);
-    if (!deviceId.ok) {
-      sendError(res, 400, 'invalid_request', deviceId.message);
+    if (!isValidEmail(parsedBody.body.email)) {
+      sendError(res, 400, 'invalid_request', 'email 格式不正确');
       return;
     }
-    const deviceName = parseDeviceNameField(parsedBody.body);
-    if (!deviceName.ok) {
-      sendError(res, 400, 'invalid_request', deviceName.message);
+    const email = normalizeEmail(parsedBody.body.email);
+    if (licenseStore.listLicenses({ email }).length === 0) {
+      sendError(res, 404, 'not_found', '该邮箱没有授权记录');
       return;
     }
-    const upstream = await callLicenseApi('/api/license/activate', {
-      email: session.customer.email,
-      key: key.value,
-      deviceId: deviceId.value,
-      deviceName: deviceName.value,
-    });
-    if (!upstream.ok) {
-      sendError(res, 502, 'license_service_unavailable', '授权服务暂不可用');
-      return;
-    }
-    sendJson(res, upstream.status ?? 502, upstream.body);
+    const deviceIds = licenseStore.releaseDevices({ email, all: true, now: timestamp });
+    sendJson(res, 200, { email, released: deviceIds.length, deviceIds });
   };
 
-  const handleLicenseSimple = async (
+  const handleAdminData = (res: ServerResponse, requestUrl: URL, timestamp: number): void => {
+    const q = (requestUrl.searchParams.get('q') ?? '').trim();
+    if (q.length > MAX_ADMIN_QUERY_LENGTH) {
+      sendError(res, 400, 'invalid_request', `q 过长（最多 ${MAX_ADMIN_QUERY_LENGTH} 字符）`);
+      return;
+    }
+    const orderStatus = (requestUrl.searchParams.get('orderStatus') ?? '').trim();
+    if (orderStatus !== '' && orderStatus !== 'paid' && orderStatus !== 'pending') {
+      sendError(res, 400, 'invalid_request', 'orderStatus 参数无效（仅支持 paid / pending）');
+      return;
+    }
+
+    const customerRows = shopDb
+      .prepare('SELECT id, email, created_at FROM shop_customers ORDER BY created_at DESC')
+      .all() as unknown as ShopCustomerRow[];
+    const orderRows = shopDb
+      .prepare('SELECT * FROM shop_orders ORDER BY created_at DESC, id DESC')
+      .all() as unknown as ShopOrderRow[];
+    const licenses = licenseStore.listLicenses();
+    const allDevices = licenseStore.listAllDevices();
+
+    const licenseById = new Map<string, (typeof licenses)[number]>();
+    for (const license of licenses) licenseById.set(license.id, license);
+    const devicesByLicense = new Map<string, DeviceRecord[]>();
+    for (const device of allDevices) {
+      const list = devicesByLicense.get(device.licenseId);
+      if (list) list.push(device);
+      else devicesByLicense.set(device.licenseId, [device]);
+    }
+    const ordersByCustomer = new Map<string, ShopOrderRow[]>();
+    for (const order of orderRows) {
+      const list = ordersByCustomer.get(order.customer_id);
+      if (list) list.push(order);
+      else ordersByCustomer.set(order.customer_id, [order]);
+    }
+
+    let paidOrders = 0;
+    let pendingOrders = 0;
+    let revenueCents = 0;
+    for (const order of orderRows) {
+      if (order.status === 'paid') {
+        paidOrders += 1;
+        revenueCents += order.amount_cents;
+      } else if (order.status === 'pending') {
+        pendingOrders += 1;
+      }
+    }
+    let activeDevicesTotal = 0;
+    for (const device of allDevices) {
+      const license = licenseById.get(device.licenseId);
+      if (license && license.status === 'active' && device.releasedAt === null) {
+        activeDevicesTotal += 1;
+      }
+    }
+
+    const toAdminOrder = (row: ShopOrderRow): AdminOrderEntry => {
+      const status: 'pending' | 'paid' = row.status === 'paid' ? 'paid' : 'pending';
+      const license = row.license_id !== null ? licenseById.get(row.license_id) : undefined;
+      const licenseStatus = license ? license.status : null;
+      const devices: AdminDeviceEntry[] = (
+        row.license_id !== null ? (devicesByLicense.get(row.license_id) ?? []) : []
+      ).map((device) => ({
+        deviceId: device.deviceId,
+        deviceName: device.deviceName,
+        activatedAt: device.activatedAt,
+        lastSeenAt: device.lastSeenAt,
+        releasedAt: device.releasedAt,
+      }));
+      const activeDevices =
+        license && license.status === 'active'
+          ? devices.filter((device) => device.releasedAt === null).length
+          : 0;
+      let licenseKey: string | null = null;
+      if (status === 'paid' && row.license_key_cipher !== null) {
+        licenseKey = decryptLicenseKey(encryptionKey, row.license_key_cipher);
+      }
+      return {
+        orderNo: row.order_no,
+        product: row.product,
+        amountCents: row.amount_cents,
+        currency: CURRENCY,
+        status,
+        createdAt: row.created_at,
+        paidAt: row.paid_at,
+        licenseId: row.license_id,
+        licenseKey,
+        licenseStatus,
+        activeDevices,
+        totalDevices: devices.length,
+        devices,
+      };
+    };
+
+    const needle = q.toLowerCase();
+    const customers: Array<{
+      email: string;
+      createdAt: string;
+      orders: AdminOrderEntry[];
+    }> = [];
+    for (const customer of customerRows) {
+      const customerOrders = ordersByCustomer.get(customer.id) ?? [];
+      const emailMatched = needle === '' || customer.email.toLowerCase().includes(needle);
+      let matchedOrders = emailMatched
+        ? customerOrders
+        : customerOrders.filter((order) => order.order_no.toLowerCase().includes(needle));
+      if (orderStatus !== '') {
+        const wanted = orderStatus;
+        matchedOrders = matchedOrders.filter(
+          (order) => (order.status === 'paid' ? 'paid' : 'pending') === wanted,
+        );
+      }
+      if (orderStatus !== '' && matchedOrders.length === 0) continue;
+      if (!emailMatched && matchedOrders.length === 0) continue;
+      customers.push({
+        email: customer.email,
+        createdAt: customer.created_at,
+        orders: matchedOrders.map(toAdminOrder),
+      });
+    }
+
+    sendJson(res, 200, {
+      stats: {
+        customers: customerRows.length,
+        orders: orderRows.length,
+        paidOrders,
+        pendingOrders,
+        revenueCents,
+        activeDevices: activeDevicesTotal,
+        totalDevices: allDevices.length,
+      },
+      priceCents,
+      generatedAt: new Date(timestamp).toISOString(),
+      customers,
+    });
+  };
+
+  const handleAdminApi = async (
     req: IncomingMessage,
     res: ServerResponse,
-    session: SessionContext,
-    upstreamPath: string,
+    requestUrl: URL,
+    method: string,
   ): Promise<void> => {
-    const parsedBody = await readJsonBody(req);
-    if (!parsedBody.ok) {
-      sendError(res, 400, parsedBody.code, parsedBody.message);
+    const timestamp = now();
+    // 限速先于鉴权判定：即使后台未启用或令牌错误也消耗配额，防止暴力猜测
+    if (!adminLimiter.allow(req.socket.remoteAddress ?? 'unknown', timestamp)) {
+      sendError(res, 429, 'rate_limited', '请求过于频繁，请稍后重试');
       return;
     }
-    const key = parseLicenseKeyField(parsedBody.body);
-    if (!key.ok) {
-      sendError(res, 400, 'invalid_request', key.message);
+    if (adminToken.length === 0) {
+      sendError(res, 503, 'admin_disabled', '管理后台未启用，请在服务端设置 SHOP_ADMIN_TOKEN');
       return;
     }
-    const deviceId = parseDeviceIdField(parsedBody.body);
-    if (!deviceId.ok) {
-      sendError(res, 400, 'invalid_request', deviceId.message);
+    const provided = extractBearerToken(req);
+    if (provided === null || !safeTokenEqual(provided, adminToken)) {
+      res.setHeader('WWW-Authenticate', 'Bearer');
+      sendError(res, 401, 'unauthorized', '缺少或无效的管理员令牌');
       return;
     }
-    const upstream = await callLicenseApi(upstreamPath, {
-      email: session.customer.email,
-      key: key.value,
-      deviceId: deviceId.value,
-    });
-    if (!upstream.ok) {
-      sendError(res, 502, 'license_service_unavailable', '授权服务暂不可用');
+    if (requestUrl.pathname === '/shop/api/admin/release') {
+      if (method !== 'POST') {
+        sendError(res, 405, 'method_not_allowed', '请求方法不支持');
+        return;
+      }
+      await handleAdminRelease(req, res, timestamp);
       return;
     }
-    sendJson(res, upstream.status ?? 502, upstream.body);
+    if (requestUrl.pathname === '/shop/api/admin/data') {
+      if (method !== 'GET') {
+        sendError(res, 405, 'method_not_allowed', '请求方法不支持');
+        return;
+      }
+      handleAdminData(res, requestUrl, timestamp);
+      return;
+    }
+    sendError(res, 404, 'not_found', '接口不存在');
   };
 
   const handleApi = async (
     req: IncomingMessage,
     res: ServerResponse,
-    pathname: string,
+    requestUrl: URL,
     method: string,
   ): Promise<void> => {
+    const pathname = requestUrl.pathname;
+    if (pathname === '/shop/api/admin' || pathname.startsWith('/shop/api/admin/')) {
+      await handleAdminApi(req, res, requestUrl, method);
+      return;
+    }
     if (pathname === '/shop/api/config') {
       if (method !== 'GET') {
         sendError(res, 405, 'method_not_allowed', '请求方法不支持');
@@ -804,32 +968,6 @@ export async function createShopServer(options: ShopServerOptions): Promise<Shop
       return;
     }
 
-    if (pathname === '/shop/api/license/activate') {
-      if (method !== 'POST') {
-        sendError(res, 405, 'method_not_allowed', '请求方法不支持');
-        return;
-      }
-      const session = requireSession(req, res);
-      if (!session) return;
-      await handleLicenseActivate(req, res, session);
-      return;
-    }
-
-    if (pathname === '/shop/api/license/validate' || pathname === '/shop/api/license/deactivate') {
-      if (method !== 'POST') {
-        sendError(res, 405, 'method_not_allowed', '请求方法不支持');
-        return;
-      }
-      const session = requireSession(req, res);
-      if (!session) return;
-      const upstreamPath =
-        pathname === '/shop/api/license/validate'
-          ? '/api/license/validate'
-          : '/api/license/deactivate';
-      await handleLicenseSimple(req, res, session, upstreamPath);
-      return;
-    }
-
     sendError(res, 404, 'not_found', '接口不存在');
   };
 
@@ -866,6 +1004,39 @@ export async function createShopServer(options: ShopServerOptions): Promise<Shop
     res.end(content);
   };
 
+  const handleAdminStatic = (res: ServerResponse, method: string, pathname: string): void => {
+    if (pathname === '/shop/admin') {
+      if (method !== 'GET') {
+        sendError(res, 405, 'method_not_allowed', '请求方法不支持');
+        return;
+      }
+      res.writeHead(301, { Location: '/shop/admin/' });
+      res.end();
+      return;
+    }
+    if (method !== 'GET') {
+      sendError(res, 405, 'method_not_allowed', '请求方法不支持');
+      return;
+    }
+    const entry = SHOP_ADMIN_STATIC_FILES[pathname];
+    if (!entry) {
+      sendError(res, 404, 'not_found', '页面不存在');
+      return;
+    }
+    let content: Buffer;
+    try {
+      content = readFileSync(join(SHOP_ADMIN_DIR, entry.file));
+    } catch {
+      sendError(res, 500, 'internal_error', '读取管理页面失败');
+      return;
+    }
+    res.writeHead(200, {
+      'Content-Type': entry.contentType,
+      'Content-Length': content.length.toString(),
+    });
+    res.end(content);
+  };
+
   const server = createHttpServer((req, res) => {
     const method = req.method ?? 'GET';
     applySecurityHeaders(res);
@@ -880,7 +1051,11 @@ export async function createShopServer(options: ShopServerOptions): Promise<Shop
 
     const run = async (): Promise<void> => {
       if (pathname === '/shop/api' || pathname.startsWith('/shop/api/')) {
-        await handleApi(req, res, pathname, method);
+        await handleApi(req, res, requestUrl, method);
+        return;
+      }
+      if (pathname === '/shop/admin' || pathname.startsWith('/shop/admin/')) {
+        handleAdminStatic(res, method, pathname);
         return;
       }
       if (pathname === '/shop' || pathname.startsWith('/shop/')) {
@@ -960,6 +1135,7 @@ export function resolveShopConfig(
     throw new Error(`SHOP_SECRET 未设置或过短（至少 ${MIN_SECRET_LENGTH} 个字符）`);
   }
   const licenseApiUrl = parseOptionalUrl(env.SHOP_LICENSE_API_URL ?? DEFAULT_LICENSE_API_URL);
+  const adminToken = (env.SHOP_ADMIN_TOKEN ?? '').trim();
   return {
     host,
     port,
@@ -967,6 +1143,7 @@ export function resolveShopConfig(
     licenseDbPath: resolve(cwd, env.SHOP_LICENSE_DB_PATH ?? 'license-data/licenses.db'),
     licenseApiUrl,
     secret,
+    adminToken,
     priceCents,
     secureCookies: env.SHOP_SECURE_COOKIES === '1',
   };
@@ -990,6 +1167,7 @@ async function main(): Promise<void> {
       licenseDbPath: config.licenseDbPath,
       licenseApiUrl: config.licenseApiUrl,
       secret: config.secret,
+      adminToken: config.adminToken,
       priceCents: config.priceCents,
       secureCookies: config.secureCookies,
     });
@@ -1001,7 +1179,16 @@ async function main(): Promise<void> {
   console.log(`[shop] listening on ${handle.url}/shop/`);
   console.log(`[shop] shop database: ${config.shopDbPath}`);
   console.log(`[shop] license database: ${config.licenseDbPath}`);
-  console.log(`[shop] license api: ${config.licenseApiUrl}`);
+  if (config.adminToken.length > 0) {
+    console.log(`[shop] admin console enabled: ${handle.url}/shop/admin`);
+    if (config.adminToken.length < MIN_SECRET_LENGTH) {
+      console.warn(
+        '[shop] warning: SHOP_ADMIN_TOKEN 过短（少于 16 字符），建议使用至少 32 字符的随机令牌',
+      );
+    }
+  } else {
+    console.log('[shop] admin console disabled (set SHOP_ADMIN_TOKEN to enable /shop/admin)');
+  }
   const shutdown = (): void => {
     handle
       .close()

@@ -7,7 +7,7 @@
   "workspaces": {
     "tooling/license-server": {
       // 浏览器测试页与管理后台的脚本由 index.html 引用，knip 不解析 HTML，显式作为入口
-      "entry": ["web/app.js", "admin/app.js", "shop/public/app.js"]
+      "entry": ["web/app.js", "admin/app.js", "shop/public/app.js", "shop/admin/app.js"]
     }
   }
 }

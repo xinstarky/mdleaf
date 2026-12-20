@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="referrer" content="no-referrer" />
+    <title>Mdleaf 授权商店 · 管理后台</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="./styles.css" />
+    <script src="./app.js" defer></script>
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="topbar-inner">
+        <div>
+          <h1>Mdleaf 授权商店 · 管理后台</h1>
+          <p class="subtitle">查看注册用户、订单、正式授权码与设备激活记录，支持按邮箱解除设备绑定</p>
+        </div>
+        <span class="pill">设备激活信息仅管理员可见 / 可管理</span>
+      </div>
+    </header>
+
+    <main class="shell">
+      <section id="login-view" class="card login-card" aria-labelledby="login-title">
+        <div class="card-head">
+          <h2 id="login-title">管理员登录</h2>
+          <p class="card-desc">
+            请输入服务端 <code>SHOP_ADMIN_TOKEN</code> 环境变量配置的管理员令牌。令牌只保存在当前标签页的
+            <code>sessionStorage</code> 中，关闭标签页或退出后即清除。
+          </p>
+        </div>
+        <div class="field">
+          <label for="token-input">管理员令牌</label>
+          <div class="inline-row">
+            <input
+              id="token-input"
+              type="password"
+              autocomplete="off"
+              spellcheck="false"
+              placeholder="请输入管理员令牌"
+            />
+            <button id="login-btn" class="btn btn-primary" type="button">进入后台</button>
+          </div>
+          <p class="hint">请通过 HTTPS 反向代理访问生产环境的后台，避免令牌在明文链路中传输。</p>
+        </div>
+        <div id="login-error" class="alert alert-error" role="alert" hidden></div>
+      </section>
+
+      <section id="app-view" hidden aria-labelledby="overview-title">
+        <div class="toolbar card">
+          <div class="toolbar-main">
+            <div>
+              <h2 id="overview-title">商店概览</h2>
+              <p class="toolbar-meta">数据生成时间：<span id="generated-at">—</span></p>
+            </div>
+            <div class="toolbar-actions">
+              <button id="refresh-btn" class="btn" type="button">刷新</button>
+              <button id="logout-btn" class="btn btn-danger" type="button">退出</button>
+            </div>
+          </div>
+        </div>
+
+        <div id="app-error" class="alert alert-error" role="alert" hidden></div>
+        <div id="app-notice" class="alert alert-success" role="status" hidden></div>
+
+        <section class="card release-card" aria-labelledby="release-title">
+          <div class="card-head">
+            <h2 id="release-title">按邮箱解除设备绑定</h2>
+            <p class="card-desc">
+              释放该邮箱下全部授权的当前有效设备名额（设备激活信息仅管理员可见 / 可管理），不会改变授权状态。
+            </p>
+          </div>
+          <div class="release-form">
+            <div class="field release-email-field">
+              <label for="release-email">邮箱</label>
+              <input
+                id="release-email"
+                type="email"
+                autocomplete="off"
+                spellcheck="false"
+                maxlength="254"
+                placeholder="user@example.com"
+              />
+            </div>
+            <button id="release-btn" class="btn btn-danger" type="button">解除绑定</button>
+          </div>
+          <div id="release-error" class="alert alert-error" role="alert" hidden></div>
+        </section>
+
+        <div class="stats-grid" aria-label="商店统计">
+          <div class="stat-card">
+            <span class="stat-label">注册用户数</span>
+            <span id="stat-customers" class="stat-value">—</span>
+          </div>
+          <div class="stat-card">
+            <span class="stat-label">订单总数</span>
+            <span id="stat-orders" class="stat-value">—</span>
+          </div>
+          <div class="stat-card stat-ok">
+            <span class="stat-label">已支付订单</span>
+            <span id="stat-paid-orders" class="stat-value">—</span>
+          </div>
+          <div class="stat-card stat-warn">
+            <span class="stat-label">待支付订单</span>
+            <span id="stat-pending-orders" class="stat-value">—</span>
+          </div>
+          <div class="stat-card stat-primary">
+            <span class="stat-label">模拟支付收入（¥）</span>
+            <span id="stat-revenue" class="stat-value">—</span>
+          </div>
+          <div class="stat-card stat-ok">
+            <span class="stat-label">当前有效设备</span>
+            <span id="stat-active-devices" class="stat-value">—</span>
+          </div>
+          <div class="stat-card">
+            <span class="stat-label">历史设备总数</span>
+            <span id="stat-total-devices" class="stat-value">—</span>
+          </div>
+        </div>
+
+        <section class="card" aria-labelledby="list-title">
+          <div class="card-head">
+            <h2 id="list-title">用户与订单</h2>
+            <p class="card-desc">
+              按注册时间倒序显示注册用户；点击用户卡片展开查看订单、授权码与设备激活 / 释放记录。
+            </p>
+          </div>
+          <div class="filters">
+            <div class="field filter-search">
+              <label for="search-input">搜索</label>
+              <input
+                id="search-input"
+                type="search"
+                autocomplete="off"
+                spellcheck="false"
+                maxlength="200"
+                placeholder="匹配邮箱或订单号"
+              />
+            </div>
+            <div class="field filter-status">
+              <label for="order-status-filter">订单状态</label>
+              <select id="order-status-filter">
+                <option value="" selected>全部</option>
+                <option value="paid">已支付</option>
+                <option value="pending">待支付</option>
+              </select>
+            </div>
+            <span id="result-count" class="result-count"></span>
+          </div>
+
+          <div id="loading-state" class="state-box" role="status" hidden>正在加载商店数据…</div>
+          <div id="empty-state" class="state-box" hidden>没有符合条件的注册用户或订单</div>
+          <div id="users-list" class="users-list"></div>
+        </section>
+      </section>
+    </main>
+  </body>
+</html>

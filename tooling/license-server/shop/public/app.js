@@ -6,22 +6,14 @@ const API = {
   logout: '/shop/api/logout',
   me: '/shop/api/me',
   orders: '/shop/api/orders',
-  activate: '/shop/api/license/activate',
-  validate: '/shop/api/license/validate',
-  deactivate: '/shop/api/license/deactivate',
 };
 
-const DEVICE_ID_STORAGE_KEY = 'mdleaf.shop.device-id';
-const DEFAULT_DEVICE_NAME = 'Web 测试设备';
+const ACTIVATION_HINT =
+  '授权码已签发，请在 Mdleaf 桌面端 设置 → 许可 输入购买邮箱与授权码完成激活。';
 
 const ERROR_MESSAGES = {
-  invalid_license: '授权码或邮箱不正确，请确认授权码与当前登录账号邮箱一致。',
-  device_limit: '该授权已绑定 2 台设备，请先解除其中一台设备的绑定。',
-  device_inactive: '本设备未激活或已解绑，请重新激活。',
-  license_revoked: '该授权已被吊销，无法继续使用。',
   rate_limited: '请求过于频繁，请稍后重试。',
   invalid_request: '请求参数有误，请检查输入内容。',
-  license_service_unavailable: '授权服务暂不可用，请稍后重试。',
   unauthorized: '请先登录。',
   not_found: '请求的内容不存在。',
   method_not_allowed: '请求方法不支持。',
@@ -52,31 +44,10 @@ const ordersLoading = document.getElementById('orders-loading');
 const ordersEmpty = document.getElementById('orders-empty');
 const ordersList = document.getElementById('orders-list');
 
-const licenseEmail = document.getElementById('license-email');
-const licenseKeyInput = document.getElementById('license-key-input');
-const deviceNameInput = document.getElementById('device-name-input');
-const deviceIdInput = document.getElementById('device-id-input');
-const newDeviceBtn = document.getElementById('new-device-btn');
-const activateBtn = document.getElementById('activate-btn');
-const validateBtn = document.getElementById('validate-btn');
-const deactivateBtn = document.getElementById('deactivate-btn');
-const licenseError = document.getElementById('license-error');
-const licenseResult = document.getElementById('license-result');
-const licenseSuccess = document.getElementById('license-success');
-const tokenSection = document.getElementById('token-section');
-const tokenCopyBtn = document.getElementById('token-copy-btn');
-const tokenDisplay = document.getElementById('token-display');
-const payloadList = document.getElementById('payload-list');
-const devicesSection = document.getElementById('devices-section');
-const devicesSummary = document.getElementById('devices-summary');
-const devicesList = document.getElementById('devices-list');
-
 const state = {
   customer: null,
   orders: [],
   currentOrder: null,
-  lastToken: '',
-  busy: false,
 };
 
 // ---------- 基础工具 ----------
@@ -91,11 +62,6 @@ function formatTime(iso) {
   return `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())} ${pad2(date.getHours())}:${pad2(date.getMinutes())}:${pad2(date.getSeconds())}`;
 }
 
-function formatMillis(ms) {
-  if (typeof ms !== 'number' || !Number.isFinite(ms)) return '—';
-  return formatTime(new Date(ms).toISOString());
-}
-
 function formatPrice(cents) {
   const value = typeof cents === 'number' && Number.isFinite(cents) ? cents : 0;
   return `¥${(value / 100).toFixed(2)}`;
@@ -108,63 +74,31 @@ function createEl(tag, className, text) {
   return el;
 }
 
-function truncateToken(token) {
-  if (typeof token !== 'string') return '';
-  if (token.length <= 64) return token;
-  return `${token.slice(0, 36)}…${token.slice(-16)}`;
+function setAlert(element, message) {
+  if (typeof message === 'string' && message.length > 0) {
+    element.textContent = message;
+    element.hidden = false;
+  } else {
+    element.textContent = '';
+    element.hidden = true;
+  }
 }
 
 function setGlobalError(message) {
-  if (typeof message === 'string' && message.length > 0) {
-    globalError.textContent = message;
-    globalError.hidden = false;
-  } else {
-    globalError.textContent = '';
-    globalError.hidden = true;
-  }
+  setAlert(globalError, message);
 }
 
 function setGlobalSuccess(message) {
-  if (typeof message === 'string' && message.length > 0) {
-    globalSuccess.textContent = message;
-    globalSuccess.hidden = false;
-  } else {
-    globalSuccess.textContent = '';
-    globalSuccess.hidden = true;
-  }
+  setAlert(globalSuccess, message);
 }
 
 function setAuthError(message) {
-  if (typeof message === 'string' && message.length > 0) {
-    authError.textContent = message;
-    authError.hidden = false;
-  } else {
-    authError.textContent = '';
-    authError.hidden = true;
-  }
-}
-
-function setLicenseError(message) {
-  if (typeof message === 'string' && message.length > 0) {
-    licenseError.textContent = message;
-    licenseError.hidden = false;
-  } else {
-    licenseError.textContent = '';
-    licenseError.hidden = true;
-  }
+  setAlert(authError, message);
 }
 
 function describeError(err, fallback) {
   if (err && typeof err.code === 'string' && Object.hasOwn(ERROR_MESSAGES, err.code)) {
-    let message = ERROR_MESSAGES[err.code];
-    if (
-      err.code === 'device_limit' &&
-      err.data &&
-      typeof err.data.maxDevices === 'number'
-    ) {
-      message = `该授权已绑定最多 ${err.data.maxDevices} 台设备，请先解除其中一台设备的绑定。`;
-    }
-    return message;
+    return ERROR_MESSAGES[err.code];
   }
   if (err && typeof err.message === 'string' && err.message.length > 0) return err.message;
   return fallback;
@@ -252,36 +186,6 @@ function bindCopyButton(button, getText) {
   });
 }
 
-// ---------- 设备 ID ----------
-function generateDeviceId() {
-  if (window.crypto && typeof window.crypto.randomUUID === 'function') {
-    return window.crypto.randomUUID();
-  }
-  const bytes = new Uint8Array(16);
-  window.crypto.getRandomValues(bytes);
-  return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
-}
-
-function saveDeviceId(id) {
-  try {
-    window.localStorage.setItem(DEVICE_ID_STORAGE_KEY, id);
-  } catch {
-    // 隐私模式等场景下无法写入 localStorage，忽略即可
-  }
-}
-
-function loadOrCreateDeviceId() {
-  try {
-    const saved = window.localStorage.getItem(DEVICE_ID_STORAGE_KEY);
-    if (typeof saved === 'string' && saved.trim().length > 0) return saved.trim();
-  } catch {
-    // 忽略读取失败
-  }
-  const id = generateDeviceId();
-  saveDeviceId(id);
-  return id;
-}
-
 // ---------- 登录态与视图切换 ----------
 function showAuthView() {
   appView.hidden = true;
@@ -299,29 +203,13 @@ function clearOrdersUi() {
   ordersLoading.hidden = true;
 }
 
-function clearLicenseResult() {
-  state.lastToken = '';
-  tokenSection.hidden = true;
-  devicesSection.hidden = true;
-  licenseSuccess.hidden = true;
-  licenseSuccess.textContent = '';
-  tokenDisplay.textContent = '';
-  payloadList.replaceChildren();
-  devicesList.replaceChildren();
-  devicesSummary.textContent = '';
-  licenseResult.hidden = true;
-  setLicenseError('');
-}
-
 function handleSessionExpired(message) {
   state.customer = null;
   state.orders = [];
   state.currentOrder = null;
   accountEmail.textContent = '—';
-  licenseEmail.value = '';
   clearOrdersUi();
   renderPurchaseOrder(null);
-  clearLicenseResult();
   showAuthView();
   if (typeof message === 'string' && message.length > 0) setGlobalError(message);
 }
@@ -329,7 +217,6 @@ function handleSessionExpired(message) {
 function enterApp(customer) {
   state.customer = customer;
   accountEmail.textContent = customer.email;
-  licenseEmail.value = customer.email;
   showAppView();
   void loadOrders();
 }
@@ -389,7 +276,6 @@ async function handleLogout() {
   const previousEmail = state.customer ? state.customer.email : emailInput.value;
   handleSessionExpired('');
   emailInput.value = previousEmail || '';
-  licenseKeyInput.value = '';
   setGlobalError('');
   setGlobalSuccess('已退出登录。');
 }
@@ -401,21 +287,14 @@ function addMetaItem(container, label, value) {
   container.appendChild(item);
 }
 
-function buildKeyRow(order, includeGoActivate) {
+function buildKeyRow(order) {
   const row = createEl('div', 'key-row');
   row.appendChild(createEl('span', 'key-label', '授权码'));
-  const code = createEl('code', 'key-value', order.licenseKey);
-  row.appendChild(code);
+  row.appendChild(createEl('code', 'key-value', order.licenseKey));
   const copyBtn = createEl('button', 'btn btn-small', '复制授权码');
   copyBtn.type = 'button';
   bindCopyButton(copyBtn, () => order.licenseKey);
   row.appendChild(copyBtn);
-  if (includeGoActivate) {
-    const goBtn = createEl('button', 'btn btn-small btn-primary', '去激活设备');
-    goBtn.type = 'button';
-    goBtn.addEventListener('click', () => fillLicenseKey(order.licenseKey));
-    row.appendChild(goBtn);
-  }
   return row;
 }
 
@@ -433,12 +312,12 @@ function renderOrderCard(order) {
   addMetaItem(meta, '金额', formatPrice(order.amountCents));
   addMetaItem(meta, '创建时间', formatTime(order.createdAt));
   addMetaItem(meta, '支付时间', order.paidAt ? formatTime(order.paidAt) : '—');
-  addMetaItem(meta, '已绑定设备', `${order.activeDevices} / ${order.maxDevices}`);
   if (order.licenseId) addMetaItem(meta, '授权 ID', order.licenseId);
   card.appendChild(meta);
 
   if (paid && order.licenseKey) {
-    card.appendChild(buildKeyRow(order, true));
+    card.appendChild(buildKeyRow(order));
+    card.appendChild(createEl('p', 'card-desc', ACTIVATION_HINT));
   }
 
   const actions = createEl('div', 'order-actions');
@@ -517,7 +396,8 @@ function renderPurchaseOrder(order) {
     purchaseOrder.appendChild(
       createEl('p', 'card-desc', `模拟支付成功，授权码已签发（${formatPrice(order.amountCents)}）。`),
     );
-    purchaseOrder.appendChild(buildKeyRow(order, true));
+    purchaseOrder.appendChild(buildKeyRow(order));
+    purchaseOrder.appendChild(createEl('p', 'card-desc', ACTIVATION_HINT));
   } else {
     purchaseOrder.appendChild(
       createEl(
@@ -577,226 +457,6 @@ async function payOrder(orderNo, triggerButton) {
   }
 }
 
-// ---------- 设备激活 ----------
-function fillLicenseKey(key) {
-  if (typeof key !== 'string' || key.length === 0) return;
-  licenseKeyInput.value = key;
-  setLicenseError('');
-  licenseKeyInput.scrollIntoView({ behavior: 'smooth', block: 'center' });
-  licenseKeyInput.focus();
-  setGlobalError('');
-  setGlobalSuccess('已填入授权码，点击「激活设备」继续。');
-}
-
-function decodeTokenPayload(token) {
-  if (typeof token !== 'string') return null;
-  const parts = token.split('.');
-  if (parts.length !== 3) return null;
-  try {
-    const base64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
-    const padded = base64 + '='.repeat((4 - (base64.length % 4)) % 4);
-    const binary = window.atob(padded);
-    const bytes = Uint8Array.from(binary, (ch) => ch.charCodeAt(0));
-    return JSON.parse(new TextDecoder().decode(bytes));
-  } catch {
-    return null;
-  }
-}
-
-function renderPayload(payload) {
-  payloadList.replaceChildren();
-  if (!payload || typeof payload !== 'object') return;
-  const rows = [
-    ['版本 (v)', String(payload.v)],
-    ['授权 ID', String(payload.licenseId)],
-    ['邮箱', String(payload.email)],
-    ['设备 ID', String(payload.deviceId)],
-    ['签发时间 (iat)', formatMillis(payload.iat)],
-    ['过期时间 (exp)', formatMillis(payload.exp)],
-  ];
-  for (const [label, value] of rows) {
-    payloadList.appendChild(createEl('dt', null, label));
-    payloadList.appendChild(createEl('dd', null, value));
-  }
-}
-
-function renderDevices(devices, maxDevices) {
-  devicesList.replaceChildren();
-  const list = Array.isArray(devices) ? devices : [];
-  const activeCount = list.length;
-  const max = typeof maxDevices === 'number' ? maxDevices : 2;
-  devicesSummary.textContent = `当前有效设备：${activeCount} / ${max}`;
-  if (list.length === 0) {
-    devicesList.appendChild(createEl('div', 'state-box', '暂无已激活设备。'));
-    return;
-  }
-  for (const device of list) {
-    const current = device.current === true;
-    const card = createEl('div', `device-card${current ? ' device-card-current' : ''}`);
-    const head = createEl('div', 'device-head');
-    head.appendChild(createEl('span', 'device-name', device.deviceName || '未命名设备'));
-    if (current) {
-      const badge = createEl('span', 'badge badge-current', '当前设备');
-      head.appendChild(badge);
-    }
-    card.appendChild(head);
-    const meta = createEl('div', 'device-meta');
-    meta.appendChild(createEl('span', null, `设备 ID：${device.deviceId}`));
-    meta.appendChild(createEl('span', null, `激活时间：${formatTime(device.activatedAt)}`));
-    meta.appendChild(createEl('span', null, `最近活跃：${formatTime(device.lastSeenAt)}`));
-    card.appendChild(meta);
-    devicesList.appendChild(card);
-  }
-}
-
-function applyLicenseSuccess(data, message) {
-  setLicenseError('');
-  licenseResult.hidden = false;
-  licenseSuccess.textContent = message;
-  licenseSuccess.hidden = false;
-  if (data && typeof data.token === 'string' && data.token.length > 0) {
-    state.lastToken = data.token;
-    tokenSection.hidden = false;
-    tokenDisplay.textContent = truncateToken(data.token);
-    renderPayload(decodeTokenPayload(data.token));
-  } else {
-    state.lastToken = '';
-    tokenSection.hidden = true;
-  }
-  if (data && Array.isArray(data.devices)) {
-    devicesSection.hidden = false;
-    renderDevices(data.devices, data.maxDevices);
-  } else {
-    devicesSection.hidden = true;
-  }
-}
-
-function applyLicenseError(err) {
-  const message = describeError(err, '操作失败，请稍后重试。');
-  setLicenseError(message);
-  state.lastToken = '';
-  tokenSection.hidden = true;
-  licenseSuccess.hidden = true;
-  licenseSuccess.textContent = '';
-  if (err && err.data && Array.isArray(err.data.devices)) {
-    licenseResult.hidden = false;
-    devicesSection.hidden = false;
-    renderDevices(err.data.devices, err.data.maxDevices);
-  } else {
-    devicesSection.hidden = true;
-    devicesList.replaceChildren();
-    licenseResult.hidden = true;
-  }
-}
-
-function setLicenseBusy(busy) {
-  state.busy = busy;
-  activateBtn.disabled = busy;
-  validateBtn.disabled = busy;
-  deactivateBtn.disabled = busy;
-}
-
-function readLicenseForm() {
-  const licenseKey = licenseKeyInput.value.trim();
-  const deviceId = deviceIdInput.value.trim();
-  const deviceName = deviceNameInput.value.trim() || DEFAULT_DEVICE_NAME;
-  if (licenseKey.length === 0) {
-    setLicenseError('请输入授权码。');
-    return null;
-  }
-  if (deviceId.length === 0) {
-    setLicenseError('请输入设备 ID。');
-    return null;
-  }
-  return { licenseKey, deviceId, deviceName };
-}
-
-async function runLicenseActivate() {
-  if (state.busy) return;
-  const form = readLicenseForm();
-  if (!form) return;
-  setLicenseBusy(true);
-  setLicenseError('');
-  try {
-    const data = await api(API.activate, {
-      method: 'POST',
-      body: {
-        licenseKey: form.licenseKey,
-        deviceId: form.deviceId,
-        deviceName: form.deviceName,
-      },
-    });
-    applyLicenseSuccess(data, '激活成功，已签发授权令牌。');
-    setGlobalError('');
-    void loadOrders();
-  } catch (err) {
-    if (err && err.status === 401) {
-      handleSessionExpired('登录已过期，请重新登录。');
-      return;
-    }
-    applyLicenseError(err);
-  } finally {
-    setLicenseBusy(false);
-  }
-}
-
-async function runLicenseValidate() {
-  if (state.busy) return;
-  const form = readLicenseForm();
-  if (!form) return;
-  setLicenseBusy(true);
-  setLicenseError('');
-  try {
-    const data = await api(API.validate, {
-      method: 'POST',
-      body: { licenseKey: form.licenseKey, deviceId: form.deviceId },
-    });
-    applyLicenseSuccess(data, '校验成功，授权有效并已换发新令牌。');
-    setGlobalError('');
-    void loadOrders();
-  } catch (err) {
-    if (err && err.status === 401) {
-      handleSessionExpired('登录已过期，请重新登录。');
-      return;
-    }
-    applyLicenseError(err);
-  } finally {
-    setLicenseBusy(false);
-  }
-}
-
-async function runLicenseDeactivate() {
-  if (state.busy) return;
-  const form = readLicenseForm();
-  if (!form) return;
-  setLicenseBusy(true);
-  setLicenseError('');
-  try {
-    await api(API.deactivate, {
-      method: 'POST',
-      body: { licenseKey: form.licenseKey, deviceId: form.deviceId },
-    });
-    state.lastToken = '';
-    tokenSection.hidden = true;
-    devicesSection.hidden = true;
-    devicesList.replaceChildren();
-    payloadList.replaceChildren();
-    licenseResult.hidden = false;
-    licenseSuccess.textContent = '已解除本设备绑定，设备名额已释放，可重新激活或激活其他设备。';
-    licenseSuccess.hidden = false;
-    setGlobalError('');
-    void loadOrders();
-  } catch (err) {
-    if (err && err.status === 401) {
-      handleSessionExpired('登录已过期，请重新登录。');
-      return;
-    }
-    applyLicenseError(err);
-  } finally {
-    setLicenseBusy(false);
-  }
-}
-
 // ---------- 配置与初始化 ----------
 async function loadConfig() {
   try {
@@ -832,31 +492,9 @@ function bindEvents() {
   buyBtn.addEventListener('click', () => {
     void handleBuy();
   });
-
-  newDeviceBtn.addEventListener('click', () => {
-    const id = generateDeviceId();
-    saveDeviceId(id);
-    deviceIdInput.value = id;
-    setLicenseError('');
-    setGlobalError('');
-    setGlobalSuccess('已生成新的设备 ID，可用于模拟多设备激活。');
-  });
-
-  activateBtn.addEventListener('click', () => {
-    void runLicenseActivate();
-  });
-  validateBtn.addEventListener('click', () => {
-    void runLicenseValidate();
-  });
-  deactivateBtn.addEventListener('click', () => {
-    void runLicenseDeactivate();
-  });
-
-  bindCopyButton(tokenCopyBtn, () => state.lastToken);
 }
 
 function init() {
-  deviceIdInput.value = loadOrCreateDeviceId();
   bindEvents();
   void loadConfig();
   void restoreSession();

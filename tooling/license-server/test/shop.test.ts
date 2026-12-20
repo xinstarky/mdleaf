@@ -1,17 +1,10 @@
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
-import { createServer as createNetServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createShopServer, resolveShopConfig, type ShopServerHandle } from '../shop/server.ts';
-import {
-  generateLicenseKey,
-  hashLicenseKey,
-  isValidLicenseKey,
-  verifyLicenseToken,
-  writeKeyPair,
-} from '../src/keys.ts';
+import { hashLicenseKey, isValidLicenseKey, writeKeyPair } from '../src/keys.ts';
 import { createServer, type LicenseServerHandle } from '../src/server.ts';
 import { LicenseStore } from '../src/store.ts';
 
@@ -34,19 +27,9 @@ interface OrderDetail {
   activeDevices: number;
 }
 
-interface LicenseDevice {
-  deviceId: string;
-  deviceName: string | null;
-  activatedAt: string;
-  lastSeenAt: string;
-  current: boolean;
-}
-
 interface ApiErrorBody {
   code: string;
   message?: string;
-  maxDevices?: number;
-  devices?: LicenseDevice[];
 }
 
 let tempDir: string;
@@ -126,7 +109,6 @@ async function createShop(
     licenseApiUrl?: string;
     secureCookies?: boolean;
     priceCents?: number;
-    fetchImpl?: typeof fetch;
     suffix?: string;
   } = {},
 ): Promise<ShopServerHandle> {
@@ -141,7 +123,6 @@ async function createShop(
     port: 0,
     secureCookies: options.secureCookies ?? false,
     now: () => clock,
-    ...(options.fetchImpl === undefined ? {} : { fetchImpl: options.fetchImpl }),
   });
 }
 
@@ -232,11 +213,20 @@ describe('配置、静态页面与安全头', () => {
     expect(html).not.toMatch(/\sstyle\s*=/i);
     expect(html).not.toMatch(/<style[\s>]/i);
     expect(html).not.toMatch(/https?:\/\//i);
+    // 前台不再提供网页设备激活区域
+    expect(html).not.toContain('license-key-input');
+    expect(html).not.toContain('activate-btn');
+    expect(html).not.toContain('去激活设备');
+    expect(html).not.toContain('设备激活');
+    expect(html).toContain('设置 → 许可');
     expect(js).not.toContain('innerHTML');
     expect(js).not.toContain('eval(');
     expect(js).not.toContain('document.write');
-    expect(js).toContain('localStorage');
-    expect(js).toContain('mdleaf.shop.device-id');
+    expect(js).not.toContain('/shop/api/license/');
+    expect(js).not.toContain('localStorage');
+    expect(js).toContain(
+      '授权码已签发，请在 Mdleaf 桌面端 设置 → 许可 输入购买邮箱与授权码完成激活',
+    );
   });
 
   it('未知路径 404、方法不匹配 405、未匹配 API 返回 JSON 404', async () => {
@@ -274,9 +264,6 @@ describe('配置、静态页面与安全头', () => {
       ['POST', '/shop/api/me'],
       ['PUT', '/shop/api/orders'],
       ['GET', '/shop/api/orders/whatever/pay'],
-      ['GET', '/shop/api/license/activate'],
-      ['GET', '/shop/api/license/validate'],
-      ['GET', '/shop/api/license/deactivate'],
     ];
     for (const [method, path] of methodCases) {
       const response = await fetch(`${shop.url}${path}`, { method });
@@ -655,323 +642,54 @@ describe('订单、模拟支付与发码', () => {
   });
 });
 
-describe('授权激活、校验与解绑代理', () => {
-  it('激活 2 台成功、第 3 台 409 device_limit、校验与解绑后恢复名额', async () => {
-    const client = new ShopClient(shop.url);
-    const order = await createOrderAndPay(client, 'proxy@example.com');
-    const key = order.licenseKey!;
-
-    clock += 1000;
-    const first = await client.postJson('/shop/api/license/activate', {
-      licenseKey: key,
-      deviceId: 'device-1',
-    });
-    expect(first.status).toBe(200);
-    const firstBody = (await first.json()) as {
-      token: string;
-      email: string;
-      licenseId: string;
-      maxDevices: number;
-      devices: LicenseDevice[];
-    };
-    expect(firstBody.email).toBe('proxy@example.com');
-    expect(firstBody.licenseId).toBe(order.licenseId);
-    expect(firstBody.maxDevices).toBe(2);
-    expect(firstBody.token.startsWith('mdlf.')).toBe(true);
-    expect(verifyLicenseToken(licenseServer.publicKeyPem, firstBody.token, clock)).toBe(true);
-    expect(firstBody.devices).toEqual([
-      {
-        deviceId: 'device-1',
-        deviceName: 'Web 测试设备',
-        activatedAt: new Date(clock).toISOString(),
-        lastSeenAt: new Date(clock).toISOString(),
-        current: true,
-      },
-    ]);
-    expect(licenseServer.store.countActiveDevices(order.licenseId!)).toBe(1);
-
-    clock += 1000;
-    const second = await client.postJson('/shop/api/license/activate', {
-      licenseKey: key,
-      deviceId: 'device-2',
-      deviceName: 'Windows · Mdleaf',
-    });
-    expect(second.status).toBe(200);
-    const secondBody = (await second.json()) as { devices: LicenseDevice[]; token: string };
-    expect(secondBody.devices).toHaveLength(2);
-    expect(secondBody.devices.map((device) => device.deviceId)).toEqual(['device-1', 'device-2']);
-    expect(secondBody.devices.find((device) => device.deviceId === 'device-2')?.current).toBe(true);
-    expect(secondBody.devices.find((device) => device.deviceId === 'device-1')?.current).toBe(
-      false,
-    );
-
-    clock += 1000;
-    const third = await client.postJson('/shop/api/license/activate', {
-      licenseKey: key,
-      deviceId: 'device-3',
-    });
-    expect(third.status).toBe(409);
-    const thirdRaw = await third.text();
-    const thirdBody = JSON.parse(thirdRaw) as ApiErrorBody;
-    expect(thirdBody.code).toBe('device_limit');
-    expect(thirdBody.maxDevices).toBe(2);
-    expect(thirdBody.devices).toHaveLength(2);
-    expect(thirdBody.devices!.map((device) => device.deviceId)).toEqual(['device-1', 'device-2']);
-    expect(thirdRaw).not.toContain(key);
-    expect(thirdRaw).not.toContain(SECRET);
-    expect(licenseServer.store.countActiveDevices(order.licenseId!)).toBe(2);
-
-    // 订单详情可反映已绑定设备数
-    const list = await client.getJson<{ orders: OrderDetail[] }>('/shop/api/orders');
-    expect(list.body.orders[0]!.activeDevices).toBe(2);
-    expect(list.body.orders[0]!.maxDevices).toBe(2);
-
-    // 校验成功并换发新令牌
-    clock += 2000;
-    const validated = await client.postJson('/shop/api/license/validate', {
-      licenseKey: key,
-      deviceId: 'device-1',
-    });
-    expect(validated.status).toBe(200);
-    const validatedBody = (await validated.json()) as {
-      valid: boolean;
-      token: string;
-      tokenExpiresAt: number;
-      email: string;
-      licenseId: string;
-      maxDevices: number;
-      devices: LicenseDevice[];
-    };
-    expect(validatedBody.valid).toBe(true);
-    expect(validatedBody.email).toBe('proxy@example.com');
-    expect(validatedBody.licenseId).toBe(order.licenseId);
-    expect(validatedBody.maxDevices).toBe(2);
-    expect(validatedBody.token.startsWith('mdlf.')).toBe(true);
-    expect(validatedBody.tokenExpiresAt).toBeGreaterThan(clock);
-    expect(verifiedOrFalse(validatedBody.token)).toBe(true);
-    expect(validatedBody.devices).toHaveLength(2);
-    expect(validatedBody.devices.find((device) => device.deviceId === 'device-1')?.current).toBe(
-      true,
-    );
-    expect(validatedBody.devices.find((device) => device.deviceId === 'device-1')?.lastSeenAt).toBe(
-      new Date(clock).toISOString(),
-    );
-
-    // 解绑 device-1 后可校验失败，但可激活新设备
-    clock += 1000;
-    const deactivated = await client.postJson('/shop/api/license/deactivate', {
-      licenseKey: key,
-      deviceId: 'device-1',
-    });
-    expect(deactivated.status).toBe(200);
-    expect(await deactivated.json()).toEqual({ released: true });
-
-    const validateReleased = await client.postJson('/shop/api/license/validate', {
-      licenseKey: key,
-      deviceId: 'device-1',
-    });
-    expect(validateReleased.status).toBe(403);
-    expect(((await validateReleased.json()) as ApiErrorBody).code).toBe('device_inactive');
-
-    clock += 1000;
-    const thirdRetry = await client.postJson('/shop/api/license/activate', {
-      licenseKey: key,
-      deviceId: 'device-3',
-      deviceName: 'Linux · Mdleaf',
-    });
-    expect(thirdRetry.status).toBe(200);
-    const thirdRetryBody = (await thirdRetry.json()) as { devices: LicenseDevice[] };
-    expect(thirdRetryBody.devices.map((device) => device.deviceId)).toEqual([
-      'device-2',
-      'device-3',
-    ]);
-
-    // 已释放设备可再次激活（先释放 device-2）
-    const deactivateTwo = await client.postJson('/shop/api/license/deactivate', {
-      licenseKey: key,
-      deviceId: 'device-2',
-    });
-    expect(deactivateTwo.status).toBe(200);
-    await deactivateTwo.text();
-    const reactivateOne = await client.postJson('/shop/api/license/activate', {
-      licenseKey: key,
-      deviceId: 'device-1',
-    });
-    expect(reactivateOne.status).toBe(200);
-    await reactivateOne.text();
-  });
-
-  it('不同邮箱会话使用同一授权码激活返回 403 invalid_license', async () => {
-    const owner = new ShopClient(shop.url);
-    const order = await createOrderAndPay(owner, 'owner@example.com');
-    const key = order.licenseKey!;
-
-    const other = new ShopClient(shop.url);
-    await (await other.login('other@example.com')).text();
-    const activate = await other.postJson('/shop/api/license/activate', {
-      licenseKey: key,
-      deviceId: 'other-device',
-    });
-    expect(activate.status).toBe(403);
-    const activateRaw = await activate.text();
-    expect(activateRaw).not.toContain(key);
-    expect(activateRaw).not.toContain(SECRET);
-    expect((JSON.parse(activateRaw) as ApiErrorBody).code).toBe('invalid_license');
-
-    const validate = await other.postJson('/shop/api/license/validate', {
-      licenseKey: key,
-      deviceId: 'other-device',
-    });
-    expect(validate.status).toBe(403);
-    expect(((await validate.json()) as ApiErrorBody).code).toBe('invalid_license');
-
-    const deactivate = await other.postJson('/shop/api/license/deactivate', {
-      licenseKey: key,
-      deviceId: 'other-device',
-    });
-    expect(deactivate.status).toBe(403);
-    expect(((await deactivate.json()) as ApiErrorBody).code).toBe('invalid_license');
-
-    const unknownKey = generateLicenseKey();
-    const unknown = await owner.postJson('/shop/api/license/activate', {
-      licenseKey: unknownKey,
-      deviceId: 'device-x',
-    });
-    expect(unknown.status).toBe(403);
-    await unknown.text();
-  });
-
-  it('授权接口未登录 401，参数校验失败 400 invalid_request', async () => {
+describe('公开网页激活代理已移除', () => {
+  it('未登录与已登录访问 /shop/api/license/* 均返回 404 not_found', async () => {
     const anonymous = new ShopClient(shop.url);
-    for (const path of [
+    const client = new ShopClient(shop.url);
+    const order = await createOrderAndPay(client, 'no-proxy@example.com');
+    const paths = [
       '/shop/api/license/activate',
       '/shop/api/license/validate',
       '/shop/api/license/deactivate',
-    ]) {
-      const response = await anonymous.postJson(path, {
-        licenseKey: generateLicenseKey(),
-        deviceId: 'd1',
-      });
-      expect(response.status).toBe(401);
-      expect(await response.json()).toEqual({ code: 'unauthorized', message: '请先登录' });
-    }
-
-    const client = new ShopClient(shop.url);
-    await (await client.login('validate@example.com')).text();
-    const key = generateLicenseKey();
-    const badActivate: unknown[] = [
-      {},
-      { deviceId: 'd1' },
-      { licenseKey: '', deviceId: 'd1' },
-      { licenseKey: 123, deviceId: 'd1' },
-      { licenseKey: key },
-      { licenseKey: key, deviceId: '   ' },
-      { licenseKey: key, deviceId: 'd'.repeat(129) },
-      { licenseKey: key, deviceId: 'd1', deviceName: 123 },
-      { licenseKey: key, deviceId: 'd1', deviceName: 'n'.repeat(129) },
     ];
-    for (const body of badActivate) {
-      const response = await client.postJson('/shop/api/license/activate', body);
-      expect(response.status).toBe(400);
-      expect(((await response.json()) as ApiErrorBody).code).toBe('invalid_request');
-    }
-    for (const path of ['/shop/api/license/validate', '/shop/api/license/deactivate']) {
-      for (const body of [
-        {},
-        { licenseKey: key },
-        { deviceId: 'd1' },
-        { licenseKey: key, deviceId: 'd'.repeat(129) },
-      ]) {
-        const response = await client.postJson(path, body);
-        expect(response.status).toBe(400);
-        expect(((await response.json()) as ApiErrorBody).code).toBe('invalid_request');
+    for (const path of paths) {
+      for (const actor of [anonymous, client]) {
+        const post = await actor.postJson(path, {
+          licenseKey: order.licenseKey,
+          deviceId: 'd1',
+        });
+        expect(post.status).toBe(404);
+        const postBody = (await post.json()) as ApiErrorBody;
+        expect(postBody.code).toBe('not_found');
+        expect(JSON.stringify(postBody)).not.toContain(SECRET);
+
+        const get = await actor.request(path);
+        expect(get.status).toBe(404);
+        expect(((await get.json()) as ApiErrorBody).code).toBe('not_found');
       }
-      const malformed = await client.postJson(path, '{');
-      expect(malformed.status).toBe(400);
-      expect(((await malformed.json()) as ApiErrorBody).code).toBe('invalid_request');
     }
   });
 
-  it('上游授权服务不可达（关闭端口或 fetch 抛错）返回 502 license_service_unavailable', async () => {
-    // 取得一个当前空闲的端口后立即关闭，模拟上游不可达
-    const probe = createNetServer();
-    const closedPort = await new Promise<number>((resolvePort, rejectPort) => {
-      probe.once('error', rejectPort);
-      probe.listen(0, '127.0.0.1', () => {
-        const address = probe.address();
-        const port = typeof address === 'object' && address !== null ? address.port : 0;
-        probe.close((error) => {
-          if (error) rejectPort(error);
-          else resolvePort(port);
-        });
-      });
+  it('直接在授权服务激活设备后，用户订单接口仍反映有效设备数', async () => {
+    const client = new ShopClient(shop.url);
+    const order = await createOrderAndPay(client, 'direct@example.com');
+    const activated = await fetch(`${licenseServer.url}/api/license/activate`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        email: 'direct@example.com',
+        key: order.licenseKey,
+        deviceId: 'dev-1',
+      }),
     });
+    expect(activated.status).toBe(200);
+    await activated.text();
 
-    const unreachableShop = await createShop({
-      licenseApiUrl: `http://127.0.0.1:${closedPort}`,
-      suffix: 'unreachable',
-    });
-    try {
-      const client = new ShopClient(unreachableShop.url);
-      await (await client.login('offline@example.com')).text();
-      const created = await client.postJson('/shop/api/orders', {});
-      const { order } = (await created.json()) as { order: OrderDetail };
-      const paid = await client.postJson(`/shop/api/orders/${order.orderNo}/pay`, {});
-      const paidOrder = ((await paid.json()) as { order: OrderDetail }).order;
-      expect(paidOrder.licenseKey).not.toBeNull();
-
-      for (const [path, body] of [
-        ['/shop/api/license/activate', { licenseKey: paidOrder.licenseKey, deviceId: 'd1' }],
-        ['/shop/api/license/validate', { licenseKey: paidOrder.licenseKey, deviceId: 'd1' }],
-        ['/shop/api/license/deactivate', { licenseKey: paidOrder.licenseKey, deviceId: 'd1' }],
-      ] as const) {
-        const response = await client.postJson(path, body);
-        expect(response.status).toBe(502);
-        const raw = await response.text();
-        expect(raw).not.toContain(SECRET);
-        expect(raw).not.toContain(paidOrder.licenseKey!);
-        expect(JSON.parse(raw)).toEqual({
-          code: 'license_service_unavailable',
-          message: '授权服务暂不可用',
-        });
-      }
-    } finally {
-      await unreachableShop.close();
-    }
-
-    // 注入的 fetch 直接抛错
-    const failingShop = await createShop({
-      suffix: 'failfetch',
-      fetchImpl: async () => {
-        throw new Error('simulated network failure');
-      },
-    });
-    try {
-      const client = new ShopClient(failingShop.url);
-      await (await client.login('failfetch@example.com')).text();
-      const created = await client.postJson('/shop/api/orders', {});
-      const { order } = (await created.json()) as { order: OrderDetail };
-      const paid = await client.postJson(`/shop/api/orders/${order.orderNo}/pay`, {});
-      const paidOrder = ((await paid.json()) as { order: OrderDetail }).order;
-      const response = await client.postJson('/shop/api/license/activate', {
-        licenseKey: paidOrder.licenseKey,
-        deviceId: 'd1',
-      });
-      expect(response.status).toBe(502);
-      expect(await response.json()).toEqual({
-        code: 'license_service_unavailable',
-        message: '授权服务暂不可用',
-      });
-    } finally {
-      await failingShop.close();
-    }
+    const list = await client.getJson<{ orders: OrderDetail[] }>('/shop/api/orders');
+    expect(list.body.orders[0]!.activeDevices).toBe(1);
+    expect(list.body.orders[0]!.maxDevices).toBe(2);
   });
 });
-
-/** 辅助：使用临时授权服务的公钥验证令牌（不依赖测试内部时钟）。 */
-function verifiedOrFalse(token: string): boolean {
-  return verifyLicenseToken(licenseServer.publicKeyPem, token, clock);
-}
 
 describe('环境变量解析 resolveShopConfig', () => {
   it('默认值与自定义环境变量解析正确', () => {
@@ -984,6 +702,7 @@ describe('环境变量解析 resolveShopConfig', () => {
       licenseDbPath: resolve(fakeCwd, 'license-data/licenses.db'),
       licenseApiUrl: 'http://127.0.0.1:8789',
       secret: SECRET,
+      adminToken: '',
       priceCents: 2990,
       secureCookies: false,
     });
@@ -998,6 +717,7 @@ describe('环境变量解析 resolveShopConfig', () => {
         SHOP_LICENSE_DB_PATH: customLicenseDbPath,
         SHOP_LICENSE_API_URL: 'https://license-test.example.com/',
         SHOP_SECRET: customSecret,
+        SHOP_ADMIN_TOKEN: '  admin-token-for-test-123456  ',
         SHOP_PRICE_CENTS: '0',
         SHOP_SECURE_COOKIES: '1',
       },
@@ -1010,6 +730,7 @@ describe('环境变量解析 resolveShopConfig', () => {
       licenseDbPath: customLicenseDbPath,
       licenseApiUrl: 'https://license-test.example.com',
       secret: SECRET,
+      adminToken: 'admin-token-for-test-123456',
       priceCents: 0,
       secureCookies: true,
     });

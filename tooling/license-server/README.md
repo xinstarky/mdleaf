@@ -22,7 +22,7 @@ tooling/license-server/
 │   └── cli.ts                  # 管理 CLI（issue/list/revoke/devices/release）
 ├── web/                        # 零依赖浏览器测试页（index.html / styles.css / app.js）
 ├── admin/                      # 零依赖管理后台（index.html / styles.css / app.js）
-├── shop/                       # 自助购买与激活站（可接入测试或正式授权库；server.ts + public/）
+├── shop/                       # 自助购买与激活站（可接入测试或正式授权库；server.ts + public/ + admin/）
 └── test/                       # vitest 测试（全部使用临时目录/临时 DB/临时密钥）
 ```
 
@@ -474,12 +474,12 @@ server {
 
 ## 9. 自助购买与激活站（shop）
 
-`tooling/license-server/shop/` 提供一个零第三方依赖、零构建的自助购买与激活站，用于「邮箱注册/登录 → 下单 → 模拟支付 → 自动发码 → 网页激活 / 校验 / 解绑」流程。站点默认可按独立测试环境联调，也可直接接入正式授权库与正式授权服务：
+`tooling/license-server/shop/` 提供一个零第三方依赖、零构建的自助购买站与管理后台，用于「邮箱注册/登录 → 下单 → 模拟支付 → 自动发码 → 复制授权码（在 Mdleaf 桌面端激活）」流程，并给管理员提供同源后台查看用户、订单、授权码与设备激活记录。站点默认可按独立测试环境联调，也可直接接入正式授权库与正式授权服务：
 
 - 仅邮箱、免密码登录：首次输入邮箱即注册并登录，再次输入即登录；会话通过 `HttpOnly; SameSite=Lax; Path=/shop` Cookie 保持 7 天。
 - 购买与模拟支付：创建 pending 订单后点击「模拟支付并获取授权码」，服务端直接调用 `LicenseStore.issueLicense(...)` 在授权库签发真实授权记录（`note` 为订单号），不会产生真实扣款。
-- 授权码安全：授权码明文仅以 AES-256-GCM 密文（密钥由 `SHOP_SECRET` 派生）存入商店库，仅在已登录且属于当前用户的订单响应中解密返回；日志与错误不输出授权码或 `SHOP_SECRET`。
-- 激活代理：网页通过服务端代理调用真实授权服务的 `/api/license/activate`、`/api/license/validate`、`/api/license/deactivate`，代理时使用当前会话邮箱，并将上游状态码与 JSON 原样透传。
+- 授权码安全：授权码明文仅以 AES-256-GCM 密文（密钥由 `SHOP_SECRET` 派生）存入商店库，仅在已登录且属于当前用户的订单响应、以及带管理员令牌的后台接口中解密返回；日志与错误不输出授权码或 `SHOP_SECRET`。
+- 网页端不提供设备激活：普通用户在前台页面只能查看与复制授权码，随后在 Mdleaf 桌面端「设置 → 许可」输入购买邮箱与授权码完成激活；设备激活信息仅管理员后台可见 / 可管理，公开激活代理接口 `/shop/api/license/*` 已移除（统一返回 404）。
 - **可独立测试也可接入正式环境**：使用独立的 SQLite 商店库；联调时指向独立测试授权库与测试授权服务实例（不影响生产授权库与生产数据库），上线时通过环境变量指向正式授权库与正式授权服务（见下文「接入正式授权库 / 正式授权服务」）。
 
 目录：
@@ -487,10 +487,14 @@ server {
 ```
 tooling/license-server/shop/
 ├── server.ts          # 零依赖 HTTP 服务（Node 22.18 原生 TS 运行）
-└── public/
-    ├── index.html     # 商店单页（中文界面，无内联脚本/样式）
+├── public/
+│   ├── index.html     # 商店单页（中文界面，无内联脚本/样式）
+│   ├── styles.css
+│   └── app.js         # 注册/订单/模拟支付/授权码复制交互（全部使用 DOM API）
+└── admin/
+    ├── index.html     # 商店管理后台单页（中文界面，无内联脚本/样式）
     ├── styles.css
-    └── app.js         # 注册/订单/激活交互（全部使用 DOM API）
+    └── app.js         # 管理员令牌登录、统计、搜索筛选、展开订单/设备、按邮箱解绑
 ```
 
 ### 本地联调启动
@@ -508,12 +512,13 @@ SHOP_LICENSE_API_URL=http://127.0.0.1:8789 \
 SHOP_DB_PATH=/tmp/mdleaf-test/shop.db \
 SHOP_LICENSE_DB_PATH=/tmp/mdleaf-test/licenses.db \
 SHOP_SECRET="$(openssl rand -hex 24)" \
+SHOP_ADMIN_TOKEN="$(openssl rand -hex 32)" \
 SHOP_PORT=8791 \
 node tooling/license-server/shop/server.ts
 # 或：pnpm --filter @mdleaf/license-server shop
 ```
 
-浏览器访问 `http://127.0.0.1:8791/shop/`。两个进程同时打开同一个测试授权库 `licenses.db`（SQLite WAL + 5 秒 busy timeout）；shop 签发后测试授权服务的激活接口可立即查到该授权。以上为独立测试环境示例，继续保留用于本地联调。
+浏览器访问 `http://127.0.0.1:8791/shop/`；管理后台访问 `http://127.0.0.1:8791/shop/admin`。两个进程同时打开同一个测试授权库 `licenses.db`（SQLite WAL + 5 秒 busy timeout）；shop 签发后测试授权服务的激活接口可立即查到该授权。以上为独立测试环境示例，继续保留用于本地联调。
 
 ### 接入正式授权库 / 正式授权服务
 
@@ -523,13 +528,14 @@ node tooling/license-server/shop/server.ts
 $env:SHOP_LICENSE_DB_PATH = 'D:\mdleaf\data\licenses.db'
 $env:SHOP_LICENSE_API_URL = 'http://127.0.0.1:8787'
 $env:SHOP_SECRET = '<至少16字符随机串，例如 openssl rand -hex 24>'
+$env:SHOP_ADMIN_TOKEN = '<长随机令牌，例如 openssl rand -hex 32>'
 node tooling/license-server/shop/server.ts
 ```
 
 Linux 等环境下等价写法为 `SHOP_LICENSE_DB_PATH=/var/lib/mdleaf/licenses.db` 与 `SHOP_LICENSE_API_URL=http://127.0.0.1:8787`（或经本机反代的正式 HTTPS 授权服务地址）。要点：
 
-- `SHOP_LICENSE_DB_PATH` 必须指向正式授权服务实例实际使用的 `LICENSE_DB_PATH`；shop 与正式授权服务应使用同一系统用户运行，确保对 SQLite WAL 文件有读写权限。
-- `SHOP_LICENSE_API_URL` 指向正式授权服务（默认 `127.0.0.1:8787`，即正式授权服务的监听地址），网页激活 / 校验 / 解绑会以当前登录邮箱代理到该服务。
+- `SHOP_LICENSE_DB_PATH` 必须指向正式授权服务实例实际使用的 `LICENSE_DB_PATH`；shop 与正式授权服务应使用同一系统用户运行，确保对 SQLite WAL 文件有读写权限。商店后台直接读取该授权库中的授权与设备记录。
+- `SHOP_LICENSE_API_URL` 仍接受 http/https 地址校验，但商店前台已不再代理调用授权服务（公开激活代理接口已移除）；授权由 Mdleaf 桌面端直接与授权服务交互。
 - 接入正式环境后，商店签发的是**正式授权码**，用户可在 Mdleaf 桌面端「设置 → 许可」输入购买邮箱与授权码激活；`GET /shop/api/config` 中 `testEnvironment` 为 `false`。
 - **模拟支付仅用于内测阶段**：当前支付接口不接入真实支付渠道，不会产生真实扣款，也没有支付签名校验。公开运营前必须先接入真实支付（服务端校验平台 webhook 签名后再发码），否则应增加访问控制（仅内网 / VPN / 白名单 / 反向代理认证等），避免被任意用户免费领取正式授权码。
 
@@ -541,18 +547,20 @@ Linux 等环境下等价写法为 `SHOP_LICENSE_DB_PATH=/var/lib/mdleaf/licenses
 | `SHOP_PORT` | `8791` | 商店监听端口（0–65535 整数；0 表示随机端口） |
 | `SHOP_DB_PATH` | `license-data/shop.db` | 商店库（customers / sessions / orders）路径，相对进程 cwd 解析 |
 | `SHOP_LICENSE_DB_PATH` | `license-data/licenses.db` | 授权库路径，相对进程 cwd 解析；应与授权服务实例的 `LICENSE_DB_PATH` 使用同一文件（测试实例或正式授权库，如 `D:\mdleaf\data\licenses.db`） |
-| `SHOP_LICENSE_API_URL` | `http://127.0.0.1:8789` | 授权服务地址（必须是 http/https URL）；测试实例用 8789，接入正式授权服务时指向正式地址如 `http://127.0.0.1:8787` |
+| `SHOP_LICENSE_API_URL` | `http://127.0.0.1:8789` | 保留兼容的参数（必须是 http/https URL）；商店不再代理调用授权服务 |
 | `SHOP_SECRET` | 无（必填） | 加密落库授权码的密钥材料，trim 后至少 16 字符；**不得泄露或提交到仓库**。直接启动时缺失或过短会启动失败，不会打印该值 |
+| `SHOP_ADMIN_TOKEN` | 无（未设置则后台接口禁用） | 商店管理后台管理员令牌，trim 后保存；未设置或空白时 `/shop/api/admin/*` 返回 `503 admin_disabled`，`/shop/admin` 页面仍可打开但提示后台未启用。生产建议使用长随机令牌（例如 `openssl rand -hex 32`），**不要提交到仓库、不要打印或写入日志**；长度不足 16 字符时启动日志会打印一次警告（不打印令牌值）。后台地址 `https://<域名>/shop/admin` |
 | `SHOP_PRICE_CENTS` | `2990` | 商品价格（分），非负整数（默认 ¥29.90） |
 | `SHOP_SECURE_COOKIES` | 未设置 | 设为 `1` 时给会话 Cookie 追加 `Secure`；经 HTTPS 反代对外部署时必须设为 `1` |
 
 ### HTTP 接口
 
-所有路径均以 `/shop` 前缀设计（Nginx `proxy_pass http://127.0.0.1:8791;` 不剥离前缀即可）。静态页面带严格 CSP：`default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'`，以及 `Cache-Control: no-store`、`X-Content-Type-Options: nosniff`、`Referrer-Policy: no-referrer`。请求体上限 64KB，畸形 JSON 返回 `400 invalid_request`，方法不匹配返回 `405 method_not_allowed`，内部异常返回 `500 internal_error`，不泄漏堆栈或密钥。除 `/shop/api/config`、`/shop/api/session`、`/shop/api/logout` 外，`/shop/api/*` 均要求有效会话，否则返回 `401 { code: 'unauthorized', message: '请先登录' }`。
+所有路径均以 `/shop` 前缀设计（Nginx `proxy_pass http://127.0.0.1:8791;` 不剥离前缀即可）。静态页面带严格 CSP：`default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'`，以及 `Cache-Control: no-store`、`X-Content-Type-Options: nosniff`、`Referrer-Policy: no-referrer`。请求体上限 64KB，畸形 JSON 返回 `400 invalid_request`，方法不匹配返回 `405 method_not_allowed`，内部异常返回 `500 internal_error`，不泄漏堆栈或密钥。除 `/shop/api/config`、`/shop/api/session`、`/shop/api/logout` 以及 `/shop/api/admin/*` 外，`/shop/api/*` 均要求有效会话，否则返回 `401 { code: 'unauthorized', message: '请先登录' }`。
 
 静态：
 
 - `GET /shop` → `301` 到 `/shop/`；`GET /shop/` → `index.html`；`GET /shop/styles.css`、`GET /shop/app.js`（仅 GET，白名单之外返回 404）。
+- `GET /shop/admin` → `301` 到 `/shop/admin/`；`GET /shop/admin/` → 管理后台 `index.html`；`GET /shop/admin/styles.css`、`GET /shop/admin/app.js`（仅 GET，白名单之外返回 404，复用同样严格 CSP 与安全头）。
 
 API：
 
@@ -565,20 +573,115 @@ API：
 | `POST /shop/api/orders` | 创建 pending 订单，返回 `{ order: OrderDetail }`；订单号格式 `MD-YYYYMMDD-XXXXXX`，金额取 `SHOP_PRICE_CENTS`，产品名 `Mdleaf 永久授权` |
 | `GET /shop/api/orders` | 返回当前用户订单 `{ orders: OrderDetail[] }`（按创建时间倒序）；`licenseKey` 仅对已支付订单解密返回 |
 | `POST /shop/api/orders/:orderNo/pay` | 模拟支付：pending → 生成授权码、计算哈希、写入授权库并加密保存明文，更新订单为 `paid`，返回 `{ order: OrderDetail }`；已支付订单重复调用幂等返回同一订单与授权码，不重复签发。订单不属于当前用户或不存在返回 404 |
-| `POST /shop/api/license/activate` | body `{ licenseKey, deviceId, deviceName? }`（`deviceName` 默认 `Web 测试设备`）；以当前会话邮箱代理调用授权服务 `/api/license/activate`，透传状态码与 JSON |
-| `POST /shop/api/license/validate` | body `{ licenseKey, deviceId }`；代理调用 `/api/license/validate` |
-| `POST /shop/api/license/deactivate` | body `{ licenseKey, deviceId }`；代理调用 `/api/license/deactivate` |
+| `GET /shop/api/admin/data` | 管理后台数据（需 `Authorization: Bearer <SHOP_ADMIN_TOKEN>`），详见下文「商店管理后台」 |
+| `POST /shop/api/admin/release` | 管理后台按邮箱解除设备绑定（需 `Authorization: Bearer <SHOP_ADMIN_TOKEN>`），详见下文「商店管理后台」 |
 
-`OrderDetail`：`{ orderNo, product, amountCents, currency, status: 'pending' | 'paid', createdAt, paidAt, licenseId, licenseKey, maxDevices: 2, activeDevices }`；`activeDevices` 按授权库当前有效设备数计算。上游授权服务不可达或 10 秒超时返回 `502 { code: 'license_service_unavailable', message: '授权服务暂不可用' }`。
+`OrderDetail`：`{ orderNo, product, amountCents, currency, status: 'pending' | 'paid', createdAt, paidAt, licenseId, licenseKey, maxDevices: 2, activeDevices }`；`activeDevices` 按授权库当前有效设备数计算。公开激活代理接口 `/shop/api/license/activate`、`/shop/api/license/validate`、`/shop/api/license/deactivate` 已移除，访问统一返回 `404 { code: 'not_found', message: '接口不存在' }`。
 
 ### 页面功能
 
 - 顶部显示产品与价格（来自 `/shop/api/config`）、「正式授权码」「模拟支付（不产生真实扣款）」徽标，并说明购买后自动签发正式授权码、可在 Mdleaf 桌面端「设置 → 许可」输入购买邮箱与授权码激活，当前为模拟支付内测阶段。
 - 未登录显示邮箱注册/登录卡片；登录后显示账号栏与退出登录。
-- 购买区：创建订单后展示待支付订单卡片，点击「模拟支付并获取授权码」显示授权码、复制按钮与「去激活设备」。
-- 我的订单：订单号、状态（待支付/已支付）、金额、创建/支付时间、授权码与复制按钮；待支付订单可直接继续模拟支付。
-- 设备激活：只读展示当前账号邮箱、授权码、设备名称（默认 `Web 测试设备`）、设备 ID（保存在本机 `localStorage`，可一键生成新 ID 模拟多设备）；支持激活、校验、解除本设备绑定，展示令牌（截断显示 + 复制完整令牌）、解码后的 payload（本地时间）与设备列表；常见错误码给出中文提示。
+- 购买区：创建订单后展示待支付订单卡片，点击「模拟支付并获取授权码」显示授权码与复制按钮，并提示「授权码已签发，请在 Mdleaf 桌面端 设置 → 许可 输入购买邮箱与授权码完成激活」。
+- 我的订单：订单号、状态（待支付/已支付）、金额、创建/支付时间、授权 ID、授权码与复制按钮；待支付订单可直接继续模拟支付。前台不提供网页设备激活、设备 ID 或令牌展示，设备激活信息仅管理员后台可见 / 可管理。
 - 刷新页面通过 `/shop/api/me` 恢复会话；401 时回到登录区。
+
+### 商店管理后台（`/shop/admin`）
+
+管理后台与商店同源提供（静态页 `/shop/admin`、接口 `/shop/api/admin/*`），只读 + 按邮箱解除设备绑定，不提供发码 / 吊销 / 修改金额。
+
+**登录方式**：浏览器访问 `https://<域名>/shop/admin`，输入服务端 `SHOP_ADMIN_TOKEN` 配置的管理员令牌后点击「进入后台」。令牌只保存在当前标签页 `sessionStorage`（键 `mdleaf.shop-admin-token`），刷新页面自动取数，点击「退出」清除；服务端未配置 `SHOP_ADMIN_TOKEN` 时页面仍可打开但提示后台未启用，接口返回 `503 admin_disabled`。
+
+**功能**：
+
+- 概览卡片：注册用户数、订单总数、已支付订单、待支付订单、模拟支付收入（基于 `revenueCents` 显示 ¥）、当前有效设备、历史设备总数。
+- 按邮箱解除设备绑定：输入邮箱后点击「解除绑定」，4 秒内再次点击确认；调用 `POST /shop/api/admin/release` 释放该邮箱下全部当前有效设备，成功后刷新数据并提示「已解除该邮箱下 N 台设备的绑定」，错误单独提示。
+- 搜索 / 筛选：搜索框匹配邮箱或订单号（防抖约 250ms，回车立即触发），订单状态下拉支持全部 / 已支付（`paid`）/ 待支付（`pending`）；请求使用 `AbortController` 取消过期响应。
+- 用户与订单列表：按注册时间倒序显示注册用户（含 0 订单用户），展示邮箱、注册时间、订单数 / 已支付数、当前有效设备数；点击展开 / 收起查看订单。订单展示订单号、状态徽标、金额、创建 / 支付时间、授权 ID、授权状态（有效 / 已吊销 / —）、授权码（已支付显示完整文本 + 复制按钮，待支付显示 `—`）、设备（有效 / 总）以及设备明细表（设备 ID 完整展示原始值 + 复制按钮、设备名称、激活时间、最近活跃、状态 有效 / 已释放、释放时间）。桌面端激活提交的 `deviceId` 为本机硬件派生标识（`SHA-256("mdleaf-device-v1:" + MachineGuid)`，64 位十六进制），后台不做截断或掩码，直接展示授权库原始值并提供复制按钮便于客服核对。已展开用户按 email 记录并在刷新数据 / 重新登录后保持展开。
+- 设备激活信息仅管理员可见 / 可管理；页面全部动态内容使用 DOM API 与 `textContent`（无 `innerHTML` / `eval`），复用商店同样严格 CSP。
+
+**`GET /shop/api/admin/data?q=&orderStatus=`**
+
+- 鉴权顺序：按 IP 独立限速（默认 60 次 / 60 秒，超限 `429 rate_limited`）→ 后台是否启用（`503 admin_disabled`）→ `Authorization: Bearer <token>`（缺失 / 错误 `401 unauthorized`，带 `WWW-Authenticate: Bearer`）→ 路由 / 方法 / 参数。
+- 查询参数：`q` trim 后最长 200 字符（超长 `400 invalid_request`），不区分大小写匹配邮箱或订单号（子串）；`orderStatus` 为空 / `paid` / `pending`，其它返回 `400 invalid_request`。
+- 响应 `200`：
+
+```json
+{
+  "stats": {
+    "customers": 2,
+    "orders": 3,
+    "paidOrders": 2,
+    "pendingOrders": 1,
+    "revenueCents": 5980,
+    "activeDevices": 1,
+    "totalDevices": 3
+  },
+  "priceCents": 2990,
+  "generatedAt": "2026-12-20T08:00:00.000Z",
+  "customers": [
+    {
+      "email": "user@example.com",
+      "createdAt": "2026-12-20T08:00:00.000Z",
+      "orders": [
+        {
+          "orderNo": "MD-20261220-ABC123",
+          "product": "Mdleaf 永久授权",
+          "amountCents": 2990,
+          "currency": "CNY",
+          "status": "paid",
+          "createdAt": "2026-12-20T08:00:00.000Z",
+          "paidAt": "2026-12-20T08:01:00.000Z",
+          "licenseId": "lic_...",
+          "licenseKey": "MDLF-...",
+          "licenseStatus": "active",
+          "activeDevices": 1,
+          "totalDevices": 2,
+          "devices": [
+            {
+              "deviceId": "...",
+              "deviceName": "Windows · Mdleaf",
+              "activatedAt": "2026-12-20T08:02:00.000Z",
+              "lastSeenAt": "2026-12-20T08:02:00.000Z",
+              "releasedAt": null
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
+```
+
+- `stats` 始终基于全部数据（不受 `q` / `orderStatus` 过滤影响）：`revenueCents` 为 paid 订单金额之和；`activeDevices` 为 active 授权下未释放设备数之和；`totalDevices` 为全部设备记录数。
+- 过滤规则：`q` 匹配邮箱时保留该用户全部订单（再按 `orderStatus` 过滤）；否则仅保留订单号匹配 `q` 的订单；`orderStatus` 非空时过滤订单状态。过滤后没有订单且邮箱不匹配 `q`（或设置了 `orderStatus` 且无匹配订单）的用户不返回；无任何过滤时返回全部注册用户（含 0 订单用户）。`customers` 按 `created_at DESC`、订单按 `created_at DESC, id DESC`、设备按 `id ASC` 排序。
+- 响应不包含 `SHOP_ADMIN_TOKEN`、`SHOP_SECRET`、`key_hash`、数据库内部自增 id 等敏感字段；`licenseKey` 仅对 paid 订单解密返回（pending 为 `null`），授权状态为 `active | revoked | null`。
+
+```bash
+curl -sS -H "Authorization: Bearer $SHOP_ADMIN_TOKEN" \
+  "https://<域名>/shop/api/admin/data?q=user@example.com&orderStatus=paid"
+```
+
+**`POST /shop/api/admin/release`**
+
+- 请求体仅接受 `{ "email": "user@example.com" }`（复用邮箱规范化与校验；缺失 / 非法、畸形 JSON、超过 64KB 返回 `400 invalid_request`）。
+- 若该邮箱在授权库中没有任何记录，返回 `404 { code: 'not_found', message: '该邮箱没有授权记录' }`。
+- 否则释放该邮箱下全部当前未释放设备（含已吊销授权下的设备），返回 `200 { email, released, deviceIds }`；重复调用幂等，无有效设备时 `released` 为 `0`、`deviceIds` 为空数组。
+- 仅支持 `POST`（其它方法 `405 method_not_allowed`）；未知 `/shop/api/admin/*` 返回 `404 not_found`。
+
+```bash
+curl -sS -X POST -H "Authorization: Bearer $SHOP_ADMIN_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"email":"user@example.com"}' \
+  https://<域名>/shop/api/admin/release
+```
+
+**安全说明**：
+
+- `SHOP_ADMIN_TOKEN` 只通过 `Authorization: Bearer` 传递，服务端使用 SHA-256 后 `timingSafeEqual` 常量时间比较；令牌不会出现在任何响应、页面、日志或错误信息中。启动日志只打印后台是否启用与地址（不打印令牌值），长度不足 16 字符时打印一次警告。
+- 管理接口独立按 IP 限速（默认 60 次 / 60 秒，先于鉴权判定，防止暴力猜测令牌），不占用公开 API 配额；不新增 CORS 头，仅同源访问。
+- 后台静态页复用商店同样严格 CSP（仅同源 `admin/app.js`、`admin/styles.css`，无内联脚本 / 事件处理器 / 外链资源），动态内容全部使用 DOM API / `textContent`，令牌只存 `sessionStorage` 并提供退出清除。
+- 请通过 HTTPS 反向代理访问 `/shop/admin`；疑似泄露时立即轮换 `SHOP_ADMIN_TOKEN`。后台只提供查询与按邮箱解绑，发码与吊销仍通过授权服务 CLI 完成。
 
 ### 生产 / 测试服务器部署示例（独立测试环境）
 
@@ -625,6 +728,7 @@ Environment=SHOP_LICENSE_API_URL=http://127.0.0.1:8789
 Environment=SHOP_PRICE_CENTS=2990
 Environment=SHOP_SECURE_COOKIES=1
 Environment=SHOP_SECRET=<至少16字符（建议32+字符）随机串，例如 openssl rand -hex 24>
+Environment=SHOP_ADMIN_TOKEN=<长随机令牌，例如 openssl rand -hex 32>
 ExecStart=/usr/bin/node /opt/mdleaf/tooling/license-server/shop/server.ts
 Restart=always
 RestartSec=3
@@ -633,7 +737,7 @@ RestartSec=3
 WantedBy=multi-user.target
 ```
 
-> 建议把 `SHOP_SECRET` 放到仅服务用户可读的 `EnvironmentFile`（权限 0600），不要写进仓库或日志。
+> 建议把 `SHOP_SECRET` 与 `SHOP_ADMIN_TOKEN` 放到仅服务用户可读的 `EnvironmentFile`（权限 0600），不要写进仓库或日志。
 
 Nginx（挂载在现有 HTTPS 站点的 `/shop/` 路径下；`proxy_pass` 不带尾部路径以保留 `/shop/...` 前缀）：
 
@@ -656,6 +760,7 @@ location /shop/ {
 ### 安全说明
 
 - `SHOP_SECRET` 用于派生 AES-256-GCM 密钥加密落库授权码；泄露后可解密商店库内的全部授权码。请使用长随机串、限制文件权限、勿写入日志/截图/仓库；轮换后旧密文将无法解密，测试环境可直接清空商店库重新开始。
+- `SHOP_ADMIN_TOKEN` 是商店管理后台唯一凭据，泄露后他人可查看全部注册用户、订单、授权码与设备记录，并可按邮箱解除设备绑定。请使用长随机令牌（建议 `openssl rand -hex 32`）、仅通过 HTTPS 访问 `/shop/admin`、放入权限 0600 的 `EnvironmentFile`，不要提交或打印；疑似泄露时立即轮换。
 - 仅邮箱免密登录是为测试与低摩擦演示设计，任何人都能用任意邮箱登录并查看该邮箱的订单与授权码；**正式对外提供服务前**必须增加邮箱验证码 / 魔法链接或密码认证，并补充限速、CSRF/Origin 防护与审计日志。
 - 模拟支付不接入真实支付渠道，支付接口无签名校验；正式接入支付平台时应由服务端校验平台 webhook 签名后再执行发码（可复用同一 `issueLicense` + 订单幂等逻辑）。
 - 生产 HTTPS 部署务必设置 `SHOP_SECURE_COOKIES=1`，并确保商店只监听 `127.0.0.1`、由 Nginx 终止 TLS。
