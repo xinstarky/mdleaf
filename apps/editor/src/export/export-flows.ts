@@ -52,7 +52,7 @@ import {
   staticPageHtmlRelative,
 } from './static-site.js';
 
-export const SITE_IMAGE_MIME: Record<string, string> = {
+const SITE_IMAGE_MIME: Record<string, string> = {
   png: 'image/png',
   jpg: 'image/jpeg',
   jpeg: 'image/jpeg',
@@ -64,7 +64,7 @@ export const SITE_IMAGE_MIME: Record<string, string> = {
   ico: 'image/x-icon',
 };
 
-export const SITE_TRAVERSAL: RegExp = /(?:^|[/\\])\.\.(?:[/\\]|$)/u;
+const SITE_TRAVERSAL: RegExp = /(?:^|[/\\])\.\.(?:[/\\]|$)/u;
 
 export function siteImageMime(path: string): string {
   const extension = path.split('.').pop()?.toLowerCase() ?? '';

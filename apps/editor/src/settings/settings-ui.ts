@@ -20,13 +20,7 @@ import {
 import { isTranslateSettingKey } from '../translation/translate-flow.js';
 import type { TranslateSettingsController } from '../translation/translate-settings.js';
 import { sanitizeCustomCss } from './custom-theme.js';
-import {
-  applyAppearance,
-  type Settings,
-  type ThemeMode,
-  type ThemeTone,
-  type ViewMode,
-} from './settings.js';
+import { applyAppearance, type Settings, type ViewMode } from './settings.js';
 
 export function settingDisplay(key: keyof Settings, value: unknown): string {
   if (key === 'editorFontSize' || key === 'readingFontSize') return `${String(value)}px`;
@@ -338,5 +332,3 @@ export function createSettingsUi(deps: SettingsUiDeps): SettingsUi {
     applyAllSettings,
   };
 }
-
-export type { ThemeMode, ThemeTone };
