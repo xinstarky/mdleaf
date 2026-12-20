@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="referrer" content="no-referrer" />
+    <title>Mdleaf 授权服务 · 管理后台</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="/admin/styles.css" />
+    <script src="/admin/app.js" defer></script>
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="topbar-inner">
+        <div>
+          <h1>Mdleaf 授权服务 · 管理后台</h1>
+          <p class="subtitle">只读查看授权、设备激活与最近活跃记录</p>
+        </div>
+        <span class="pill">只读 · 同源访问 · 不加载外部资源</span>
+      </div>
+    </header>
+
+    <main class="shell">
+      <section id="login-view" class="card login-card" aria-labelledby="login-title">
+        <div class="card-head">
+          <h2 id="login-title">管理员登录</h2>
+          <p class="card-desc">
+            请输入服务端 <code>LICENSE_ADMIN_TOKEN</code> 环境变量配置的管理员令牌。令牌只保存在当前标签页的
+            <code>sessionStorage</code> 中，关闭标签页即清除。
+          </p>
+        </div>
+        <div class="field">
+          <label for="token-input">管理员令牌</label>
+          <div class="inline-row">
+            <input
+              id="token-input"
+              type="password"
+              autocomplete="off"
+              spellcheck="false"
+              placeholder="请输入管理员令牌"
+            />
+            <button id="login-btn" class="btn btn-primary" type="button">进入后台</button>
+          </div>
+          <p class="hint">请通过 HTTPS 反向代理访问生产环境的后台，避免令牌在明文链路中传输。</p>
+        </div>
+        <div id="login-error" class="alert alert-error" role="alert" hidden></div>
+      </section>
+
+      <section id="app-view" hidden aria-labelledby="overview-title">
+        <div class="toolbar card">
+          <div class="toolbar-main">
+            <div>
+              <h2 id="overview-title">授权总览</h2>
+              <p class="toolbar-meta">
+                数据生成时间：<span id="generated-at">—</span>
+              </p>
+            </div>
+            <div class="toolbar-actions">
+              <button id="refresh-btn" class="btn" type="button">刷新</button>
+              <button id="logout-btn" class="btn btn-danger" type="button">退出</button>
+            </div>
+          </div>
+        </div>
+
+        <div id="app-error" class="alert alert-error" role="alert" hidden></div>
+
+        <div class="stats-grid" aria-label="授权统计">
+          <div class="stat-card">
+            <span class="stat-label">授权总数</span>
+            <span id="stat-total" class="stat-value">—</span>
+          </div>
+          <div class="stat-card stat-ok">
+            <span class="stat-label">有效授权</span>
+            <span id="stat-active" class="stat-value">—</span>
+          </div>
+          <div class="stat-card stat-danger">
+            <span class="stat-label">已吊销</span>
+            <span id="stat-revoked" class="stat-value">—</span>
+          </div>
+          <div class="stat-card stat-primary">
+            <span class="stat-label">当前有效设备</span>
+            <span id="stat-active-devices" class="stat-value">—</span>
+          </div>
+          <div class="stat-card">
+            <span class="stat-label">历史设备总数</span>
+            <span id="stat-total-devices" class="stat-value">—</span>
+          </div>
+        </div>
+
+        <section class="card" aria-labelledby="list-title">
+          <div class="card-head">
+            <h2 id="list-title">授权列表</h2>
+            <p class="card-desc">按创建时间倒序显示；支持按邮箱或备注搜索、按状态筛选。</p>
+          </div>
+          <div class="filters">
+            <div class="field filter-search">
+              <label for="search-input">搜索</label>
+              <input
+                id="search-input"
+                type="search"
+                autocomplete="off"
+                spellcheck="false"
+                maxlength="200"
+                placeholder="匹配邮箱或备注"
+              />
+            </div>
+            <div class="field filter-status">
+              <label for="status-filter">状态</label>
+              <select id="status-filter">
+                <option value="" selected>全部</option>
+                <option value="active">active</option>
+                <option value="revoked">revoked</option>
+              </select>
+            </div>
+            <span id="result-count" class="result-count"></span>
+          </div>
+
+          <div id="loading-state" class="state-box" role="status" hidden>正在加载授权数据…</div>
+
+          <div class="table-wrap">
+            <table class="license-table">
+              <thead>
+                <tr>
+                  <th>授权 ID</th>
+                  <th>邮箱</th>
+                  <th>状态</th>
+                  <th>备注</th>
+                  <th>设备（有效 / 总）</th>
+                  <th>创建时间</th>
+                  <th>吊销时间</th>
+                  <th>操作</th>
+                </tr>
+              </thead>
+              <tbody id="licenses-body"></tbody>
+            </table>
+          </div>
+
+          <div id="empty-state" class="state-box" hidden>没有符合条件的授权记录</div>
+        </section>
+      </section>
+    </main>
+  </body>
+</html>

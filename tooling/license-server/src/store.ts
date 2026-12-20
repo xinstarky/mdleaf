@@ -275,6 +275,12 @@ export class LicenseStore {
     return rows.map(rowToDevice);
   }
 
+  /** 列出全部设备记录（含已释放），按自增 id 升序；用于后台一次性查询，避免 N+1。 */
+  listAllDevices(): DeviceRecord[] {
+    const rows = this.db.prepare('SELECT * FROM devices ORDER BY id ASC').all() as RawRow[];
+    return rows.map(rowToDevice);
+  }
+
   /** 列出某邮箱关联的全部设备（含已释放）。 */
   listDevicesByEmail(email: string): DeviceWithLicense[] {
     const rows = this.db

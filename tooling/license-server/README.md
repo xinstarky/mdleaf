@@ -21,6 +21,7 @@ tooling/license-server/
 │   ├── server.ts               # HTTP 服务（createServer / 环境变量启动）
 │   └── cli.ts                  # 管理 CLI（issue/list/revoke/devices/release）
 ├── web/                        # 零依赖浏览器测试页（index.html / styles.css / app.js）
+├── admin/                      # 零依赖只读管理后台（index.html / styles.css / app.js）
 └── test/                       # vitest 测试（全部使用临时目录/临时 DB/临时密钥）
 ```
 
@@ -76,7 +77,8 @@ LICENSE_DEV_KEY=1 node tooling/license-server/src/server.ts
 | `LICENSE_RATE_LIMIT_MAX` | `30` | 每 IP 每窗口最大请求数：`activate` 单独一桶，`validate`/`deactivate` 共用另一桶；`0` 关闭限速 |
 | `LICENSE_RATE_LIMIT_WINDOW_MS` | `60000` | 限速窗口（毫秒） |
 | `LICENSE_TRUST_PROXY` | 未设置 | 设为 `1` 时取 `X-Forwarded-For` **最后一个**地址作为客户端 IP（Nginx 的 `$proxy_add_x_forwarded_for` 会把真实地址追加在末尾；不要取首项，否则客户端可伪造） |
-| `LICENSE_CORS_ORIGINS` | `*` | 允许跨源访问的来源白名单（逗号分隔，如 `http://tauri.localhost,https://license.example.com`；Tauri 桌面端 Origin 通常为 `http://tauri.localhost` 或 `tauri://localhost`，请按实际 WebView 请求头确认）。未设置或设为 `*` 时允许所有来源；配置白名单后仅对匹配的 `Origin` 回显 `Access-Control-Allow-Origin` 与 `Vary: Origin` |
+| `LICENSE_CORS_ORIGINS` | `*` | 允许跨源访问的来源白名单（逗号分隔，如 `http://tauri.localhost,https://license.example.com`；Tauri 桌面端 Origin 通常为 `http://tauri.localhost` 或 `tauri://localhost`，请按实际 WebView 请求头确认）。未设置或设为 `*` 时允许所有来源；配置白名单后仅对匹配的 `Origin` 回显 `Access-Control-Allow-Origin` 与 `Vary: Origin`。仅对公开 API（`/health`、`/api/license/*`）生效，后台与管理接口不返回跨域头 |
+| `LICENSE_ADMIN_TOKEN` | 未设置 | 只读管理后台（`/admin` 与 `/api/admin/*`）的管理员令牌。未设置或去空白后为空时后台接口禁用（返回 `503 admin_disabled`）；设置后请求必须携带 `Authorization: Bearer <token>`。生产环境必须配置长随机令牌（建议 ≥ 32 字符，如 `openssl rand -hex 32` 生成），勿提交到仓库、勿打印到日志或截图；令牌短于 16 字符时启动日志仅打印一次警告，不阻止启动 |
 
 私钥文件缺失且未设置 `LICENSE_DEV_KEY=1` 时，服务启动失败并打印清晰错误后退出。
 
@@ -131,8 +133,8 @@ node tooling/license-server/src/cli.ts --db /var/lib/mdleaf/licenses.db list --j
 
 ## 4. REST API
 
-- 所有响应为 JSON，统一带 CORS 头：`Access-Control-Allow-Methods: GET, POST, OPTIONS`、`Access-Control-Allow-Headers: Content-Type`；`Access-Control-Allow-Origin` 默认为 `*`，设置 `LICENSE_CORS_ORIGINS` 后只对白名单来源回显（并附 `Vary: Origin`）。
-- `OPTIONS` 预检返回 `204`（空响应体）。
+- 公开 API 响应为 JSON，统一带 CORS 头：`Access-Control-Allow-Methods: GET, POST, OPTIONS`、`Access-Control-Allow-Headers: Content-Type`；`Access-Control-Allow-Origin` 默认为 `*`，设置 `LICENSE_CORS_ORIGINS` 后只对白名单来源回显（并附 `Vary: Origin`）。后台页面（`/admin*`）与管理接口（`/api/admin/*`）同源访问，**不返回** `Access-Control-Allow-Origin`。
+- 公开 API 的 `OPTIONS` 预检返回 `204`（空响应体）；后台路径的 `OPTIONS` 返回 `204` 但不带跨域头。
 - 错误响应统一为 `{ code, message }`（`device_limit` 额外带 `maxDevices` 与 `devices`）。
 
 ### `GET /health`
@@ -211,7 +213,96 @@ const ok = await crypto.subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, key, s
 
 > 注：Node `crypto.sign`/`crypto.verify` 与 WebCrypto 对 ECDSA 签名编码（DER vs IEEE P1363）的处理可能不同；令牌按契约使用 DER 编码，客户端验签前如使用 WebCrypto，需要按运行环境确认是否需将 DER 转换为 raw r||s（契约约定签名格式为 DER）。
 
-## 5. 浏览器测试页（本地联调）
+## 5. 后台管理（只读，查看用户激活）
+
+授权服务内置一个零依赖、零构建、同源托管的只读管理后台，用于在浏览器查看全部授权（邮箱、状态、备注、时间）、每台设备的激活/最近活跃/释放历史以及概览统计。**后台不提供任何写操作**：解绑、吊销、发码仍通过 CLI（第 3 节）完成。
+
+### 启动示例
+
+```bash
+# 设置管理员令牌（生产请使用长随机令牌，勿提交到仓库或打印）
+LICENSE_ADMIN_TOKEN="$(openssl rand -hex 32)" \
+LICENSE_DB_PATH=/var/lib/mdleaf/licenses.db \
+LICENSE_PRIVATE_KEY_PATH=/etc/mdleaf/private.pem \
+node tooling/license-server/src/server.ts
+```
+
+启动后浏览器访问：`http://127.0.0.1:8787/admin`（生产环境经 HTTPS 反向代理访问 `https://<授权服务地址>/admin`）。
+
+- 未设置 `LICENSE_ADMIN_TOKEN` 时：页面仍可打开，但会提示“后台未启用”，管理接口返回 `503 { code: 'admin_disabled' }`。
+- 启动日志只提示后台是否启用及 `/admin` 路径，不会打印令牌；令牌短于 16 字符时会额外打印一次警告。
+- 在登录框输入管理员令牌后，令牌仅保存在当前标签页的 `sessionStorage`（键 `mdleaf.license-admin-token`），关闭标签页或点击「退出」即清除；不会写入 `localStorage`。
+
+### 管理接口
+
+#### `GET /api/admin/licenses`
+
+需要请求头 `Authorization: Bearer <LICENSE_ADMIN_TOKEN>`；令牌比较使用常量时间比较。管理接口使用独立按 IP 限速桶（与 `activate` / `validate` 配额互不影响，复用 `LICENSE_RATE_LIMIT_MAX` / `LICENSE_RATE_LIMIT_WINDOW_MS`），限速先于鉴权判定。
+
+- 仅支持 `GET`，其它方法返回 `405 method_not_allowed`。
+- 查询参数（可选）：
+  - `q`：去空白后最长 200 字符（超长返回 `400 invalid_request`），不区分大小写匹配邮箱或备注（子串匹配）。
+  - `status`：`active` 或 `revoked` 或留空；其它值返回 `400 invalid_request`。
+- 响应 `200`：
+
+```json
+{
+  "stats": {
+    "totalLicenses": 2,
+    "activeLicenses": 2,
+    "revokedLicenses": 0,
+    "activeDevices": 1,
+    "totalDevices": 4
+  },
+  "maxDevices": 2,
+  "generatedAt": "2026-12-17T08:00:00.000Z",
+  "licenses": [
+    {
+      "id": "lic_xxx",
+      "email": "user@example.com",
+      "status": "active",
+      "note": "订单号 #123",
+      "createdAt": "2026-12-17T08:00:00.000Z",
+      "revokedAt": null,
+      "activeDevices": 1,
+      "totalDevices": 2,
+      "devices": [
+        {
+          "deviceId": "uuid",
+          "deviceName": "Windows · Mdleaf",
+          "activatedAt": "2026-12-17T08:00:00.000Z",
+          "lastSeenAt": "2026-12-17T08:00:00.000Z",
+          "releasedAt": null
+        }
+      ]
+    }
+  ]
+}
+```
+
+- `stats` 始终基于全部数据，不受 `q` / `status` 筛选影响。
+- `licenses` 按 `createdAt DESC, id DESC` 排序并应用筛选。
+- 口径：`activeDevices` 仅当授权 `status = 'active'` 时统计 `releasedAt === null` 的设备；`totalDevices` 统计该授权下全部设备记录（含已释放）；`stats.activeDevices` 为各有效授权的有效设备数之和，`stats.totalDevices` 为全部设备记录数。
+- 授权记录不返回 `keyHash`，设备记录不返回数据库自增 `id` / `licenseId`；不暴露授权码明文或私钥等敏感字段。
+
+错误码：
+
+- `401 unauthorized`：缺少或错误的 Bearer 令牌（附 `WWW-Authenticate: Bearer`）。
+- `503 admin_disabled`：服务端未配置 `LICENSE_ADMIN_TOKEN`。
+- `429 rate_limited`：按 IP 限速超限（先于鉴权判定，防止暴力猜测令牌）。
+- `400 invalid_request`：`q` 超长或 `status` 非 `active` / `revoked`。
+- `405 method_not_allowed`：非 `GET` 请求。
+
+### 页面与安全
+
+- 静态页面由授权服务同源托管：`GET /admin`、`GET /admin/`（`index.html`），`GET /admin/app.js`，`GET /admin/styles.css`；白名单之外的文件名返回 `404`，非 `GET` 返回 `405`。静态页面不要求管理员令牌（只是页面壳，数据接口才校验令牌）。
+- 后台响应带严格 CSP：`default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'`，以及 `Cache-Control: no-store`、`X-Content-Type-Options: nosniff`、`Referrer-Policy: no-referrer`。
+- 页面所有动态数据通过 DOM API / `textContent` 渲染，不使用内联脚本、内联事件处理器或外部资源/CDN/字体。
+- 后台路径不返回通配 `Access-Control-Allow-Origin: *`，与公开 API 的跨域策略隔离；请在生产环境经 HTTPS 反向代理访问，避免令牌明文传输。
+- 功能：令牌登录与退出、刷新、数据生成时间、概览卡片（授权总数/有效/已吊销/当前有效设备/历史设备总数）、搜索与状态筛选（约 250ms 防抖，回车立即触发，过期请求自动取消）、授权表格与「查看设备」展开设备明细（有效/已释放、时间本地格式化）。
+- 只读限制：解绑设备用 `cli.ts release`，吊销用 `cli.ts revoke`，发码用 `cli.ts issue`。
+
+## 6. 浏览器测试页（本地联调）
 
 仓库内置一个零依赖、零构建的静态测试页 `tooling/license-server/web/`，由 `tooling/serve.mjs` 托管，可在浏览器中手工验证 `GET /health`、`POST /api/license/activate`、`POST /api/license/validate`、`POST /api/license/deactivate` 与“邮箱 + 授权码 + 设备绑定”流程。页面不提供发码或管理接口，发码仍通过 CLI 完成；用户无需注册账号，只需填写购买邮箱与授权码激活。
 
@@ -266,14 +357,14 @@ node tooling/license-server/src/cli.ts issue --email user@example.com --note "�
 5. 连续快速请求触发限速 `rate_limited`（默认 30 次/窗口，可用 `LICENSE_RATE_LIMIT_MAX` 调整）；
 6. 执行 CLI `revoke` 后再校验/激活触发 `license_revoked`。
 
-## 6. 客户端配置
+## 7. 客户端配置
 
 客户端配置位于 `apps/editor/src/license/license-config.ts`：
 
 - `LICENSE_API_URL`：正式 HTTPS 授权服务地址。**必须使用自有域名**（如 `https://license.example.com`），不得使用裸 IP：受信任证书通常签发给域名，裸 IP 证书有效期极短，且更换服务器 IP 会让已发布客户端全部无法校验。客户端源码不再内置任何默认地址，构建时通过环境变量 `MDLEAF_LICENSE_API_URL=https://你的域名` 注入（`apps/editor/tsdown.config.ts` 会拒绝裸 IP 与非 HTTPS 地址）；未设置时仍可做本地/CI 测试构建，但产物不包含授权地址、无法激活。`pnpm ship` 在构建前强制要求已设置该变量。更换地址后旧客户端仍需联网迁移或发新版。
 - `LICENSE_PUBLIC_KEY`：由 `generate-keys.mjs --sync-client` 自动写入。
 
-## 7. 部署建议（Nginx + HTTPS）
+## 8. 部署建议（Nginx + HTTPS）
 
 1. 服务器安装 Node 22.18+（或 24/26），把私钥文件放到仅服务用户可读的位置（权限 0600），数据库放到如 `/var/lib/mdleaf/licenses.db`。
 2. 服务仅监听 `127.0.0.1:8787`（默认），由 Nginx 终止 TLS 并反向代理。
@@ -294,6 +385,7 @@ Environment=LICENSE_PORT=8787
 Environment=LICENSE_DB_PATH=/var/lib/mdleaf/licenses.db
 Environment=LICENSE_PRIVATE_KEY_PATH=/etc/mdleaf/private.pem
 Environment=LICENSE_TRUST_PROXY=1
+Environment=LICENSE_ADMIN_TOKEN=<至少32字符的随机令牌>
 ExecStart=/usr/bin/node /opt/mdleaf/tooling/license-server/src/server.ts
 Restart=always
 RestartSec=3
@@ -331,7 +423,7 @@ server {
 6. 健康检查：`curl https://<授权服务地址>/health` 应返回 `{"ok":true}`。
 7. 定期备份数据库文件；私钥离线备份，切勿放入代码仓库或公开渠道。若私钥泄露，立即用 `generate-keys.mjs --force` 轮换密钥并重新发布携带新公钥的客户端。
 
-## 8. 测试
+## 9. 测试
 
 ```bash
 # 仓库根目录

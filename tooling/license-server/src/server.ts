@@ -1,4 +1,5 @@
-import type { KeyObject } from 'node:crypto';
+import { createHash, type KeyObject, timingSafeEqual } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import {
   createServer as createHttpServer,
   type IncomingMessage,
@@ -7,6 +8,7 @@ import {
 } from 'node:http';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { isDirectRun } from './direct-run.ts';
 import {
   exportPublicKeyPem,
@@ -20,7 +22,13 @@ import {
   normalizeLicenseKey,
   signLicenseToken,
 } from './keys.ts';
-import { type LicenseRecord, LicenseStore, MAX_DEVICES, toPublicDevice } from './store.ts';
+import {
+  type DeviceRecord,
+  type LicenseRecord,
+  LicenseStore,
+  MAX_DEVICES,
+  toPublicDevice,
+} from './store.ts';
 
 const DEFAULT_PORT: number = 8787;
 const DEFAULT_HOST: string = '127.0.0.1';
@@ -30,9 +38,52 @@ const DEFAULT_RATE_LIMIT_WINDOW_MS: number = 60_000;
 const MAX_BODY_BYTES: number = 64 * 1024;
 const MAX_DEVICE_ID_LENGTH: number = 128;
 const MAX_DEVICE_NAME_LENGTH: number = 128;
+const MAX_ADMIN_QUERY_LENGTH: number = 200;
 
 const CORS_METHODS: string = 'GET, POST, OPTIONS';
 const CORS_ALLOW_HEADERS: string = 'Content-Type';
+
+const ADMIN_DIR: string = fileURLToPath(new URL('../admin/', import.meta.url));
+const ADMIN_CSP: string =
+  "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
+
+/** 管理页面静态文件白名单：仅映射固定文件名，不接受任意路径。 */
+const ADMIN_STATIC_FILES: Readonly<Record<string, { file: string; contentType: string }>> = {
+  '/admin': { file: 'index.html', contentType: 'text/html; charset=utf-8' },
+  '/admin/': { file: 'index.html', contentType: 'text/html; charset=utf-8' },
+  '/admin/app.js': { file: 'app.js', contentType: 'application/javascript; charset=utf-8' },
+  '/admin/styles.css': { file: 'styles.css', contentType: 'text/css; charset=utf-8' },
+};
+
+/** 后台路径（静态页与管理 API）不应用通配 CORS。 */
+function isAdminPath(pathname: string): boolean {
+  return (
+    pathname === '/admin' ||
+    pathname.startsWith('/admin/') ||
+    pathname === '/api/admin' ||
+    pathname.startsWith('/api/admin/')
+  );
+}
+
+/** 常量时间比较令牌：先对两侧做 SHA-256，确保定长后再 timingSafeEqual。 */
+function safeTokenEqual(provided: string, expected: string): boolean {
+  const left = createHash('sha256').update(provided, 'utf8').digest();
+  const right = createHash('sha256').update(expected, 'utf8').digest();
+  return timingSafeEqual(left, right);
+}
+
+function extractBearerToken(req: IncomingMessage): string | null {
+  const header = req.headers.authorization;
+  if (typeof header !== 'string') return null;
+  const match = /^Bearer[ \t]+(.+)$/i.exec(header.trim());
+  if (!match) return null;
+  const token = match[1]!.trim();
+  return token.length > 0 ? token : null;
+}
+
+function normalizeAdminToken(token: string | undefined): string {
+  return typeof token === 'string' ? token.trim() : '';
+}
 
 /** 未配置或显式包含 `*` 时对所有来源开放，否则返回去重后的白名单。 */
 function normalizeCorsOrigins(origins: readonly string[] | undefined): string[] {
@@ -118,6 +169,8 @@ export interface LicenseServerOptions {
   tokenTtlMs?: number | undefined;
   /** 允许跨源访问的来源白名单；省略或包含 `*` 表示允许全部来源（默认）。 */
   corsOrigins?: readonly string[] | undefined;
+  /** 管理后台只读接口的管理员令牌；省略或去空白后为空时后台接口禁用。 */
+  adminToken?: string | undefined;
 }
 
 export interface LicenseServerHandle {
@@ -140,6 +193,7 @@ export interface ServerEnvConfig {
   rateLimitWindowMs: number;
   trustProxy: boolean;
   corsOrigins: string[];
+  adminToken: string;
 }
 
 class IpRateLimiter {
@@ -356,6 +410,12 @@ export async function createServer(options: LicenseServerOptions): Promise<Licen
     options.rateLimitMax ?? DEFAULT_RATE_LIMIT_MAX,
     options.rateLimitWindowMs ?? DEFAULT_RATE_LIMIT_WINDOW_MS,
   );
+  // 管理后台接口独立分桶限速：先于鉴权判定，防止暴力猜测令牌，也不占用公开 API 配额
+  const adminLimiter = new IpRateLimiter(
+    options.rateLimitMax ?? DEFAULT_RATE_LIMIT_MAX,
+    options.rateLimitWindowMs ?? DEFAULT_RATE_LIMIT_WINDOW_MS,
+  );
+  const adminToken = normalizeAdminToken(options.adminToken);
 
   const handleActivate = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
     const timestamp = now();
@@ -482,23 +542,170 @@ export async function createServer(options: LicenseServerOptions): Promise<Licen
     sendJson(res, 200, { released: true });
   };
 
+  const handleAdminApi = (
+    req: IncomingMessage,
+    res: ServerResponse,
+    requestUrl: URL,
+    method: string,
+  ): void => {
+    const timestamp = now();
+    // 限速先于鉴权判定：即使令牌错误或缺失也会消耗配额，防止暴力猜测
+    if (!adminLimiter.allow(clientIp(req, trustProxy), timestamp)) {
+      sendError(res, 429, 'rate_limited', '请求过于频繁，请稍后重试');
+      return;
+    }
+    if (adminToken.length === 0) {
+      sendError(res, 503, 'admin_disabled', '管理后台未启用，请在服务端设置 LICENSE_ADMIN_TOKEN');
+      return;
+    }
+    const provided = extractBearerToken(req);
+    if (provided === null || !safeTokenEqual(provided, adminToken)) {
+      res.setHeader('WWW-Authenticate', 'Bearer');
+      sendError(res, 401, 'unauthorized', '缺少或无效的管理员令牌');
+      return;
+    }
+    if (requestUrl.pathname !== '/api/admin/licenses') {
+      sendError(res, 404, 'not_found', '接口不存在');
+      return;
+    }
+    if (method !== 'GET') {
+      sendError(res, 405, 'method_not_allowed', '请求方法不支持');
+      return;
+    }
+    const q = (requestUrl.searchParams.get('q') ?? '').trim();
+    if (q.length > MAX_ADMIN_QUERY_LENGTH) {
+      sendError(res, 400, 'invalid_request', `q 过长（最多 ${MAX_ADMIN_QUERY_LENGTH} 字符）`);
+      return;
+    }
+    const status = (requestUrl.searchParams.get('status') ?? '').trim();
+    if (status !== '' && status !== 'active' && status !== 'revoked') {
+      sendError(res, 400, 'invalid_request', 'status 参数无效（仅支持 active / revoked）');
+      return;
+    }
+
+    const licenses = store.listLicenses();
+    const allDevices = store.listAllDevices();
+    const devicesByLicense = new Map<string, DeviceRecord[]>();
+    for (const device of allDevices) {
+      const list = devicesByLicense.get(device.licenseId);
+      if (list) {
+        list.push(device);
+      } else {
+        devicesByLicense.set(device.licenseId, [device]);
+      }
+    }
+    let activeLicenses = 0;
+    let revokedLicenses = 0;
+    let activeDevicesTotal = 0;
+    const entries = licenses.map((license) => {
+      const devices = (devicesByLicense.get(license.id) ?? []).map((device) => ({
+        deviceId: device.deviceId,
+        deviceName: device.deviceName,
+        activatedAt: device.activatedAt,
+        lastSeenAt: device.lastSeenAt,
+        releasedAt: device.releasedAt,
+      }));
+      const activeDevices =
+        license.status === 'active'
+          ? devices.filter((device) => device.releasedAt === null).length
+          : 0;
+      if (license.status === 'active') activeLicenses += 1;
+      else revokedLicenses += 1;
+      activeDevicesTotal += activeDevices;
+      return {
+        id: license.id,
+        email: license.email,
+        status: license.status,
+        note: license.note,
+        createdAt: license.createdAt,
+        revokedAt: license.revokedAt,
+        activeDevices,
+        totalDevices: devices.length,
+        devices,
+      };
+    });
+
+    const needle = q.toLowerCase();
+    const filtered = entries.filter((entry) => {
+      if (status !== '' && entry.status !== status) return false;
+      if (needle === '') return true;
+      const emailMatch = entry.email.toLowerCase().includes(needle);
+      const noteMatch = (entry.note ?? '').toLowerCase().includes(needle);
+      return emailMatch || noteMatch;
+    });
+
+    sendJson(res, 200, {
+      stats: {
+        totalLicenses: entries.length,
+        activeLicenses,
+        revokedLicenses,
+        activeDevices: activeDevicesTotal,
+        totalDevices: allDevices.length,
+      },
+      maxDevices: MAX_DEVICES,
+      generatedAt: new Date(timestamp).toISOString(),
+      licenses: filtered,
+    });
+  };
+
+  const handleAdminStatic = (res: ServerResponse, method: string, pathname: string): void => {
+    if (method !== 'GET') {
+      sendError(res, 405, 'method_not_allowed', '请求方法不支持');
+      return;
+    }
+    const entry = ADMIN_STATIC_FILES[pathname];
+    if (!entry) {
+      sendError(res, 404, 'not_found', '页面不存在');
+      return;
+    }
+    let content: Buffer;
+    try {
+      content = readFileSync(join(ADMIN_DIR, entry.file));
+    } catch {
+      sendError(res, 500, 'internal_error', '读取管理页面失败');
+      return;
+    }
+    res.writeHead(200, {
+      'Content-Type': entry.contentType,
+      'Content-Length': content.length.toString(),
+      'Cache-Control': 'no-store',
+      'X-Content-Type-Options': 'nosniff',
+      'Referrer-Policy': 'no-referrer',
+      'Content-Security-Policy': ADMIN_CSP,
+    });
+    res.end(content);
+  };
+
   const server = createHttpServer((req, res) => {
-    applyCorsHeaders(req, res, corsOrigins);
     const method = req.method ?? 'GET';
+    let requestUrl: URL;
+    try {
+      requestUrl = new URL(req.url ?? '/', 'http://localhost');
+    } catch {
+      applyCorsHeaders(req, res, corsOrigins);
+      sendError(res, 400, 'invalid_request', '请求路径无效');
+      return;
+    }
+    const pathname = requestUrl.pathname;
+    // 仅公开 API 应用 CORS；后台页面与管理接口同源访问，不输出通配 ACAO
+    if (!isAdminPath(pathname)) {
+      applyCorsHeaders(req, res, corsOrigins);
+    }
     if (method === 'OPTIONS') {
       res.writeHead(204);
       res.end();
       return;
     }
-    let pathname: string;
-    try {
-      pathname = new URL(req.url ?? '/', 'http://localhost').pathname;
-    } catch {
-      sendError(res, 400, 'invalid_request', '请求路径无效');
-      return;
-    }
 
     const run = async (): Promise<void> => {
+      if (pathname === '/api/admin' || pathname.startsWith('/api/admin/')) {
+        handleAdminApi(req, res, requestUrl, method);
+        return;
+      }
+      if (pathname === '/admin' || pathname.startsWith('/admin/')) {
+        handleAdminStatic(res, method, pathname);
+        return;
+      }
       if (pathname === '/health') {
         if (method !== 'GET') {
           sendError(res, 405, 'method_not_allowed', '请求方法不支持');
@@ -603,6 +810,7 @@ export function resolveServerConfig(
     : defaultKeyPath;
   const dbPath = resolve(cwd, env.LICENSE_DB_PATH ?? DEFAULT_DB_RELATIVE);
   const corsOrigins = parseCorsOrigins(env.LICENSE_CORS_ORIGINS);
+  const adminToken = normalizeAdminToken(env.LICENSE_ADMIN_TOKEN);
   return {
     host: env.LICENSE_HOST ?? DEFAULT_HOST,
     port,
@@ -613,6 +821,7 @@ export function resolveServerConfig(
     rateLimitWindowMs,
     trustProxy: env.LICENSE_TRUST_PROXY === '1',
     corsOrigins,
+    adminToken,
   };
 }
 
@@ -632,9 +841,22 @@ export async function startFromEnv(
     rateLimitWindowMs: config.rateLimitWindowMs,
     trustProxy: config.trustProxy,
     corsOrigins: config.corsOrigins,
+    adminToken: config.adminToken,
   });
   console.log(`[license-server] listening on ${handle.url}`);
   console.log(`[license-server] database: ${config.dbPath}`);
+  if (config.adminToken.length > 0) {
+    console.log(`[license-server] admin console enabled: ${handle.url}/admin`);
+    if (config.adminToken.length < 16) {
+      console.warn(
+        '[license-server] warning: LICENSE_ADMIN_TOKEN 过短（少于 16 字符），建议使用至少 32 字符的随机令牌',
+      );
+    }
+  } else {
+    console.log(
+      '[license-server] admin console disabled (set LICENSE_ADMIN_TOKEN to enable /admin)',
+    );
+  }
   if (config.devKey) {
     console.log(`[license-server] dev key: ${config.privateKeyPath}`);
     console.log(`[license-server] public key PEM:\n${handle.publicKeyPem}`);

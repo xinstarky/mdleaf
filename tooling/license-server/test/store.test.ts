@@ -245,4 +245,26 @@ describe('LicenseStore 设备名额', () => {
     expect(devices[1]?.releasedAt).toBeNull();
     expect(MAX_DEVICES).toBe(2);
   });
+
+  it('listAllDevices 按 id 升序返回全部设备（含已释放与不同授权）', () => {
+    const first = issue('a@example.com').license;
+    const second = issue('b@example.com').license;
+    store.activateDevice(first.id, 'd1', 'PC 1', 1);
+    store.activateDevice(second.id, 'd2', 'PC 2', 2);
+    store.activateDevice(first.id, 'd3', 'PC 3', 3);
+    store.releaseDevice(first.id, 'd1', 4);
+    store.releaseDevice(second.id, 'd2', 5);
+
+    const devices = store.listAllDevices();
+    expect(devices.map((device) => device.deviceId)).toEqual(['d1', 'd2', 'd3']);
+    expect(devices.map((device) => device.id)).toEqual(
+      [...devices.map((device) => device.id)].sort((a, b) => a - b),
+    );
+    expect(devices[0]?.licenseId).toBe(first.id);
+    expect(devices[0]?.releasedAt).toBe('1970-01-01T00:00:00.004Z');
+    expect(devices[1]?.licenseId).toBe(second.id);
+    expect(devices[1]?.releasedAt).toBe('1970-01-01T00:00:00.005Z');
+    expect(devices[2]?.releasedAt).toBeNull();
+    expect(store.listAllDevices()).toHaveLength(3);
+  });
 });
