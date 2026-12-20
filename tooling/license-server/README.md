@@ -525,7 +525,7 @@ node tooling/license-server/shop/server.ts
 | `SHOP_LICENSE_DB_PATH` | `license-data/licenses.db` | 授权库路径，相对进程 cwd 解析；应与测试授权服务实例使用同一文件 |
 | `SHOP_LICENSE_API_URL` | `http://127.0.0.1:8789` | 测试授权服务地址（必须是 http/https URL） |
 | `SHOP_SECRET` | 无（必填） | 加密落库授权码的密钥材料，trim 后至少 16 字符；**不得泄露或提交到仓库**。直接启动时缺失或过短会启动失败，不会打印该值 |
-| `SHOP_PRICE_CENTS` | `9900` | 商品价格（分），非负整数（默认 ¥99.00） |
+| `SHOP_PRICE_CENTS` | `2990` | 商品价格（分），非负整数（默认 ¥29.90） |
 | `SHOP_SECURE_COOKIES` | 未设置 | 设为 `1` 时给会话 Cookie 追加 `Secure`；经 HTTPS 反代对外部署时必须设为 `1` |
 
 ### HTTP 接口
@@ -604,7 +604,7 @@ Environment=SHOP_PORT=8791
 Environment=SHOP_DB_PATH=/var/lib/mdleaf-test/shop.db
 Environment=SHOP_LICENSE_DB_PATH=/var/lib/mdleaf-test/licenses.db
 Environment=SHOP_LICENSE_API_URL=http://127.0.0.1:8789
-Environment=SHOP_PRICE_CENTS=9900
+Environment=SHOP_PRICE_CENTS=2990
 Environment=SHOP_SECURE_COOKIES=1
 Environment=SHOP_SECRET=<至少16字符（建议32+字符）随机串，例如 openssl rand -hex 24>
 ExecStart=/usr/bin/node /opt/mdleaf/tooling/license-server/shop/server.ts

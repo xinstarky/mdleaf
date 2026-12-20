@@ -802,7 +802,7 @@ async function loadConfig() {
   try {
     const config = await api(API.config);
     const name = config && typeof config.productName === 'string' ? config.productName : '';
-    const price = config && typeof config.priceCents === 'number' ? config.priceCents : 9900;
+    const price = config && typeof config.priceCents === 'number' ? config.priceCents : 2990;
     if (name) {
       productNameEl.textContent = name;
       purchaseProductName.textContent = name;

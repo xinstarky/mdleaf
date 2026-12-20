@@ -21,7 +21,7 @@ import { LicenseStore, MAX_DEVICES } from '../src/store.ts';
 
 const DEFAULT_HOST: string = '127.0.0.1';
 const DEFAULT_PORT: number = 8791;
-const DEFAULT_PRICE_CENTS: number = 9900;
+const DEFAULT_PRICE_CENTS: number = 2990;
 const DEFAULT_LICENSE_API_URL: string = 'http://127.0.0.1:8789';
 const PRODUCT_NAME: string = 'Mdleaf 永久授权';
 const CURRENCY: string = 'CNY';
@@ -92,7 +92,7 @@ export interface ShopServerOptions {
   licenseApiUrl: string;
   /** 加密落库授权码的密钥材料（至少 16 字符），不得写入日志/响应。 */
   secret: string;
-  /** 商品价格（分），默认 9900。 */
+  /** 商品价格（分），默认 2990（¥29.90）。 */
   priceCents?: number;
   /** 是否给会话 Cookie 加 Secure（生产 HTTPS 部署时设为 true）。 */
   secureCookies?: boolean;

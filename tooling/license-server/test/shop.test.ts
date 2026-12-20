@@ -136,7 +136,7 @@ async function createShop(
     licenseDbPath: join(tempDir, `data-${suffix}`, 'licenses.db'),
     licenseApiUrl: options.licenseApiUrl ?? licenseServer.url,
     secret: SECRET,
-    priceCents: options.priceCents ?? 9900,
+    priceCents: options.priceCents ?? 2990,
     host: '127.0.0.1',
     port: 0,
     secureCookies: options.secureCookies ?? false,
@@ -165,7 +165,7 @@ beforeEach(async () => {
     licenseDbPath,
     licenseApiUrl: licenseServer.url,
     secret: SECRET,
-    priceCents: 9900,
+    priceCents: 2990,
     host: '127.0.0.1',
     port: 0,
     secureCookies: false,
@@ -192,7 +192,7 @@ describe('配置、静态页面与安全头', () => {
     expect(raw).not.toContain(SECRET);
     expect(JSON.parse(raw)).toEqual({
       productName: 'Mdleaf 永久授权',
-      priceCents: 9900,
+      priceCents: 2990,
       currency: 'CNY',
       mockPayment: true,
       testEnvironment: true,
@@ -483,7 +483,7 @@ describe('订单、模拟支付与发码', () => {
     expect(firstOrder).toEqual({
       orderNo: firstOrder.orderNo,
       product: 'Mdleaf 永久授权',
-      amountCents: 9900,
+      amountCents: 2990,
       currency: 'CNY',
       status: 'pending',
       createdAt: new Date(clock).toISOString(),
@@ -537,7 +537,7 @@ describe('订单、模拟支付与发码', () => {
     expect(isValidLicenseKey(licenseKey)).toBe(true);
     expect(paidOrder.maxDevices).toBe(2);
     expect(paidOrder.activeDevices).toBe(0);
-    expect(paidOrder.amountCents).toBe(9900);
+    expect(paidOrder.amountCents).toBe(2990);
 
     // 授权库里出现真实记录，note 为订单号，哈希匹配
     const licenses = licenseServer.store.listLicenses({ email: 'buyer@example.com' });
@@ -984,7 +984,7 @@ describe('环境变量解析 resolveShopConfig', () => {
       licenseDbPath: resolve(fakeCwd, 'license-data/licenses.db'),
       licenseApiUrl: 'http://127.0.0.1:8789',
       secret: SECRET,
-      priceCents: 9900,
+      priceCents: 2990,
       secureCookies: false,
     });
 
