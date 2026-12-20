@@ -37,7 +37,7 @@
           </p>
           <ul class="features">
             <li>永久授权，一次购买长期使用</li>
-            <li>同一授权最多同时在 2 台设备上激活，如需更换设备可由管理员解除绑定</li>
+            <li>同一授权最多同时在 2 台设备上激活，可在登录后的「我的设备」中自助解除绑定</li>
             <li>14 天免费试用，本地优先、离线可用</li>
             <li>在 Mdleaf 桌面端激活后签发 30 天有效授权令牌，联网校验自动续期</li>
           </ul>
@@ -79,54 +79,60 @@
           <button id="logout-btn" class="btn" type="button">退出登录</button>
         </div>
 
-        <section class="card" aria-labelledby="purchase-title">
-          <div class="card-head">
-            <h2 id="purchase-title">购买授权</h2>
-            <p class="card-desc">
-              创建订单后点击「模拟支付并获取授权码」，授权码会自动签发到正式授权库，随后在 Mdleaf
-              桌面端「设置 → 许可」完成激活。
-            </p>
-          </div>
-          <div class="purchase-box">
-            <div>
-              <div id="purchase-product-name" class="purchase-product">Mdleaf 永久授权</div>
-              <div id="purchase-price" class="purchase-price">¥29.90</div>
-            </div>
-            <button id="buy-btn" class="btn btn-primary" type="button">
-              立即购买（模拟支付）
-            </button>
-          </div>
-          <div id="purchase-order" class="order-highlight" hidden></div>
-        </section>
+        <div class="layout">
+          <div class="column">
+            <section class="card" aria-labelledby="purchase-title">
+              <div class="card-head">
+                <h2 id="purchase-title">购买授权</h2>
+                <p class="card-desc">
+                  创建订单后点击「模拟支付并获取授权码」，授权码会自动签发到正式授权库，随后在 Mdleaf
+                  桌面端「设置 → 许可」完成激活。
+                </p>
+              </div>
+              <div class="purchase-box">
+                <div>
+                  <div id="purchase-product-name" class="purchase-product">Mdleaf 永久授权</div>
+                  <div id="purchase-price" class="purchase-price">¥29.90</div>
+                </div>
+                <button id="buy-btn" class="btn btn-primary" type="button">
+                  立即购买（模拟支付）
+                </button>
+              </div>
+              <div id="purchase-order" class="order-highlight" hidden></div>
+            </section>
 
-        <section class="card" aria-labelledby="orders-title">
-          <div class="card-head">
-            <h2 id="orders-title">我的订单</h2>
-            <p class="card-desc">按创建时间倒序显示；待支付订单可继续模拟支付。</p>
+            <section class="card" aria-labelledby="orders-title">
+              <div class="card-head">
+                <h2 id="orders-title">我的订单</h2>
+                <p class="card-desc">按创建时间倒序显示；待支付订单可继续模拟支付。</p>
+              </div>
+              <div id="orders-loading" class="state-box" role="status" hidden>正在加载订单…</div>
+              <div id="orders-empty" class="state-box" hidden>
+                还没有订单，点击上方「立即购买」创建第一笔订单。
+              </div>
+              <div id="orders-list" class="orders-list"></div>
+            </section>
           </div>
-          <div id="orders-loading" class="state-box" role="status" hidden>正在加载订单…</div>
-          <div id="orders-empty" class="state-box" hidden>
-            还没有订单，点击上方「立即购买」创建第一笔订单。
-          </div>
-          <div id="orders-list" class="orders-list"></div>
-        </section>
 
-        <section class="card devices-card" aria-labelledby="devices-title">
-          <div class="card-head">
-            <h2 id="devices-title">我的设备</h2>
-            <p class="card-desc">
-              查看当前账号授权下已绑定的设备；同一授权最多 2 台设备，换机可先解绑旧设备。新设备请在
-              Mdleaf 桌面端「设置 → 许可」输入购买邮箱与授权码完成激活。
-            </p>
+          <div class="column">
+            <section class="card devices-card" aria-labelledby="devices-title">
+              <div class="card-head">
+                <h2 id="devices-title">我的设备</h2>
+                <p class="card-desc">
+                  查看当前账号授权下已绑定的设备；同一授权最多 2 台设备，换机可先解绑旧设备。新设备请在
+                  Mdleaf 桌面端「设置 → 许可」输入购买邮箱与授权码完成激活。
+                </p>
+              </div>
+              <div id="devices-loading" class="state-box" role="status" hidden>正在加载设备…</div>
+              <div id="devices-error" class="alert alert-error" role="alert" hidden></div>
+              <div id="devices-success" class="alert alert-success" role="status" hidden></div>
+              <div id="devices-empty" class="state-box" hidden>
+                暂无已绑定设备，请在 Mdleaf 桌面端激活授权
+              </div>
+              <div id="devices-list" class="devices-list"></div>
+            </section>
           </div>
-          <div id="devices-loading" class="state-box" role="status" hidden>正在加载设备…</div>
-          <div id="devices-error" class="alert alert-error" role="alert" hidden></div>
-          <div id="devices-success" class="alert alert-success" role="status" hidden></div>
-          <div id="devices-empty" class="state-box" hidden>
-            暂无已绑定设备，请在 Mdleaf 桌面端激活授权
-          </div>
-          <div id="devices-list" class="devices-list"></div>
-        </section>
+        </div>
       </section>
     </main>
   </body>
