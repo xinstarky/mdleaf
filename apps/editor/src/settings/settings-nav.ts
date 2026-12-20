@@ -2,6 +2,8 @@ export interface SettingsNavElements {
   tabs: HTMLButtonElement[];
   panels: HTMLElement[];
   scrollContainer?: HTMLElement | null;
+  /** 用户点击/键盘切换或外部 activate 成功应用某个分类后触发；初始化时的内部 apply 不触发 */
+  onActivate?: (id: string) => void;
 }
 
 export interface SettingsNavController {
@@ -43,9 +45,9 @@ export function createSettingsNav(elements: SettingsNavElements): SettingsNavCon
 
   let currentId = '';
 
-  function apply(id: string, focus: boolean): void {
+  function apply(id: string, focus: boolean): boolean {
     const entry = entryByKey.get(id);
-    if (entry === undefined) return;
+    if (entry === undefined) return false;
     currentId = id;
 
     for (const item of entries) {
@@ -60,10 +62,11 @@ export function createSettingsNav(elements: SettingsNavElements): SettingsNavCon
     if (scrollContainer !== null) scrollContainer.scrollTop = 0;
 
     if (focus) entry.tab.focus();
+    return true;
   }
 
   function activate(id: string, options?: { focus?: boolean }): void {
-    apply(id, options?.focus === true);
+    if (apply(id, options?.focus === true)) elements.onActivate?.(id);
   }
 
   function handleKeydown(event: KeyboardEvent): void {

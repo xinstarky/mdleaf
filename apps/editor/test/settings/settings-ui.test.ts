@@ -31,6 +31,7 @@ function makeUi(settings = { ...DEFAULT_SETTINGS }) {
     syncSidebarBounds: vi.fn(),
     isDirty: () => false,
     activateSettingsTab: vi.fn(),
+    onSettingsOpened: vi.fn(),
     syncLicensePanelUI: vi.fn(),
     getTranslateSettingsController: () => ({ refresh: vi.fn(), reset: vi.fn() }) as never,
     syncUpdateUI: vi.fn(),
@@ -158,5 +159,34 @@ describe('settings-ui', () => {
     ui.openSettings('license');
     expect(deps.activateSettingsTab).toHaveBeenCalledWith('license');
     expect(showModal).toHaveBeenCalledTimes(1);
+  });
+
+  it('openSettings 每次打开后触发一次 onSettingsOpened', () => {
+    const settings = { ...DEFAULT_SETTINGS };
+    const { deps, ui } = makeUi(settings);
+    const dialog = document.getElementById('settings-dialog') as HTMLDialogElement;
+    const showModal = vi.fn(() => {
+      Object.defineProperty(dialog, 'open', { value: true, configurable: true });
+    });
+    Object.defineProperty(dialog, 'open', { value: false, configurable: true });
+    dialog.showModal = showModal;
+
+    ui.openSettings();
+    expect(deps.onSettingsOpened).toHaveBeenCalledTimes(1);
+    ui.openSettings('license');
+    expect(deps.onSettingsOpened).toHaveBeenCalledTimes(2);
+    expect(showModal).toHaveBeenCalledTimes(1);
+  });
+
+  it('未提供 onSettingsOpened 时 openSettings 保持兼容', () => {
+    const settings = { ...DEFAULT_SETTINGS };
+    const { deps, ui } = makeUi(settings);
+    const dialog = document.getElementById('settings-dialog') as HTMLDialogElement;
+    Object.defineProperty(dialog, 'open', { value: false, configurable: true });
+    dialog.showModal = vi.fn(() => {
+      Object.defineProperty(dialog, 'open', { value: true, configurable: true });
+    });
+    delete (deps as Partial<typeof deps>).onSettingsOpened;
+    expect(() => ui.openSettings()).not.toThrow();
   });
 });

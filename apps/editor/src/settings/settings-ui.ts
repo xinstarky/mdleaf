@@ -51,6 +51,8 @@ export interface SettingsUiDeps {
   syncSidebarBounds(): void;
   isDirty(): boolean;
   activateSettingsTab(tab: string): void;
+  /** 设置面板打开后触发（用于进入许可页时强制复核授权状态） */
+  onSettingsOpened?: () => void;
   syncLicensePanelUI(): void;
   getTranslateSettingsController(): TranslateSettingsController | null;
   syncUpdateUI(): void;
@@ -302,6 +304,7 @@ export function createSettingsUi(deps: SettingsUiDeps): SettingsUi {
     if (tab !== undefined) deps.activateSettingsTab(tab);
     syncSettingsUI();
     if (!settingsDialog.open) settingsDialog.showModal();
+    deps.onSettingsOpened?.();
     if (focus === undefined) return;
     const input = findSettingInput(focus);
     if (input === null) return;

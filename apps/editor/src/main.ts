@@ -1916,6 +1916,9 @@ const settingsUi = createSettingsUi({
   syncSidebarBounds: () => sidebarResize.syncBounds(),
   isDirty: () => dirty,
   activateSettingsTab: (tab) => settingsNav?.activate(tab),
+  onSettingsOpened: () => {
+    if (settingsNav?.activeId === 'license') void licensePanel?.revalidate({ force: true });
+  },
   syncLicensePanelUI: () => licensePanel?.syncUI(),
   getTranslateSettingsController: () => translateSettingsController,
   syncUpdateUI: () => updatePanel.syncUpdateUI(),
@@ -2675,6 +2678,9 @@ hydrateIcons();
 settingsNav = createSettingsNav({
   tabs: [...settingsDialog.querySelectorAll<HTMLButtonElement>('[data-settings-tab]')],
   panels: [...settingsDialog.querySelectorAll<HTMLElement>('[data-settings-panel]')],
+  onActivate: (id) => {
+    if (id === 'license') void licensePanel?.revalidate({ force: true });
+  },
 });
 initLanguagePickers();
 initModelPicker();

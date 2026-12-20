@@ -7,7 +7,7 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 
-function miniDom(): {
+function miniDom(onActivate?: (id: string) => void): {
   controller: SettingsNavController;
   tabs: HTMLButtonElement[];
   panels: HTMLElement[];
@@ -28,7 +28,7 @@ function miniDom(): {
   const tabs = [...document.querySelectorAll<HTMLButtonElement>('[data-settings-tab]')];
   const panels = [...document.querySelectorAll<HTMLElement>('[data-settings-panel]')];
   const scroll = document.querySelector<HTMLDivElement>('.sheet-body')!;
-  const controller = createSettingsNav({ tabs, panels });
+  const controller = createSettingsNav({ tabs, panels, ...(onActivate ? { onActivate } : {}) });
   return { controller, tabs, panels, scroll };
 }
 
@@ -151,6 +151,31 @@ describe('createSettingsNav', () => {
     scroll.scrollTop = 240;
     controller.activate('three');
     expect(scroll.scrollTop).toBe(0);
+  });
+
+  it('onActivate 只在用户切换或外部 activate 成功时触发，初始化不触发', () => {
+    const calls: string[] = [];
+    const { controller, tabs } = miniDom((id) => calls.push(id));
+    expect(calls).toEqual([]);
+
+    controller.activate('one');
+    expect(calls).toEqual(['one']);
+
+    controller.activate('missing');
+    expect(calls).toEqual(['one']);
+
+    tabs[2]?.click();
+    expect(calls).toEqual(['one', 'three']);
+
+    // 点击已激活 tab 也会触发
+    tabs[1]?.click();
+    expect(calls).toEqual(['one', 'three', 'two']);
+    tabs[1]?.click();
+    expect(calls).toEqual(['one', 'three', 'two', 'two']);
+
+    tabs[1]?.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+    expect(controller.activeId).toBe('three');
+    expect(calls).toEqual(['one', 'three', 'two', 'two', 'three']);
   });
 });
 

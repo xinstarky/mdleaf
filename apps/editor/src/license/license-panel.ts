@@ -62,13 +62,15 @@ export interface LicensePanel {
   getState(): LicenseState;
   applyState(state: LicenseState): void;
   syncUI(): void;
-  revalidate(): Promise<void>;
+  revalidate(options?: { force?: boolean }): Promise<void>;
 }
 
 /** 后台复核间隔：活跃用户定期换取新令牌，过期或吊销能在运行期间被发现 */
 export const LICENSE_RECHECK_INTERVAL_MS: number = 6 * 60 * 60 * 1000;
 /** 自动触发复核（启动 / 聚焦 / 联网）之间的最小间隔，避免频繁切换焦点把服务端限速打满 */
 const MIN_RECHECK_GAP_MS: number = 60 * 1000;
+/** 激活成功/失败等临时操作提示的自动隐藏时间 */
+const MESSAGE_AUTO_HIDE_MS: number = 4000;
 
 function isLockedStatus(status: LicenseState['status']): boolean {
   return status === 'expired' || status === 'pending' || status === 'revoked';
@@ -140,15 +142,31 @@ export function createLicensePanel(options: LicensePanelOptions): LicensePanel {
   let deactivateTimer = 0;
   let validating = false;
   let lastRevalidateAt = 0;
+  let messageTimer = 0;
+
+  function stopMessageTimer(): void {
+    if (messageTimer !== 0) {
+      window.clearTimeout(messageTimer);
+      messageTimer = 0;
+    }
+  }
 
   function setLicenseMessage(text: string, tone: 'success' | 'error' | 'warning'): void {
+    stopMessageTimer();
     elements.licenseMessage.textContent = text;
     elements.licenseMessage.dataset.tone = tone;
     elements.licenseMessage.hidden = text === '';
     delete elements.licenseMessage.dataset.fromState;
+    if (text !== '') {
+      messageTimer = window.setTimeout(() => {
+        messageTimer = 0;
+        clearLicenseMessage();
+      }, MESSAGE_AUTO_HIDE_MS);
+    }
   }
 
   function clearLicenseMessage(): void {
+    stopMessageTimer();
     elements.licenseMessage.textContent = '';
     delete elements.licenseMessage.dataset.tone;
     elements.licenseMessage.hidden = true;
@@ -238,11 +256,13 @@ export function createLicensePanel(options: LicensePanelOptions): LicensePanel {
     else elements.licenseDeactivate.textContent = t('解除本设备绑定');
 
     if (state.error === 'invalid_token') {
+      stopMessageTimer();
       elements.licenseMessage.textContent = t('本地授权信息无效，请重新激活');
       elements.licenseMessage.dataset.tone = 'warning';
       elements.licenseMessage.dataset.fromState = 'true';
       elements.licenseMessage.hidden = false;
     } else if (state.error === 'license_expired') {
+      stopMessageTimer();
       elements.licenseMessage.textContent = t('授权离线校验已过期，请联网后重新校验');
       elements.licenseMessage.dataset.tone = 'warning';
       elements.licenseMessage.dataset.fromState = 'true';
@@ -255,6 +275,7 @@ export function createLicensePanel(options: LicensePanelOptions): LicensePanel {
 
   function applyState(next: LicenseState): void {
     const wasLocked = isLockedStatus(state.status);
+    const stateChanged = next.status !== state.status || next.error !== state.error;
     state = next;
     const locked = isLockedStatus(next.status);
     hooks.setReadOnly(locked);
@@ -275,22 +296,31 @@ export function createLicensePanel(options: LicensePanelOptions): LicensePanel {
     } else if (elements.trialDialog.open) {
       elements.trialDialog.close();
     }
+    // 状态或错误变化时先清掉旧的临时消息（如“激活成功”），再由 syncUI 按新状态补充状态类提示；
+    // 激活成功路径会在 applyState 之后重新设置成功消息，因此不受影响。
+    if (stateChanged) clearLicenseMessage();
     syncUI();
     if (wasLocked && !locked) hooks.onUnlocked();
   }
 
-  async function revalidate(): Promise<void> {
+  async function revalidate(options?: { force?: boolean }): Promise<void> {
     if (validating) return;
     const current = state;
     const needsCheck = current.status === 'licensed' || current.error === 'license_expired';
     if (!needsCheck) return;
     if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
     const now = Date.now();
-    if (lastRevalidateAt !== 0 && now - lastRevalidateAt < MIN_RECHECK_GAP_MS) return;
-    lastRevalidateAt = now;
+    if (
+      options?.force !== true &&
+      lastRevalidateAt !== 0 &&
+      now - lastRevalidateAt < MIN_RECHECK_GAP_MS
+    ) {
+      return;
+    }
     validating = true;
     try {
       const next = await controller.validate();
+      lastRevalidateAt = Date.now();
       if (next.status !== state.status || next.error !== state.error) applyState(next);
     } catch {
       /* 复核失败保持当前状态，等待下次触发 */
