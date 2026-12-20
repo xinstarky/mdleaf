@@ -476,8 +476,9 @@ server {
 
 `tooling/license-server/shop/` 提供一个零第三方依赖、零构建的自助购买站与管理后台，用于「邮箱注册/登录 → 下单 → 模拟支付 → 自动发码 → 复制授权码（在 Mdleaf 桌面端激活）」流程，并给管理员提供同源后台查看用户、订单、授权码与设备激活记录。站点默认可按独立测试环境联调，也可直接接入正式授权库与正式授权服务：
 
-- 邮箱 + 密码注册/登录：页面提供「注册」/「登录」双模式。注册需校验邮箱格式并输入两次邮箱与两次密码；登录输入邮箱与密码。密码长度 8–128 位（按 Unicode 字符计，不 trim），使用 Node 内置 `node:crypto` 的 scrypt（`N=16384, r=8, p=1`，16 字节随机盐，32 字节派生密钥）哈希为 `scrypt$16384$8$1$<saltBase64url>$<hashBase64url>` 存入 `shop_customers.password_hash`，不保存明文；任何响应、管理后台与日志均不包含明文密码或密码哈希。会话通过 `HttpOnly; SameSite=Lax; Path=/shop` Cookie 保持 7 天。
+- 邮箱 + 密码注册/登录：页面提供「注册」/「登录」双模式。注册需校验邮箱格式并输入两次邮箱与两次密码；登录输入邮箱与密码。密码长度 8–128 位（按 Unicode 字符计，不 trim），使用 Node 内置 `node:crypto` 的 scrypt（`N=16384, r=8, p=1`，16 字节随机盐，32 字节派生密钥）哈希为 `scrypt$16384$8$1$<saltBase64url>$<hashBase64url>` 存入 `shop_customers.password_hash`，不保存明文；任何响应、管理后台与日志均不包含明文密码或密码哈希。HTTP 服务使用异步 scrypt（libuv 线程池）避免阻塞事件循环；不存在邮箱的登录也会执行一次等价 scrypt，抹平耗时差异。会话通过 `HttpOnly; SameSite=Lax; Path=/shop` Cookie 保持 7 天。
 - 老账号兼容迁移：旧商店库启动时检测 `shop_customers` 缺少 `password_hash` 列会自动 `ALTER TABLE` 追加（幂等，不删除或修改已有账号、订单与邮箱）；`password_hash` 为 `NULL` 的历史免密账号首次登录时，以本次提交的密码设置账号密码并登录（响应 `passwordSet: true`），之后按正常密码校验。
+- 请求防护与限流：所有 `/shop/api/*` 的写请求校验 `Origin`（若存在必须与 `Host` 同源）并拒绝 `Sec-Fetch-Site: cross-site`，JSON 接口要求 `Content-Type: application/json`；公开 API 与会话接口按 IP 分别限速（默认 120 次/分钟、20 次/分钟，超限返回 `429 rate_limited`），反向代理部署开启 `SHOP_TRUST_PROXY=1` 时取 `X-Forwarded-For` 最后一个合法地址作为客户端 IP。
 - 购买与模拟支付：创建 pending 订单后点击「模拟支付并获取授权码」，服务端直接调用 `LicenseStore.issueLicense(...)` 在授权库签发真实授权记录（`note` 为订单号），不会产生真实扣款。
 - 授权码安全：授权码明文仅以 AES-256-GCM 密文（密钥由 `SHOP_SECRET` 派生）存入商店库，仅在已登录且属于当前用户的订单响应、以及带管理员令牌的后台接口中解密返回；日志与错误不输出授权码或 `SHOP_SECRET`。
 - 网页端不提供设备激活：普通用户在前台页面查看与复制授权码，并在「我的设备」中查看自己邮箱下的授权设备、复制完整设备 ID 与自助解绑；激活需在 Mdleaf 桌面端「设置 → 许可」输入购买邮箱与授权码完成，设备激活记录也可在管理员后台查看 / 管理，公开激活代理接口 `/shop/api/license/*` 已移除（统一返回 404）。
@@ -554,10 +555,15 @@ Linux 等环境下等价写法为 `SHOP_LICENSE_DB_PATH=/var/lib/mdleaf/licenses
 | `SHOP_ADMIN_TOKEN` | 无（未设置则后台接口禁用） | 商店管理后台管理员令牌，trim 后保存；未设置或空白时 `/shop/api/admin/*` 返回 `503 admin_disabled`，`/shop/admin` 页面仍可打开但提示后台未启用。生产建议使用长随机令牌（例如 `openssl rand -hex 32`），**不要提交到仓库、不要打印或写入日志**；长度不足 16 字符时启动日志会打印一次警告（不打印令牌值）。后台地址 `https://<域名>/shop/admin` |
 | `SHOP_PRICE_CENTS` | `2990` | 商品价格（分），非负整数（默认 ¥29.90） |
 | `SHOP_SECURE_COOKIES` | 未设置 | 设为 `1` 时给会话 Cookie 追加 `Secure`；经 HTTPS 反代对外部署时必须设为 `1` |
+| `SHOP_TRUST_PROXY` | 未设置 | 设为 `1` 时取 `X-Forwarded-For` **最后一个合法地址**作为客户端 IP（供限速分桶使用；Nginx 的 `$proxy_add_x_forwarded_for` 会把真实地址追加在末尾）。反向代理部署必须开启，否则所有请求会共用反代地址的配额 |
+| `SHOP_SESSION_RATE_LIMIT_MAX` | `20` | 会话/认证接口 `/shop/api/session` 每 IP 每窗口限速次数上限；`0` 表示关闭 |
+| `SHOP_SESSION_RATE_LIMIT_WINDOW_MS` | `60000` | 会话接口限速窗口（毫秒，正整数） |
+| `SHOP_API_RATE_LIMIT_MAX` | `120` | 其他公开 `/shop/api/*` 接口每 IP 每窗口限速次数上限；`0` 表示关闭。管理后台接口 `adminRateLimitMax` 另有独立配额 |
+| `SHOP_API_RATE_LIMIT_WINDOW_MS` | `60000` | 公开 API 限速窗口（毫秒，正整数） |
 
 ### HTTP 接口
 
-所有路径均以 `/shop` 前缀设计（Nginx `proxy_pass http://127.0.0.1:8791;` 不剥离前缀即可）。静态页面带严格 CSP：`default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'`，以及 `Cache-Control: no-store`、`X-Content-Type-Options: nosniff`、`Referrer-Policy: no-referrer`。请求体上限 64KB，畸形 JSON 返回 `400 invalid_request`，方法不匹配返回 `405 method_not_allowed`，内部异常返回 `500 internal_error`，不泄漏堆栈或密钥。除 `/shop/api/config`、`/shop/api/session`、`/shop/api/logout` 以及 `/shop/api/admin/*` 外，`/shop/api/*` 均要求有效会话，否则返回 `401 { code: 'unauthorized', message: '请先登录' }`。
+所有路径均以 `/shop` 前缀设计（Nginx `proxy_pass http://127.0.0.1:8791;` 不剥离前缀即可）。静态页面带严格 CSP：`default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'`，以及 `Cache-Control: no-store`、`X-Content-Type-Options: nosniff`、`Referrer-Policy: no-referrer`。请求体上限 64KB，JSON 接口的 `Content-Type` 不是 `application/json` 返回 `400 invalid_request`，畸形 JSON 返回 `400 invalid_request`，跨站写请求返回 `403 forbidden_origin`，超过限速返回 `429 rate_limited`，方法不匹配返回 `405 method_not_allowed`，内部异常返回 `500 internal_error`，不泄漏堆栈或密钥。除 `/shop/api/config`、`/shop/api/session`、`/shop/api/logout` 以及 `/shop/api/admin/*` 外，`/shop/api/*` 均要求有效会话，否则返回 `401 { code: 'unauthorized', message: '请先登录' }`。
 
 静态：
 
@@ -582,11 +588,11 @@ API：
 
 `POST /shop/api/session` 详细规则：
 
-- 请求体：`{ email, password, mode }`；畸形 JSON / 非对象 / 超过 64KB / 非法字段均返回 `400 { code: 'invalid_request', message }`。校验顺序为 `mode`（仅 `register` / `login`）→ 密码（字符串且长度 8–128）→ 邮箱格式。
+- 请求体：`{ email, password, mode }`；`Content-Type` 必须为 `application/json`，畸形 JSON / 非对象 / 超过 64KB / 非法字段均返回 `400 { code: 'invalid_request', message }`。校验顺序为 `mode`（仅 `register` / `login`）→ 密码（字符串且长度 8–128）→ 邮箱格式。会话接口按客户端 IP 限速（默认 20 次/分钟，可通过 `SHOP_SESSION_RATE_LIMIT_MAX` 调整），超限在读取请求体与 scrypt 计算之前直接返回 `429 rate_limited`。
 - 密码规则：字符串类型，按 Unicode 字符计长度 8–128，不 trim 密码本身（首尾空格保留并参与长度计算与哈希）；不满足返回 `400 { code: 'invalid_request', message: '密码长度需为 8–128 个字符' }`。
 - 邮箱规则（商店注册/登录专用，不改变 license-server 全局 `isValidEmail`）：trim + 小写后长度 1–254；恰好一个 `@`；local part 1–64 字符，仅允许 `[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]`，不能以 `.` 开头/结尾、不能出现 `..`；域名至少两个标签、每标签 1–63 字符且仅字母数字/连字符、不能以 `-` 开头/结尾；TLD 至少 2 个字母或 `xn--` 形式字母数字；拒绝空白/控制字符。非法返回 `400 { code: 'invalid_request', message: '邮箱格式不正确' }`。
 - 注册（`mode: 'register'`）：邮箱已存在（无论是否已设置密码）返回 `409 email_taken`，不覆盖已有账号；新邮箱写入 `shop_customers`（`id / email / created_at / password_hash`）、创建会话并 `Set-Cookie`，返回 `200 { ok: true, mode: 'register', registered: true, customer: { email, createdAt } }`。
-- 登录（`mode: 'login'`）：邮箱不存在与密码错误统一返回 `401 invalid_credentials`，不创建会话；密码正确返回 `200 { ok: true, mode: 'login', registered: false, passwordSet: false, customer: { email, createdAt } }`；历史无密码账号（`password_hash IS NULL`）以本次提交密码原子写入哈希并返回 `passwordSet: true`（并发已被设置时会重新校验密码）。
+- 登录（`mode: 'login'`）：邮箱不存在与密码错误统一返回 `401 invalid_credentials`，不创建会话（邮箱不存在时同样执行一次等价 scrypt，避免通过响应耗时枚举已注册邮箱）；密码正确返回 `200 { ok: true, mode: 'login', registered: false, passwordSet: false, customer: { email, createdAt } }`；历史无密码账号（`password_hash IS NULL`）以本次提交密码原子写入哈希并返回 `passwordSet: true`（并发已被设置时会重新校验密码）。
 - 哈希与校验：格式 `scrypt$16384$8$1$<saltBase64url>$<hashBase64url>`；校验时解析参数并限制上限（`N ≤ 2^20`、2 的幂、`r ≤ 32`、`p ≤ 16`、内存上限 256MB），重新计算后使用 `timingSafeEqual` 比较，格式非法返回 `false`。响应、日志和管理后台数据均不包含 `password`、`password_hash` 或哈希字符串。
 
 `OrderDetail`：`{ orderNo, product, amountCents, currency, status: 'pending' | 'paid', createdAt, paidAt, licenseId, licenseKey, maxDevices: 2, activeDevices }`；`activeDevices` 按授权库当前有效设备数计算。公开激活代理接口 `/shop/api/license/activate`、`/shop/api/license/validate`、`/shop/api/license/deactivate` 已移除，访问统一返回 `404 { code: 'not_found', message: '接口不存在' }`。
@@ -748,6 +754,7 @@ Environment=SHOP_LICENSE_DB_PATH=/var/lib/mdleaf-test/licenses.db
 Environment=SHOP_LICENSE_API_URL=http://127.0.0.1:8789
 Environment=SHOP_PRICE_CENTS=2990
 Environment=SHOP_SECURE_COOKIES=1
+Environment=SHOP_TRUST_PROXY=1
 Environment=SHOP_SECRET=<至少16字符（建议32+字符）随机串，例如 openssl rand -hex 24>
 Environment=SHOP_ADMIN_TOKEN=<长随机令牌，例如 openssl rand -hex 32>
 ExecStart=/usr/bin/node /opt/mdleaf/tooling/license-server/shop/server.ts
@@ -783,7 +790,7 @@ location /shop/ {
 - `SHOP_SECRET` 用于派生 AES-256-GCM 密钥加密落库授权码；泄露后可解密商店库内的全部授权码。请使用长随机串、限制文件权限、勿写入日志/截图/仓库；轮换后旧密文将无法解密，测试环境可直接清空商店库重新开始。
 - `SHOP_ADMIN_TOKEN` 是商店管理后台唯一凭据，泄露后他人可查看全部注册用户、订单、授权码与设备记录，并可按邮箱解除设备绑定。请使用长随机令牌（建议 `openssl rand -hex 32`）、仅通过 HTTPS 访问 `/shop/admin`、放入权限 0600 的 `EnvironmentFile`，不要提交或打印；疑似泄露时立即轮换。
 - 普通用户设备接口严格按会话邮箱隔离：只能查看 / 解绑本人邮箱授权下的设备，解绑仅释放设备名额、不吊销或改变授权状态；该能力不提供网页激活，新设备仍需在 Mdleaf 桌面端激活。
-- 商店已采用邮箱 + 密码认证，密码以 scrypt + 随机盐哈希存储；但尚未提供邮箱验证码 / 找回密码、登录限速、CSRF/Origin 防护与审计日志。正式公开运营前仍建议增加邮箱验证（确认邮箱归属）、登录与注册限流（防暴力猜测）以及 CSRF/Origin 防护与审计日志。
+- 商店已采用邮箱 + 密码认证，密码以 scrypt + 随机盐哈希存储；已提供公开 API / 会话接口按 IP 限流、写请求同源 Origin 校验、`Content-Type: application/json` 校验与异步 scrypt，避免阻塞事件循环。但仍未提供邮箱验证码 / 找回密码与审计日志；历史免密账号（`password_hash IS NULL`）首次登录会由首次提交者设置密码，在完成邮箱归属验证前，知道旧账号邮箱的人仍可能抢先认领该账号，正式公开运营前仍建议增加邮箱验证（确认邮箱归属与找回密码）与审计日志。
 - 模拟支付不接入真实支付渠道，支付接口无签名校验；正式接入支付平台时应由服务端校验平台 webhook 签名后再执行发码（可复用同一 `issueLicense` + 订单幂等逻辑）。
 - 生产 HTTPS 部署务必设置 `SHOP_SECURE_COOKIES=1`，并确保商店只监听 `127.0.0.1`、由 Nginx 终止 TLS。
 

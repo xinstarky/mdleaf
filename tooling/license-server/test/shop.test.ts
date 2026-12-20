@@ -3,7 +3,12 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { hashPassword, verifyPassword } from '../shop/password.ts';
+import {
+  hashPassword,
+  hashPasswordAsync,
+  verifyPassword,
+  verifyPasswordAsync,
+} from '../shop/password.ts';
 import { createShopServer, resolveShopConfig, type ShopServerHandle } from '../shop/server.ts';
 import {
   generateLicenseKey,
@@ -176,6 +181,11 @@ async function createShop(
     secureCookies?: boolean;
     priceCents?: number;
     suffix?: string;
+    trustProxy?: boolean;
+    sessionRateLimitMax?: number;
+    sessionRateLimitWindowMs?: number;
+    apiRateLimitMax?: number;
+    apiRateLimitWindowMs?: number;
   } = {},
 ): Promise<ShopServerHandle> {
   const suffix = options.suffix ?? 'extra';
@@ -188,6 +198,15 @@ async function createShop(
     host: '127.0.0.1',
     port: 0,
     secureCookies: options.secureCookies ?? false,
+    trustProxy: options.trustProxy ?? false,
+    sessionRateLimitMax: options.sessionRateLimitMax ?? 0,
+    ...(options.sessionRateLimitWindowMs === undefined
+      ? {}
+      : { sessionRateLimitWindowMs: options.sessionRateLimitWindowMs }),
+    apiRateLimitMax: options.apiRateLimitMax ?? 0,
+    ...(options.apiRateLimitWindowMs === undefined
+      ? {}
+      : { apiRateLimitWindowMs: options.apiRateLimitWindowMs }),
     now: () => clock,
   });
 }
@@ -216,6 +235,8 @@ beforeEach(async () => {
     host: '127.0.0.1',
     port: 0,
     secureCookies: false,
+    sessionRateLimitMax: 0,
+    apiRateLimitMax: 0,
     now: () => clock,
   });
 });
@@ -797,6 +818,8 @@ describe('注册、登录与会话', () => {
       priceCents: 2990,
       host: '127.0.0.1',
       port: 0,
+      sessionRateLimitMax: 0,
+      apiRateLimitMax: 0,
       now: () => clock,
     });
     try {
@@ -1506,6 +1529,180 @@ describe('我的设备：查看与自助解绑', () => {
   });
 });
 
+describe('限流与跨站请求防护', () => {
+  it('会话接口按 IP 限流并返回 429，窗口过后恢复；限速先于请求体校验', async () => {
+    const limited = await createShop({
+      suffix: 'session-rate',
+      sessionRateLimitMax: 2,
+      sessionRateLimitWindowMs: 60_000,
+    });
+    try {
+      for (let index = 0; index < 2; index += 1) {
+        const response = await fetch(`${limited.url}/shop/api/session`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            email: `rate-${index}@example.com`,
+            password: TEST_PASSWORD,
+            mode: 'register',
+          }),
+        });
+        expect(response.status).toBe(200);
+        await response.text();
+      }
+      for (const badBody of ['{', '']) {
+        const blocked = await fetch(`${limited.url}/shop/api/session`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: badBody,
+        });
+        expect(blocked.status).toBe(429);
+        expect(((await blocked.json()) as ApiErrorBody).code).toBe('rate_limited');
+      }
+      clock += 60_001;
+      const recovered = await fetch(`${limited.url}/shop/api/session`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email: 'rate-recovered@example.com',
+          password: TEST_PASSWORD,
+          mode: 'register',
+        }),
+      });
+      expect(recovered.status).toBe(200);
+      await recovered.text();
+    } finally {
+      await limited.close();
+    }
+  });
+
+  it('公开 API 限速独立于会话限速：超限返回 429，窗口过后恢复', async () => {
+    const limited = await createShop({
+      suffix: 'api-rate',
+      sessionRateLimitMax: 0,
+      apiRateLimitMax: 2,
+      apiRateLimitWindowMs: 60_000,
+    });
+    try {
+      for (let index = 0; index < 2; index += 1) {
+        const response = await fetch(`${limited.url}/shop/api/config`);
+        expect(response.status).toBe(200);
+        await response.text();
+      }
+      const blocked = await fetch(`${limited.url}/shop/api/config`);
+      expect(blocked.status).toBe(429);
+      expect(((await blocked.json()) as ApiErrorBody).code).toBe('rate_limited');
+      clock += 60_001;
+      const recovered = await fetch(`${limited.url}/shop/api/config`);
+      expect(recovered.status).toBe(200);
+      await recovered.text();
+    } finally {
+      await limited.close();
+    }
+  });
+
+  it('跨站写请求按 Origin 与 Sec-Fetch-Site 拒绝，同源与无 Origin 请求放行', async () => {
+    const body = JSON.stringify({
+      email: 'origin@example.com',
+      password: TEST_PASSWORD,
+      mode: 'register',
+    });
+    const crossOrigin = await fetch(`${shop.url}/shop/api/session`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Origin: 'https://evil.example' },
+      body,
+    });
+    expect(crossOrigin.status).toBe(403);
+    expect(((await crossOrigin.json()) as ApiErrorBody).code).toBe('forbidden_origin');
+    expect(findSessionSetCookie(crossOrigin)).toBeNull();
+
+    const crossSite = await fetch(`${shop.url}/shop/api/session`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Sec-Fetch-Site': 'cross-site' },
+      body,
+    });
+    expect(crossSite.status).toBe(403);
+    await crossSite.text();
+
+    const sameOrigin = await fetch(`${shop.url}/shop/api/session`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Origin: shop.url },
+      body,
+    });
+    expect(sameOrigin.status).toBe(200);
+    expect(findSessionSetCookie(sameOrigin)).not.toBeNull();
+    await sameOrigin.text();
+
+    // 只读 GET 不做 Origin 拦截，且无 Origin 的非浏览器客户端照常放行
+    const read = await fetch(`${shop.url}/shop/api/config`, {
+      headers: { Origin: 'https://evil.example' },
+    });
+    expect(read.status).toBe(200);
+    await read.text();
+    const noOrigin = await fetch(`${shop.url}/shop/api/session`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        email: 'origin@example.com',
+        password: TEST_PASSWORD,
+        mode: 'login',
+      }),
+    });
+    expect(noOrigin.status).toBe(200);
+    await noOrigin.text();
+  });
+
+  it('JSON 接口拒绝非 application/json 的 Content-Type', async () => {
+    for (const contentType of ['text/plain', 'application/x-www-form-urlencoded', '']) {
+      const headers: Record<string, string> = {};
+      if (contentType !== '') headers['Content-Type'] = contentType;
+      const response = await fetch(`${shop.url}/shop/api/session`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          email: 'ctype@example.com',
+          password: TEST_PASSWORD,
+          mode: 'register',
+        }),
+      });
+      expect(response.status).toBe(400);
+      expect(((await response.json()) as ApiErrorBody).code).toBe('invalid_request');
+    }
+  });
+
+  it('trustProxy 开启时按 X-Forwarded-For 最后一个合法地址分桶，无法用前缀伪造绕过', async () => {
+    const proxied = await createShop({
+      suffix: 'proxy-rate',
+      trustProxy: true,
+      sessionRateLimitMax: 1,
+      sessionRateLimitWindowMs: 60_000,
+    });
+    try {
+      const post = (forwarded: string): Promise<Response> =>
+        fetch(`${proxied.url}/shop/api/session`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Forwarded-For': forwarded,
+          },
+          body: JSON.stringify({ mode: 'invalid' }),
+        });
+      const first = await post('203.0.113.1, 198.51.100.10');
+      expect(first.status).toBe(400);
+      await first.text();
+      // 前缀换一个伪造地址，但最后一个地址不变 → 仍命中同一配额
+      const spoofed = await post('203.0.113.2, 198.51.100.10');
+      expect(spoofed.status).toBe(429);
+      await spoofed.text();
+      const otherClient = await post('198.51.100.11');
+      expect(otherClient.status).toBe(400);
+      await otherClient.text();
+    } finally {
+      await proxied.close();
+    }
+  });
+});
+
 describe('密码哈希模块 password.ts', () => {
   it('hashPassword 生成 scrypt 格式且随机盐，verifyPassword 正确校验', () => {
     const password = 'p@ssword-测试-123';
@@ -1518,6 +1715,19 @@ describe('密码哈希模块 password.ts', () => {
     expect(verifyPassword(password, hashB)).toBe(true);
     expect(verifyPassword('wrong-password', hashA)).toBe(false);
     expect(verifyPassword(`${password} `, hashA)).toBe(false);
+  });
+
+  it('异步 hashPasswordAsync / verifyPasswordAsync 与同步版本互验且失败语义一致', async () => {
+    const password = '{{SECRET_xr7k2m9p}}';
+    const hash = await hashPasswordAsync(password);
+    expect(hash).toMatch(/^scrypt\$16384\$8\$1\$[A-Za-z0-9_-]{22}\$[A-Za-z0-9_-]{43}$/);
+    expect(hash).not.toContain(password);
+    expect(verifyPassword(password, hash)).toBe(true);
+    expect(await verifyPasswordAsync(password, hash)).toBe(true);
+    expect(await verifyPasswordAsync('wrong-password', hash)).toBe(false);
+    expect(await verifyPasswordAsync(password, 'not-a-hash')).toBe(false);
+    const syncHash = hashPassword(password);
+    expect(await verifyPasswordAsync(password, syncHash)).toBe(true);
   });
 
   it('verifyPassword 对非法格式、篡改哈希与越界参数返回 false', () => {
@@ -1560,6 +1770,11 @@ describe('环境变量解析 resolveShopConfig', () => {
       adminToken: '',
       priceCents: 2990,
       secureCookies: false,
+      trustProxy: false,
+      sessionRateLimitMax: 20,
+      sessionRateLimitWindowMs: 60_000,
+      apiRateLimitMax: 120,
+      apiRateLimitWindowMs: 60_000,
     });
 
     const customSecret = `  ${SECRET}  `;
@@ -1575,6 +1790,11 @@ describe('环境变量解析 resolveShopConfig', () => {
         SHOP_ADMIN_TOKEN: '  admin-token-for-test-123456  ',
         SHOP_PRICE_CENTS: '0',
         SHOP_SECURE_COOKIES: '1',
+        SHOP_TRUST_PROXY: '1',
+        SHOP_SESSION_RATE_LIMIT_MAX: '5',
+        SHOP_SESSION_RATE_LIMIT_WINDOW_MS: '30000',
+        SHOP_API_RATE_LIMIT_MAX: '0',
+        SHOP_API_RATE_LIMIT_WINDOW_MS: '15000',
       },
       fakeCwd,
     );
@@ -1588,6 +1808,11 @@ describe('环境变量解析 resolveShopConfig', () => {
       adminToken: 'admin-token-for-test-123456',
       priceCents: 0,
       secureCookies: true,
+      trustProxy: true,
+      sessionRateLimitMax: 5,
+      sessionRateLimitWindowMs: 30_000,
+      apiRateLimitMax: 0,
+      apiRateLimitWindowMs: 15_000,
     });
 
     // 只有 '1' 才启用 Secure Cookie
@@ -1621,6 +1846,28 @@ describe('环境变量解析 resolveShopConfig', () => {
       expect(() =>
         resolveShopConfig({ SHOP_SECRET: SECRET, SHOP_LICENSE_API_URL: badUrl }, fakeCwd),
       ).toThrow(/SHOP_LICENSE_API_URL/);
+    }
+    for (const badMax of ['-1', '1.5', 'abc']) {
+      expect(() =>
+        resolveShopConfig({ SHOP_SECRET: SECRET, SHOP_SESSION_RATE_LIMIT_MAX: badMax }, fakeCwd),
+      ).toThrow(/SHOP_SESSION_RATE_LIMIT_MAX/);
+      expect(() =>
+        resolveShopConfig({ SHOP_SECRET: SECRET, SHOP_API_RATE_LIMIT_MAX: badMax }, fakeCwd),
+      ).toThrow(/SHOP_API_RATE_LIMIT_MAX/);
+    }
+    for (const badWindow of ['0', '-1', '1.5', 'abc']) {
+      expect(() =>
+        resolveShopConfig(
+          { SHOP_SECRET: SECRET, SHOP_SESSION_RATE_LIMIT_WINDOW_MS: badWindow },
+          fakeCwd,
+        ),
+      ).toThrow(/SHOP_SESSION_RATE_LIMIT_WINDOW_MS/);
+      expect(() =>
+        resolveShopConfig(
+          { SHOP_SECRET: SECRET, SHOP_API_RATE_LIMIT_WINDOW_MS: badWindow },
+          fakeCwd,
+        ),
+      ).toThrow(/SHOP_API_RATE_LIMIT_WINDOW_MS/);
     }
     // 错误信息不包含 secret 值
     try {

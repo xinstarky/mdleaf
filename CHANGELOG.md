@@ -2,6 +2,15 @@
 
 > 版本号说明：首个正式发布版本为 1.0.0；此前的内部迭代版本按时间顺序统一编号为 0.1.0–0.57.0，其中原内部版本 1.0.0–1.2.4 依次重编号为 0.19.0–0.57.0（正文中相关版本引用已同步改为新编号）。
 
+## 1.3.1（2026-12-20）
+
+### 安全加固
+
+- **商店服务端限流与跨站请求防护**：`/shop/api/session` 会话/认证接口与其他公开 `/shop/api/*` 接口按客户端 IP 独立限速（默认分别 20 次/分钟、120 次/分钟，超限返回 `429 rate_limited`，支持 `SHOP_SESSION_RATE_LIMIT_*` / `SHOP_API_RATE_LIMIT_*` 配置与 `SHOP_TRUST_PROXY=1` 反代取 `X-Forwarded-For` 最后一个合法地址），防止密码暴力猜测与接口滥用；所有写请求校验 `Origin` 必须与 `Host` 同源并拒绝 `Sec-Fetch-Site: cross-site`，JSON 接口要求 `Content-Type: application/json`，作为 `SameSite=Lax` 之外的 CSRF 纵深防护。
+- **商店密码哈希改为异步 scrypt**：登录/注册在 libuv 线程池中计算 scrypt，避免大量请求阻塞 Node 事件循环；不存在邮箱的登录同样执行一次等价 scrypt，抹平与已注册邮箱的响应耗时差异。管理后台限速同步使用同一客户端 IP 解析。
+- **EPUB 导出内容过滤**：导出 EPUB 时丢弃 `script` / `iframe` / `object` / `embed` / 表单控件 / `meta` / `link` 等可执行或嵌入标签，移除 `on*` 事件属性、`srcdoc` 与非白名单协议（如 `javascript:`）的 URL 属性，并通过既有 CSS 消毒移除 `<style>` 与 `style` 属性中的 `@import` 与外部 `url()`，避免在开启「允许原始 HTML」时导出物成为二次传播载体。
+- **测试**：新增商店会话/API 限流、代理 IP 分桶、跨站 Origin/Sec-Fetch-Site 拒绝、Content-Type 校验、异步密码哈希与 EPUB 原始 HTML 过滤用例；`pnpm test` 同步为 138 个测试文件、1643 个用例（E2E 仍为 39 条）。
+
 ## 1.3.0（2026-12-20）
 
 ### 新增与改进

@@ -1,4 +1,4 @@
-import { randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
+import { randomBytes, scrypt, scryptSync, timingSafeEqual } from 'node:crypto';
 
 const PASSWORD_MIN_LENGTH: number = 8;
 const PASSWORD_MAX_LENGTH: number = 128;
@@ -25,6 +25,17 @@ export function isValidPassword(value: unknown): value is string {
   return length >= PASSWORD_MIN_LENGTH && length <= PASSWORD_MAX_LENGTH;
 }
 
+function formatHash(salt: Buffer, derived: Buffer): string {
+  return [
+    'scrypt',
+    String(SCRYPT_N),
+    String(SCRYPT_R),
+    String(SCRYPT_P),
+    salt.toString('base64url'),
+    derived.toString('base64url'),
+  ].join('$');
+}
+
 /** 使用 scrypt + 16 字节随机盐哈希密码，格式为 `scrypt$N$r$p$salt$hash`（base64url）。 */
 export function hashPassword(password: string): string {
   const salt = randomBytes(SALT_BYTES);
@@ -34,14 +45,36 @@ export function hashPassword(password: string): string {
     p: SCRYPT_P,
     maxmem: 64 * 1024 * 1024,
   });
-  return [
-    'scrypt',
-    String(SCRYPT_N),
-    String(SCRYPT_R),
-    String(SCRYPT_P),
-    salt.toString('base64url'),
-    derived.toString('base64url'),
-  ].join('$');
+  return formatHash(salt, derived);
+}
+
+function scryptAsync(
+  password: string,
+  salt: Buffer,
+  keyBytes: number,
+  options: { N: number; r: number; p: number; maxmem: number },
+): Promise<Buffer> {
+  return new Promise((resolve, reject) => {
+    scrypt(password, salt, keyBytes, options, (error, derived) => {
+      if (error) reject(error);
+      else resolve(derived);
+    });
+  });
+}
+
+/**
+ * 异步 scrypt 哈希：在 libuv 线程池中计算，不阻塞主事件循环。
+ * HTTP 服务应使用异步版本，避免大量登录/注册请求把整个进程卡死。
+ */
+export async function hashPasswordAsync(password: string): Promise<string> {
+  const salt = randomBytes(SALT_BYTES);
+  const derived = await scryptAsync(password, salt, KEY_BYTES, {
+    N: SCRYPT_N,
+    r: SCRYPT_R,
+    p: SCRYPT_P,
+    maxmem: 64 * 1024 * 1024,
+  });
+  return formatHash(salt, derived);
 }
 
 function parseStoredHash(
@@ -76,6 +109,25 @@ export function verifyPassword(password: string, stored: string): boolean {
   if (parsed === null) return false;
   try {
     const derived = scryptSync(password, parsed.salt, parsed.hash.length, {
+      N: parsed.N,
+      r: parsed.r,
+      p: parsed.p,
+      maxmem: 128 * parsed.N * parsed.r + 1024 * 1024,
+    });
+    if (derived.length !== parsed.hash.length) return false;
+    return timingSafeEqual(derived, parsed.hash);
+  } catch {
+    return false;
+  }
+}
+
+/** verifyPassword 的异步版本；不阻塞事件循环，失败语义与同步版一致。 */
+export async function verifyPasswordAsync(password: string, stored: string): Promise<boolean> {
+  if (typeof password !== 'string') return false;
+  const parsed = parseStoredHash(stored);
+  if (parsed === null) return false;
+  try {
+    const derived = await scryptAsync(password, parsed.salt, parsed.hash.length, {
       N: parsed.N,
       r: parsed.r,
       p: parsed.p,

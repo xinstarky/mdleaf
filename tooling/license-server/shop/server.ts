@@ -13,13 +13,14 @@ import {
   type Server,
   type ServerResponse,
 } from 'node:http';
+import { isIP } from 'node:net';
 import { dirname, join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 import { isDirectRun } from '../src/direct-run.ts';
 import { generateLicenseKey, hashLicenseKey, isValidEmail, normalizeEmail } from '../src/keys.ts';
 import { type DeviceRecord, LicenseStore, MAX_DEVICES } from '../src/store.ts';
-import { hashPassword, isValidPassword, verifyPassword } from './password.ts';
+import { hashPasswordAsync, isValidPassword, verifyPasswordAsync } from './password.ts';
 
 const DEFAULT_HOST: string = '127.0.0.1';
 const DEFAULT_PORT: number = 8791;
@@ -36,6 +37,9 @@ const MIN_SECRET_LENGTH: number = 16;
 const DEFAULT_ADMIN_RATE_LIMIT_MAX: number = 60;
 const DEFAULT_ADMIN_RATE_LIMIT_WINDOW_MS: number = 60_000;
 const MAX_ADMIN_QUERY_LENGTH: number = 200;
+const DEFAULT_SESSION_RATE_LIMIT_MAX: number = 20;
+const DEFAULT_API_RATE_LIMIT_MAX: number = 120;
+const DEFAULT_RATE_LIMIT_WINDOW_MS: number = 60_000;
 
 const SHOP_CSP: string =
   "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
@@ -115,6 +119,16 @@ export interface ShopServerOptions {
   adminRateLimitMax?: number;
   /** 管理后台接口限速窗口（毫秒，默认 60000）。 */
   adminRateLimitWindowMs?: number;
+  /** 是否信任 X-Forwarded-For 的最后一个地址（反向代理部署时开启）。 */
+  trustProxy?: boolean;
+  /** 会话/认证接口（/shop/api/session）每 IP 限速次数上限（默认 20；0 表示关闭）。 */
+  sessionRateLimitMax?: number;
+  /** 会话/认证接口限速窗口（毫秒，默认 60000）。 */
+  sessionRateLimitWindowMs?: number;
+  /** 其他公开 API 每 IP 限速次数上限（默认 120；0 表示关闭）；管理后台接口另有独立配额。 */
+  apiRateLimitMax?: number;
+  /** 其他公开 API 限速窗口（毫秒，默认 60000）。 */
+  apiRateLimitWindowMs?: number;
 }
 
 export interface ShopServerHandle {
@@ -135,6 +149,11 @@ export interface ShopEnvConfig {
   adminToken: string;
   priceCents: number;
   secureCookies: boolean;
+  trustProxy: boolean;
+  sessionRateLimitMax: number;
+  sessionRateLimitWindowMs: number;
+  apiRateLimitMax: number;
+  apiRateLimitWindowMs: number;
 }
 
 interface ShopCustomerRow {
@@ -212,6 +231,14 @@ function applySecurityHeaders(res: ServerResponse): void {
 }
 
 async function readJsonBody(req: IncomingMessage): Promise<JsonBodyResult> {
+  const rawContentType = req.headers['content-type'];
+  const mediaType =
+    typeof rawContentType === 'string'
+      ? (rawContentType.split(';')[0] ?? '').trim().toLowerCase()
+      : '';
+  if (mediaType !== 'application/json') {
+    return { ok: false, code: 'invalid_request', message: 'Content-Type 必须为 application/json' };
+  }
   const chunks: Buffer[] = [];
   let total = 0;
   try {
@@ -362,6 +389,30 @@ function validatePriceCents(value: number, source: string): number {
   return value;
 }
 
+function parseNonNegativeIntegerEnv(
+  raw: string | undefined,
+  fallback: number,
+  name: string,
+): number {
+  if (raw === undefined) return fallback;
+  const text = raw.trim() === '' ? String(fallback) : raw;
+  const value = Number(text);
+  if (!Number.isInteger(value) || value < 0) {
+    throw new Error(`${name} 无效: ${raw}（应为非负整数）`);
+  }
+  return value;
+}
+
+function parsePositiveIntegerEnv(raw: string | undefined, fallback: number, name: string): number {
+  if (raw === undefined) return fallback;
+  const text = raw.trim() === '' ? String(fallback) : raw;
+  const value = Number(text);
+  if (!Number.isInteger(value) || value <= 0) {
+    throw new Error(`${name} 无效: ${raw}（应为正整数）`);
+  }
+  return value;
+}
+
 class IpRateLimiter {
   private readonly max: number;
   private readonly windowMs: number;
@@ -416,6 +467,47 @@ function normalizeAdminToken(token: string | undefined): string {
   return typeof token === 'string' ? token.trim() : '';
 }
 
+/** 取客户端 IP；开启 trustProxy 时取 X-Forwarded-For 最后一个合法地址（由可信反代追加）。 */
+function clientIp(req: IncomingMessage, trustProxy: boolean): string {
+  if (trustProxy) {
+    const forwarded = req.headers['x-forwarded-for'];
+    const raw = Array.isArray(forwarded) ? forwarded.join(',') : forwarded;
+    if (typeof raw === 'string' && raw.trim().length > 0) {
+      const last = raw
+        .split(',')
+        .map((part) => part.trim())
+        .filter((part) => part.length > 0)
+        .at(-1);
+      if (last !== undefined && isIP(last) !== 0) return last;
+    }
+  }
+  return req.socket.remoteAddress ?? 'unknown';
+}
+
+/**
+ * 拒绝跨站写请求：有 Origin 头时必须与 Host 同源，且 Sec-Fetch-Site 不能是 cross-site。
+ * 无 Origin 的非浏览器客户端（curl / 测试 / 反向代理内部调用）保持放行。
+ */
+function requestOriginAllowed(req: IncomingMessage): boolean {
+  const fetchSite = req.headers['sec-fetch-site'];
+  if (typeof fetchSite === 'string' && fetchSite.trim().toLowerCase() === 'cross-site') {
+    return false;
+  }
+  const origin = req.headers.origin;
+  if (origin === undefined) return true;
+  if (typeof origin !== 'string') return false;
+  let parsed: URL;
+  try {
+    parsed = new URL(origin.trim());
+  } catch {
+    return false;
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return false;
+  const host = req.headers.host;
+  if (typeof host !== 'string' || host.trim() === '') return false;
+  return parsed.host.toLowerCase() === host.trim().toLowerCase();
+}
+
 interface AdminDeviceEntry {
   deviceId: string;
   deviceName: string | null;
@@ -464,6 +556,22 @@ export async function createShopServer(options: ShopServerOptions): Promise<Shop
     options.adminRateLimitMax ?? DEFAULT_ADMIN_RATE_LIMIT_MAX,
     options.adminRateLimitWindowMs ?? DEFAULT_ADMIN_RATE_LIMIT_WINDOW_MS,
   );
+  // 公开 API 与会话接口各自独立分桶：前者防订单/解绑刷接口，后者防密码暴力猜测与 scrypt 滥用
+  const apiLimiter = new IpRateLimiter(
+    options.apiRateLimitMax ?? DEFAULT_API_RATE_LIMIT_MAX,
+    options.apiRateLimitWindowMs ?? DEFAULT_RATE_LIMIT_WINDOW_MS,
+  );
+  const sessionLimiter = new IpRateLimiter(
+    options.sessionRateLimitMax ?? DEFAULT_SESSION_RATE_LIMIT_MAX,
+    options.sessionRateLimitWindowMs ?? DEFAULT_RATE_LIMIT_WINDOW_MS,
+  );
+  const trustProxy = options.trustProxy === true;
+  // 不存在邮箱的登录也执行一次等价 scrypt，避免用响应耗时枚举已注册邮箱
+  let dummyPasswordHashPromise: Promise<string> | null = null;
+  const dummyPasswordHash = (): Promise<string> => {
+    dummyPasswordHashPromise ??= hashPasswordAsync(randomBytes(16).toString('hex'));
+    return dummyPasswordHashPromise;
+  };
 
   if (options.shopDbPath !== ':memory:') {
     mkdirSync(dirname(options.shopDbPath), { recursive: true });
@@ -633,7 +741,7 @@ export async function createShopServer(options: ShopServerOptions): Promise<Shop
         return;
       }
       const id = `cus_${randomBytes(8).toString('hex')}`;
-      const passwordHash = hashPassword(password);
+      const passwordHash = await hashPasswordAsync(password);
       try {
         shopDb
           .prepare(
@@ -661,14 +769,15 @@ export async function createShopServer(options: ShopServerOptions): Promise<Shop
 
     const customer = findCustomerByEmail();
     if (!customer) {
-      // 不区分“邮箱不存在”与“密码错误”，避免账号枚举
+      // 不区分“邮箱不存在”与“密码错误”，避免账号枚举；同时做一次等价哈希抹平耗时差异
+      await verifyPasswordAsync(password, await dummyPasswordHash());
       sendError(res, 401, 'invalid_credentials', '邮箱或密码不正确');
       return;
     }
     let passwordSet = false;
     if (customer.password_hash === null) {
       // 旧免密账号迁移：首次登录时以本次密码作为账号密码
-      const passwordHash = hashPassword(password);
+      const passwordHash = await hashPasswordAsync(password);
       const result = shopDb
         .prepare(
           'UPDATE shop_customers SET password_hash = ? WHERE id = ? AND password_hash IS NULL',
@@ -684,13 +793,13 @@ export async function createShopServer(options: ShopServerOptions): Promise<Shop
         if (
           !fresh ||
           fresh.password_hash === null ||
-          !verifyPassword(password, fresh.password_hash)
+          !(await verifyPasswordAsync(password, fresh.password_hash))
         ) {
           sendError(res, 401, 'invalid_credentials', '邮箱或密码不正确');
           return;
         }
       }
-    } else if (!verifyPassword(password, customer.password_hash)) {
+    } else if (!(await verifyPasswordAsync(password, customer.password_hash))) {
       sendError(res, 401, 'invalid_credentials', '邮箱或密码不正确');
       return;
     }
@@ -1001,7 +1110,7 @@ export async function createShopServer(options: ShopServerOptions): Promise<Shop
   ): Promise<void> => {
     const timestamp = now();
     // 限速先于鉴权判定：即使后台未启用或令牌错误也消耗配额，防止暴力猜测
-    if (!adminLimiter.allow(req.socket.remoteAddress ?? 'unknown', timestamp)) {
+    if (!adminLimiter.allow(clientIp(req, trustProxy), timestamp)) {
       sendError(res, 429, 'rate_limited', '请求过于频繁，请稍后重试');
       return;
     }
@@ -1043,6 +1152,16 @@ export async function createShopServer(options: ShopServerOptions): Promise<Shop
     const pathname = requestUrl.pathname;
     if (pathname === '/shop/api/admin' || pathname.startsWith('/shop/api/admin/')) {
       await handleAdminApi(req, res, requestUrl, method);
+      return;
+    }
+    const rateNow = now();
+    const ip = clientIp(req, trustProxy);
+    if (!apiLimiter.allow(ip, rateNow)) {
+      sendError(res, 429, 'rate_limited', '请求过于频繁，请稍后重试');
+      return;
+    }
+    if (pathname === '/shop/api/session' && !sessionLimiter.allow(ip, rateNow)) {
+      sendError(res, 429, 'rate_limited', '请求过于频繁，请稍后重试');
       return;
     }
     if (pathname === '/shop/api/config') {
@@ -1270,6 +1389,15 @@ export async function createShopServer(options: ShopServerOptions): Promise<Shop
 
     const run = async (): Promise<void> => {
       if (pathname === '/shop/api' || pathname.startsWith('/shop/api/')) {
+        if (
+          method !== 'GET' &&
+          method !== 'HEAD' &&
+          method !== 'OPTIONS' &&
+          !requestOriginAllowed(req)
+        ) {
+          sendError(res, 403, 'forbidden_origin', '跨站请求被拒绝');
+          return;
+        }
         await handleApi(req, res, requestUrl, method);
         return;
       }
@@ -1365,6 +1493,27 @@ export function resolveShopConfig(
     adminToken,
     priceCents,
     secureCookies: env.SHOP_SECURE_COOKIES === '1',
+    trustProxy: env.SHOP_TRUST_PROXY === '1',
+    sessionRateLimitMax: parseNonNegativeIntegerEnv(
+      env.SHOP_SESSION_RATE_LIMIT_MAX,
+      DEFAULT_SESSION_RATE_LIMIT_MAX,
+      'SHOP_SESSION_RATE_LIMIT_MAX',
+    ),
+    sessionRateLimitWindowMs: parsePositiveIntegerEnv(
+      env.SHOP_SESSION_RATE_LIMIT_WINDOW_MS,
+      DEFAULT_RATE_LIMIT_WINDOW_MS,
+      'SHOP_SESSION_RATE_LIMIT_WINDOW_MS',
+    ),
+    apiRateLimitMax: parseNonNegativeIntegerEnv(
+      env.SHOP_API_RATE_LIMIT_MAX,
+      DEFAULT_API_RATE_LIMIT_MAX,
+      'SHOP_API_RATE_LIMIT_MAX',
+    ),
+    apiRateLimitWindowMs: parsePositiveIntegerEnv(
+      env.SHOP_API_RATE_LIMIT_WINDOW_MS,
+      DEFAULT_RATE_LIMIT_WINDOW_MS,
+      'SHOP_API_RATE_LIMIT_WINDOW_MS',
+    ),
   };
 }
 
@@ -1389,6 +1538,11 @@ async function main(): Promise<void> {
       adminToken: config.adminToken,
       priceCents: config.priceCents,
       secureCookies: config.secureCookies,
+      trustProxy: config.trustProxy,
+      sessionRateLimitMax: config.sessionRateLimitMax,
+      sessionRateLimitWindowMs: config.sessionRateLimitWindowMs,
+      apiRateLimitMax: config.apiRateLimitMax,
+      apiRateLimitWindowMs: config.apiRateLimitWindowMs,
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);

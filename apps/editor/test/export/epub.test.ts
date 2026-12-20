@@ -56,6 +56,36 @@ describe('serializeXhtml', () => {
     );
   });
 
+  it('移除脚本、事件处理器、危险 URL 协议与不安全的样式加载', () => {
+    const root = document.createElement('div');
+    root.innerHTML = [
+      '<p onclick="alert(1)" style="background:url(https://evil.example/a.png);color:red">文本</p>',
+      '<a href="javascript:alert(1)">坏链接</a>',
+      '<a href="https://ok.example/">好链接</a>',
+      '<img src="x.png" onerror="alert(2)" alt="图" />',
+      '<img src="data:image/png;base64,AA==" alt="内嵌" />',
+      '<img src="javascript:alert(1)" alt="坏图" />',
+      '<script>alert(3)</script>',
+      '<iframe src="https://evil.example/"></iframe>',
+      '<style>@import url(https://evil.example/a.css);.x{color:red}</style>',
+    ].join('');
+    const xhtml = serializeXhtml(root);
+    expect(xhtml).toContain('文本');
+    expect(xhtml).toContain('好链接');
+    expect(xhtml).toContain('href="https://ok.example/"');
+    expect(xhtml).toContain('alt="图"');
+    expect(xhtml).toContain('src="data:image/png;base64,AA=="');
+    expect(xhtml).toContain('.x{color:red}');
+    expect(xhtml).not.toContain('alert');
+    expect(xhtml).not.toContain('onclick');
+    expect(xhtml).not.toContain('onerror');
+    expect(xhtml).not.toContain('javascript:');
+    expect(xhtml).not.toContain('evil.example');
+    expect(xhtml).not.toContain('<script');
+    expect(xhtml).not.toContain('<iframe');
+    expect(xhtml).not.toContain('@import');
+  });
+
   it('清理非法注释、保留 SVG 大小写并跳过非法属性名', () => {
     const root = document.createElement('div');
     root.append(document.createComment(' a -- b -'));
@@ -139,6 +169,21 @@ describe('buildEpub', () => {
     expect(content).not.toContain('data-tex');
 
     expect(decode('OEBPS/style.css')).toContain('body{');
+  });
+
+  it('原始 HTML 中的脚本、事件处理器与危险链接不会进入 content.xhtml', async () => {
+    const root = document.createElement('div');
+    root.innerHTML =
+      '<p>正文</p><script>alert(1)</script><img src="x.png" onerror="alert(2)" /><a href="javascript:alert(3)">坏</a>';
+    const entries = parseZip(await buildEpub(root, '安全'));
+    const content = new TextDecoder().decode(
+      entries.find((entry) => entry.name === 'OEBPS/content.xhtml')?.data ?? new Uint8Array(0),
+    );
+    expect(content).toContain('<p>正文</p>');
+    expect(content).not.toContain('alert');
+    expect(content).not.toContain('onerror');
+    expect(content).not.toContain('javascript:');
+    expect(content).not.toContain('<script');
   });
 
   it('没有标题时 nav 回退到 content.xhtml', async () => {

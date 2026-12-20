@@ -1,3 +1,4 @@
+import { sanitizeCustomCss } from '../settings/custom-theme.js';
 import { escapeXml, escapeXmlContent, sanitizeXmlText } from '../shared/xml.js';
 import { createZip, type ZipEntry } from '../shared/zip.js';
 
@@ -45,6 +46,65 @@ const SVG_NS = 'http://www.w3.org/2000/svg';
 const XML_NAME = /^[A-Za-z_][A-Za-z0-9_.-]*$/u;
 const XML_NS_NAME = /^(?:xml|xmlns)(?::[A-Za-z_][A-Za-z0-9_.-]*)?$/u;
 
+/** 导出 EPUB 时整体丢弃的可执行/嵌入/表单类标签（防止导出物成为二次传播载体）。 */
+const BLOCKED_EPUB_TAGS = new Set([
+  'script',
+  'iframe',
+  'frame',
+  'frameset',
+  'object',
+  'embed',
+  'form',
+  'input',
+  'button',
+  'select',
+  'option',
+  'textarea',
+  'base',
+  'meta',
+  'link',
+  'template',
+]);
+const URL_ATTRIBUTES = new Set([
+  'href',
+  'src',
+  'xlink:href',
+  'action',
+  'formaction',
+  'poster',
+  'cite',
+  'data',
+  'background',
+]);
+const SRC_SET_ATTRIBUTES = new Set(['srcset', 'imagesrcset']);
+const ALLOWED_EPUB_PROTOCOLS = new Set(['http', 'https', 'mailto', 'tel', 'ftp']);
+// biome-ignore lint/suspicious/noControlCharactersInRegex: 识别 URL 中会被浏览器忽略的空白与控制字符
+const URL_CONTROL_AND_SPACE = /[\u0000-\u0020\u007f]+/gu;
+const URL_PROTOCOL = /^([a-zA-Z][a-zA-Z0-9+.-]*):/;
+
+function isSafeEpubUrl(value: string, tag: string, attribute: string): boolean {
+  const cleaned = value.replace(URL_CONTROL_AND_SPACE, '');
+  if (cleaned === '' || cleaned.startsWith('#')) return true;
+  const match = URL_PROTOCOL.exec(cleaned);
+  if (match === null) return true;
+  const protocol = match[1]!.toLowerCase();
+  if (ALLOWED_EPUB_PROTOCOLS.has(protocol)) return true;
+  return (
+    protocol === 'data' && tag === 'img' && attribute === 'src' && /^data:image\//iu.test(cleaned)
+  );
+}
+
+function isSafeSrcset(value: string, tag: string): boolean {
+  const candidates = value.split(',');
+  for (const candidate of candidates) {
+    const trimmed = candidate.trim();
+    if (trimmed === '') continue;
+    const url = trimmed.split(/\s+/u)[0] ?? '';
+    if (url === '' || !isSafeEpubUrl(url, tag, 'srcset')) return false;
+  }
+  return true;
+}
+
 function isValidXmlName(name: string): boolean {
   return XML_NAME.test(name) || XML_NS_NAME.test(name);
 }
@@ -70,13 +130,33 @@ export function serializeXhtml(node: Node): string {
   const isSvg = element.namespaceURI === SVG_NS;
   // XHTML 元素名小写；内联 SVG 保留 camelCase（linearGradient、viewBox 等）
   const tag = isSvg ? element.tagName : element.tagName.toLowerCase();
+  const lowerTag = tag.toLowerCase();
+  if (BLOCKED_EPUB_TAGS.has(lowerTag)) return '';
   if (!isValidXmlName(tag)) {
     return serializeChildren(element);
+  }
+  if (lowerTag === 'style') {
+    const cleaned = sanitizeCustomCss(element.textContent ?? '');
+    if (cleaned.css.trim() === '') return '';
+    return `<style>${escapeXmlContent(cleaned.css)}</style>`;
   }
   let attrs = '';
   for (const attribute of element.attributes) {
     const name = isSvg ? attribute.name : attribute.name.toLowerCase();
     if (!isValidXmlName(name)) continue;
+    const lowerName = name.toLowerCase();
+    // 内联事件处理器、srcdoc 与危险 URL 协议不进入 EPUB
+    if (/^on/iu.test(lowerName) || lowerName === 'srcdoc') continue;
+    if (URL_ATTRIBUTES.has(lowerName) && !isSafeEpubUrl(attribute.value, lowerTag, lowerName)) {
+      continue;
+    }
+    if (SRC_SET_ATTRIBUTES.has(lowerName) && !isSafeSrcset(attribute.value, lowerTag)) continue;
+    if (lowerName === 'style') {
+      const cleaned = sanitizeCustomCss(attribute.value);
+      if (cleaned.css.trim() === '') continue;
+      attrs += ` ${name}="${escapeXml(cleaned.css)}"`;
+      continue;
+    }
     attrs += ` ${name}="${escapeXml(attribute.value)}"`;
   }
   if (VOID_ELEMENTS.has(tag)) return `<${tag}${attrs} />`;

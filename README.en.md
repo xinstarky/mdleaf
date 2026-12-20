@@ -2,7 +2,7 @@
 
 [中文](README.md) · English
 
-Current version: **v1.3.0** · See [CHANGELOG.md](CHANGELOG.md).
+Current version: **v1.3.1** · See [CHANGELOG.md](CHANGELOG.md).
 
 A zero-runtime-dependency TypeScript Markdown kernel (**CommonMark 0.31.2** + **GFM**) with official plugins, a CLI, and a Tauri 2 desktop editor (Windows, Chinese/English UI). The architecture is a small unified AST core with plugin hooks.
 
@@ -94,7 +94,7 @@ See [CHANGELOG.md](CHANGELOG.md) or the source for implementation details and th
 
 ## Tests and metrics
 
-- `pnpm test`: 138 test files, 1635 cases, covering the full CommonMark comparison, the official GFM corpus gate and incremental-vs-full parsing comparisons; `pnpm test:e2e` adds 39 Playwright browser end-to-end flows.
+- `pnpm test`: 138 test files, 1643 cases, covering the full CommonMark comparison, the official GFM corpus gate and incremental-vs-full parsing comparisons; `pnpm test:e2e` adds 39 Playwright browser end-to-end flows.
 - CommonMark exact match rate **652/652 (100%)**. With GFM enabled it is 641/652: 5 Autolinks cases (GFM semantics differ) and 6 tagfilter cases (the `<` of nine raw tags is escaped); disabling tagfilter restores 647/652, and `gfm-spec.test.ts` pins that attribution case by case.
 - Official GFM corpora (`pnpm gfm:corpus`; `pnpm test` runs the same gate): `gfm-spec.txt` **661/670**, `gfm-extensions.txt` **23/30**. These follow cmark-gfm upstream corpora and official runner semantics: exactly 32 backticks open a block, example numbers increment before the `disabled` check, `→` becomes a TAB on both sides, `<IGNORE>` passes, `--no-normalize` exact equality, per-example extensions from the fence tag; they are **not** a certification of GitHub production behavior, and `spec.txt` is based on CommonMark **0.29** (the remaining 9 Emphasis failures follow from that version difference). Every remaining failure and its reason is registered in `tooling/test-utils/fixtures/gfm-exclusions.json`.
 - 255 named entities are built in (not the full HTML5 set); spec runs deliberately use `sanitize: false`.
