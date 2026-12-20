@@ -35,4 +35,22 @@ run(['--filter', '@mdleaf/editor', 'build'], {
   MDLEAF_UPDATE_PUBLIC_KEY:
     process.env.MDLEAF_UPDATE_PUBLIC_KEY?.trim() || TEST_UPDATE_PUBLIC_KEY_PEM,
 });
-run(['exec', 'playwright', 'test']);
+let exitCode = 1;
+try {
+  const result = spawnSync(pnpm, [...prefix, 'exec', 'playwright', 'test'], {
+    cwd: root,
+    env: process.env,
+    shell,
+    stdio: 'inherit',
+  });
+  if (result.error) throw result.error;
+  exitCode = result.status ?? 1;
+} finally {
+  // 测试构建注入了测试授权地址与测试更新公钥，必须还原 dist，避免后续手工打包误用
+  const cleanEnv = { ...process.env };
+  delete cleanEnv.MDLEAF_E2E;
+  delete cleanEnv.MDLEAF_UPDATE_PUBLIC_KEY;
+  cleanEnv.MDLEAF_LICENSE_API_URL = process.env.MDLEAF_LICENSE_API_URL?.trim() || '';
+  run(['--filter', '@mdleaf/editor', 'build'], cleanEnv);
+}
+process.exit(exitCode);

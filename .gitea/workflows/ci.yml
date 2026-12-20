@@ -22,6 +22,7 @@ jobs:
       - run: pnpm check:specs
       - run: pnpm check:unused
       - run: pnpm version:check
+      - run: pnpm check:notices
       - run: pnpm check:audit
       - run: pnpm test
       - run: pnpm build
@@ -59,3 +60,25 @@ jobs:
       - run: cargo clippy --manifest-path apps/desktop/src-tauri/Cargo.toml --all-targets -- -D warnings
       - run: cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml
       - run: pnpm check:notices
+
+  windows-release-smoke:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.18.0'
+          cache: pnpm
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - run: pnpm install --frozen-lockfile
+      # Windows 专属路径（WinHTTP 更新、SMB/设备路径拦截、试用锚点注册表）需在 Windows 上编译与测试
+      - run: cargo fmt --manifest-path apps/desktop/src-tauri/Cargo.toml -- --check
+      - run: cargo clippy --manifest-path apps/desktop/src-tauri/Cargo.toml --all-targets -- -D warnings
+      - run: cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml
+      - run: pnpm build
+      - run: pnpm --filter @mdleaf/desktop exec tauri bundle --bundles nsis --no-binary-patching
+      - run: pnpm smoke:windows
+      - run: pnpm smoke:windows-installer

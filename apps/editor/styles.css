@@ -5547,6 +5547,20 @@ body:has(.ai-chat-panel:not([hidden])) .toasts {
   cursor: zoom-in;
 }
 
+.markdown-body img.remote-content-blocked {
+  display: inline-block;
+  min-width: min(100%, 220px);
+  min-height: 64px;
+  padding: 0.8em 1em;
+  color: var(--fg-muted);
+  font-size: 0.9em;
+  line-height: 1.5;
+  background: var(--surface-2);
+  border: 1px dashed var(--line);
+  border-radius: 8px;
+  box-shadow: none;
+}
+
 .table-wrap {
   margin: 1.3em 0;
   overflow-x: auto;

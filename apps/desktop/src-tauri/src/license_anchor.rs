@@ -11,6 +11,9 @@ const REG_KEY: &str = r"HKCU\Software\Mdleaf";
 const REG_VALUE: &str = "TrialAnchor";
 const ANCHOR_VERSION: &str = "v1";
 const ANCHOR_DOMAIN: &str = "mdleaf-trial-v1";
+/// 与应用二进制一起分发的锚点保护密钥，与机器标识共同派生 HMAC 密钥。
+/// 单读 MachineGuid 不再足以伪造锚点（仅提高门槛，离线锚点无法做到绝对不可伪造）。
+const ANCHOR_SECRET: &[u8] = b"mdleaf-anchor-secret-v1:6b1f0c9d2a7e4f58b3c6a1d90e2f7c45";
 
 const K: [u32; 64] = [
     0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
@@ -108,14 +111,30 @@ pub(crate) fn hex_encode(bytes: &[u8]) -> String {
     out
 }
 
+/// 由应用内置密钥与机器标识共同派生锚点 HMAC 密钥。
+fn anchor_key(machine: &str) -> Vec<u8> {
+    let mut key = Vec::with_capacity(ANCHOR_SECRET.len() + 1 + machine.len());
+    key.extend_from_slice(ANCHOR_SECRET);
+    key.push(b':');
+    key.extend_from_slice(machine.as_bytes());
+    key
+}
+
+fn anchor_mac(first_run_at: u64, key: &[u8]) -> String {
+    let payload = format!("{ANCHOR_DOMAIN}:{first_run_at}");
+    hex_encode(&hmac_sha256(key, payload.as_bytes()))
+}
+
 /// 生成带机器绑定的锚点字符串：`v1:<firstRunAt>:<hmac_hex>`。
 pub(crate) fn format_anchor(first_run_at: u64, machine: &str) -> String {
-    let payload = format!("{ANCHOR_DOMAIN}:{first_run_at}");
-    let mac = hmac_sha256(machine.as_bytes(), payload.as_bytes());
-    format!("{ANCHOR_VERSION}:{first_run_at}:{}", hex_encode(&mac))
+    format!(
+        "{ANCHOR_VERSION}:{first_run_at}:{}",
+        anchor_mac(first_run_at, &anchor_key(machine))
+    )
 }
 
 /// 校验锚点字符串与 HMAC；非法/被改写/来自其它机器时返回 None。
+/// 兼容旧版本仅用机器标识当密钥写下的锚点，升级后不会把已有试用进度判成无效。
 pub(crate) fn parse_anchor(text: &str, machine: &str) -> Option<u64> {
     let mut parts = text.trim().split(':');
     let version = parts.next()?;
@@ -128,35 +147,38 @@ pub(crate) fn parse_anchor(text: &str, machine: &str) -> Option<u64> {
     if value == 0 {
         return None;
     }
-    let expected = format_anchor(value, machine);
-    let expected_mac = expected.rsplit(':').next()?;
-    if mac_text.eq_ignore_ascii_case(expected_mac) {
+    let current_mac = anchor_mac(value, &anchor_key(machine));
+    let legacy_mac = anchor_mac(value, machine.as_bytes());
+    if mac_text.eq_ignore_ascii_case(&current_mac) || mac_text.eq_ignore_ascii_case(&legacy_mac) {
         Some(value)
     } else {
         None
     }
 }
 
-/// 机器标识：Windows 读注册表 MachineGuid，其它平台退化到环境变量；读不到时用固定兜底值。
+/// 可用的稳定硬件/系统机器标识；读取失败（例如 reg 命令临时不可用）时返回 None。
+/// 授权设备绑定只在拿到稳定标识时启用，避免回退标识造成一次性的“换机”误判。
 #[cfg(target_os = "windows")]
-pub(crate) fn machine_id() -> String {
-    if let Some(guid) = query_reg_value(r"HKLM\SOFTWARE\Microsoft\Cryptography", "MachineGuid")
-        .and_then(|raw| parse_reg_data(&raw))
-    {
-        return format!("windows:{guid}");
-    }
-    fallback_machine_id()
+pub(crate) fn hardware_machine_id() -> Option<String> {
+    let guid = query_reg_value(r"HKLM\SOFTWARE\Microsoft\Cryptography", "MachineGuid")
+        .and_then(|raw| parse_reg_data(&raw))?;
+    Some(format!("windows:{guid}"))
 }
 
 #[cfg(not(target_os = "windows"))]
-pub(crate) fn machine_id() -> String {
-    if let Ok(id) = fs::read_to_string("/etc/machine-id") {
-        let id = id.trim();
-        if !id.is_empty() {
-            return format!("unix:{id}");
-        }
+pub(crate) fn hardware_machine_id() -> Option<String> {
+    let id = fs::read_to_string("/etc/machine-id").ok()?;
+    let id = id.trim();
+    if id.is_empty() {
+        None
+    } else {
+        Some(format!("unix:{id}"))
     }
-    fallback_machine_id()
+}
+
+/// 机器标识：优先稳定机器标识，读不到时退化到环境变量兜底值（仅用于试用锚点）。
+pub(crate) fn machine_id() -> String {
+    hardware_machine_id().unwrap_or_else(fallback_machine_id)
 }
 
 fn fallback_machine_id() -> String {
@@ -165,6 +187,11 @@ fn fallback_machine_id() -> String {
         .or_else(|_| std::env::var("USER"))
         .unwrap_or_default();
     format!("fallback:{computer}:{user}")
+}
+
+/// 由机器标识派生稳定的设备标识（十六进制 SHA-256），用于授权设备绑定。
+pub(crate) fn device_fingerprint(machine: &str) -> String {
+    hex_encode(&sha256(format!("mdleaf-device-v1:{machine}").as_bytes()))
 }
 
 /// 从 `reg query` 输出里提取指定值名称对应的数据部分。
@@ -340,6 +367,33 @@ mod tests {
         assert_eq!(parse_anchor("", machine), None);
         assert_eq!(parse_anchor("v1:0:deadbeef", machine), None);
         assert_eq!(parse_anchor(&format_anchor(0, machine), machine), None);
+    }
+
+    #[test]
+    fn legacy_machine_keyed_anchor_still_parses() {
+        let machine = "windows:11111111-2222-3333-4444-555555555555";
+        let value = 1_700_000_000_000u64;
+        let payload = format!("{ANCHOR_DOMAIN}:{value}");
+        let legacy_mac = hex_encode(&hmac_sha256(machine.as_bytes(), payload.as_bytes()));
+        let legacy = format!("{ANCHOR_VERSION}:{value}:{legacy_mac}");
+        assert_eq!(parse_anchor(&legacy, machine), Some(value));
+        // 新锚点使用内置密钥派生，直接用机器标识计算的 MAC 不再接受
+        let wrong_machine = "windows:other-machine";
+        assert_eq!(
+            parse_anchor(&format_anchor(value, machine), wrong_machine),
+            None
+        );
+    }
+
+    #[test]
+    fn device_fingerprint_is_stable_and_machine_bound() {
+        let first = device_fingerprint("windows:abc");
+        let second = device_fingerprint("windows:abc");
+        let other = device_fingerprint("windows:def");
+        assert_eq!(first, second);
+        assert_ne!(first, other);
+        assert_eq!(first.len(), 64);
+        assert!(first.chars().all(|ch| ch.is_ascii_hexdigit()));
     }
 
     #[test]

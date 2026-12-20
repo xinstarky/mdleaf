@@ -6,7 +6,16 @@
  * 只替换发生变化的块。没有 id 的顶层块（例如原始 HTML 块）按内容比较，变化即替换。
  */
 
+import { blockRemoteContent as blockRemoteContentInNodes } from './remote-content.js';
+
 const signatures = new WeakMap<HTMLElement, Map<string, string>>();
+
+export interface PreviewPatchOptions {
+  /** 插入预览 DOM 前移除 http(s) 与协议相对资源地址，避免产生网络请求 */
+  readonly blockRemoteContent?: boolean;
+  /** 被阻止图片的本地化替代文字前缀 */
+  readonly remoteBlockedLabel?: string;
+}
 
 function elementsOf(fragment: DocumentFragment): HTMLElement[] {
   return [...fragment.children] as HTMLElement[];
@@ -19,6 +28,13 @@ function keyOf(node: HTMLElement): string | null {
   return inner?.id ? `id:${inner.id}` : null;
 }
 
+function blockRemoteImages(nodes: readonly HTMLElement[], options: PreviewPatchOptions): void {
+  if (options.blockRemoteContent !== true) return;
+  for (const node of nodes) {
+    blockRemoteContentInNodes(node, { label: options.remoteBlockedLabel });
+  }
+}
+
 function storeSignatures(container: HTMLElement, nodes: readonly HTMLElement[]): void {
   const map = new Map<string, string>();
   for (const node of nodes) {
@@ -29,10 +45,15 @@ function storeSignatures(container: HTMLElement, nodes: readonly HTMLElement[]):
 }
 
 /** 全量替换：首次加载、设置切换或主题切换时使用 */
-export function replacePreview(container: HTMLElement, html: string): HTMLElement[] {
+export function replacePreview(
+  container: HTMLElement,
+  html: string,
+  options: PreviewPatchOptions = {},
+): HTMLElement[] {
   const template = document.createElement('template');
   template.innerHTML = html;
   const nodes = elementsOf(template.content);
+  blockRemoteImages(nodes, options);
   container.replaceChildren(...nodes);
   storeSignatures(container, nodes);
   return nodes;
@@ -46,10 +67,15 @@ export interface PatchResult {
 }
 
 /** 增量替换：返回需要重新增强的块，未变化的块保持原 DOM */
-export function patchPreview(container: HTMLElement, html: string): PatchResult {
+export function patchPreview(
+  container: HTMLElement,
+  html: string,
+  options: PreviewPatchOptions = {},
+): PatchResult {
   const template = document.createElement('template');
   template.innerHTML = html;
   const nextNodes = elementsOf(template.content);
+  blockRemoteImages(nextNodes, options);
   const previous = signatures.get(container) ?? new Map<string, string>();
   const current = new Map<string, { node: HTMLElement; signature: string }>();
   for (const node of [...container.children] as HTMLElement[]) {

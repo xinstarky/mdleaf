@@ -195,6 +195,8 @@ if (skipBuild) {
 
   console.log('→ 校验 Windows 产物代码签名');
   run(process.execPath, [signScript, '--verify-only', releaseExe]);
+  console.log('→ 启动冒烟（隔离临时副本）');
+  run(process.execPath, ['tooling/smoke-windows.mjs', '--exe', releaseExe]);
   const nsisDir = join(root, 'apps/desktop/src-tauri/target/release/bundle/nsis');
   const installerPattern = new RegExp(
     `^Mdleaf_${packageVersion.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&')}(?:[_.-]|$).*\\.exe$`,

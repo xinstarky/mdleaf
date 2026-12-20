@@ -18,6 +18,7 @@ use tauri_plugin_window_state::StateFlags;
 mod atomic_file;
 mod grants;
 mod license_anchor;
+mod secret;
 mod share;
 mod update;
 
@@ -1844,6 +1845,14 @@ fn license_anchor_write(app: tauri::AppHandle, first_run_at: u64) -> Result<(), 
     license_anchor::write_anchor(file.as_deref(), &license_anchor::machine_id(), first_run_at)
 }
 
+/// 本机硬件派生设备标识（SHA-256 十六进制），供授权设备绑定与跨机复制检测。
+/// 读不到稳定机器标识时返回 None，前端回退到随机 UUID（不启用跨机绑定）。
+#[tauri::command]
+fn device_fingerprint() -> Option<String> {
+    license_anchor::hardware_machine_id()
+        .map(|machine| license_anchor::device_fingerprint(&machine))
+}
+
 /// 判断二进制文件是否存在且位于可读授权范围内（用于图片资产重名检测）。
 #[tauri::command]
 fn binary_exists(path: String, grants: tauri::State<'_, Grants>) -> Result<bool, String> {
@@ -2371,8 +2380,26 @@ fn disable_webview2_autofill(window: &tauri::WebviewWindow) {
     });
 }
 
+struct SmokeMode(bool);
+
+fn smoke_test_requested() -> bool {
+    std::env::args_os()
+        .skip(1)
+        .any(|argument| argument == "--smoke-test")
+}
+
+/// 启动冒烟时由前端在初始化完成后调用：只有真正收到前端信号才以 0 退出，
+/// 给 `smoke-windows*.mjs` 提供“WebView 与前端脚本确实启动成功”的证据。
+#[tauri::command]
+fn smoke_ready(app: AppHandle) {
+    if app.try_state::<SmokeMode>().is_some_and(|state| state.0) {
+        app.exit(0);
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    let smoke_test = smoke_test_requested();
     let app = tauri::Builder::default()
         // 单实例必须最先注册：第二次启动时把文件路径转交给已运行的窗口
         .plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
@@ -2391,7 +2418,8 @@ pub fn run() {
         )
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_clipboard_manager::init())
-        .setup(|app| {
+        .setup(move |app| {
+            app.manage(SmokeMode(smoke_test));
             // 授权清单放在应用数据目录，跨重启保留：恢复上次会话后 Ctrl+S 仍要能写回原文件。
             // 清单里只会出现用户亲手给过应用的目录，不会自己长出新的条目。
             let store = app
@@ -2476,9 +2504,18 @@ pub fn run() {
             if geometry.maximized {
                 window.maximize()?;
             }
-            window.show()?;
-            window.set_focus()?;
-            setup_tray(app.handle())?;
+            if !smoke_test {
+                window.show()?;
+                window.set_focus()?;
+                setup_tray(app.handle())?;
+            } else {
+                // 等待前端初始化完成后调用 smoke_ready；超时说明前端未能启动，按失败退出
+                let handle = app.handle().clone();
+                std::thread::spawn(move || {
+                    std::thread::sleep(std::time::Duration::from_secs(20));
+                    handle.exit(1);
+                });
+            }
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -2531,6 +2568,10 @@ pub fn run() {
             initial_file,
             license_anchor_read,
             license_anchor_write,
+            device_fingerprint,
+            secret::secret_protect,
+            secret::secret_unprotect,
+            smoke_ready,
             update_target_mode,
             download_update,
             install_update

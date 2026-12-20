@@ -1,4 +1,3 @@
-import type { EditorState } from '@codemirror/state';
 import {
   createProcessor,
   encodeHref,
@@ -32,6 +31,8 @@ import {
   listPromptTemplates,
 } from './ai-writing.js';
 import { type BlockAnchor, blockAnchors, blockAnchorsOf } from './anchors.js';
+import { createSerialQueue } from './async-queue.js';
+import { createAutosaveController } from './autosave-controller.js';
 import { type BatchExportFormat, exportBatchWorkspace } from './batch-export.js';
 import { createBatchExportDialog } from './batch-export-dialog.js';
 import { createBatchTranslateDialog } from './batch-translate-dialog.js';
@@ -43,6 +44,7 @@ import {
   desktopCreateWorkspaceDir,
   desktopCreateWorkspaceFile,
   desktopDeleteWorkspaceEntry,
+  desktopDeviceFingerprint,
   desktopDownloadUpdate,
   desktopFileStamp,
   desktopHideWindow,
@@ -65,9 +67,12 @@ import {
   desktopSave,
   desktopSaveDocument,
   desktopSearchWorkspace,
+  desktopSecretProtect,
+  desktopSecretUnprotect,
   desktopSetAlwaysOnTop,
   desktopSetUiLanguage,
   desktopSetWindowTheme,
+  desktopSignalReady,
   desktopStartLanShare,
   desktopStopLanShare,
   desktopUpdateMode,
@@ -89,6 +94,10 @@ import { type ContextMenuEntry, createContextMenu } from './context-menu.js';
 import { createCsvDialog } from './csv-dialog.js';
 import { csvToMarkdownTable } from './csv-table.js';
 import { CUSTOM_THEME_MAX_LENGTH, sanitizeCustomCss } from './custom-theme.js';
+import {
+  hydrateDesktopSecrets as restoreDesktopSecrets,
+  SECRET_SETTINGS_KEY,
+} from './desktop-secrets.js';
 import { editRange } from './diff.js';
 import { createDocTemplateDialog } from './doc-template-dialog.js';
 import { type DocTemplate, listDocTemplates } from './doc-templates.js';
@@ -430,13 +439,7 @@ import {
   workspaceTree,
   workspaceWholeWordToggle,
 } from './dom.js';
-import {
-  loadSession,
-  loadSessionHandles,
-  type SessionTab,
-  saveSession,
-  type WorkspaceSession,
-} from './draft.js';
+import { loadSession, loadSessionHandles, saveSession } from './draft.js';
 import { createEditor, type EditorCommand, type EditorHandle } from './editor.js';
 import { buildEpub } from './epub.js';
 import { errorMessage } from './errors.js';
@@ -501,6 +504,7 @@ import { createPrintPreview } from './print-preview.js';
 import { createPromptDialog } from './prompt-dialog.js';
 import { createPromptTemplateDialog } from './prompt-template-dialog.js';
 import { renderRecentList } from './recent-view.js';
+import { blockRemoteContentInHtml } from './remote-content.js';
 import {
   applyAppearance,
   applyTheme,
@@ -542,7 +546,15 @@ import {
 } from './static-site.js';
 import { createStaticSiteDialog } from './static-site-dialog.js';
 import { createStatusBar } from './status-bar.js';
+import { readLocal, removeLocal, writeLocal } from './storage.js';
 import { createSync, REFERENCE_FRACTION, type SyncHandle } from './sync.js';
+import {
+  syncActiveTabMeta as applyActiveTabMeta,
+  buildWorkspaceSession,
+  collectSessionHandles,
+  findActiveTab,
+  type TabState,
+} from './tab-session.js';
 import { createTabsView } from './tab-view.js';
 import { createTableEditor } from './table-editor.js';
 import { enhanceTaskCheckboxes, taskSourceLines } from './task-list.js';
@@ -589,7 +601,51 @@ function isAbort(error: unknown): boolean {
 
 /* ---------------- 状态 ---------------- */
 
+let desktopSecretsAvailable = false;
+let secretWriteSequence = 0;
+
+/**
+ * 桌面端 API Key 不落盘明文：使用系统凭据（Windows 当前用户 DPAPI）加密后存放在单独的
+ * localStorage 键中，原 settings JSON 里的明文在首次启动时迁移并移除。
+ */
+async function hydrateDesktopSecrets(): Promise<void> {
+  if (!inDesktop()) return;
+  const secrets = await restoreDesktopSecrets(
+    { protect: desktopSecretProtect, unprotect: desktopSecretUnprotect },
+    { getItem: readLocal, setItem: writeLocal, removeItem: removeLocal },
+    settings.translateApiKey,
+  );
+  desktopSecretsAvailable = secrets.available;
+  if (secrets.apiKey !== null) settings.translateApiKey = secrets.apiKey;
+  // 迁移失败时保留设置里的明文，避免丢失用户的 API Key
+  if (secrets.clearLegacyPlaintext) saveSettings({ ...settings, translateApiKey: '' });
+}
+
+function persistSettings(): void {
+  if (!inDesktop() || !desktopSecretsAvailable) {
+    saveSettings(settings);
+    return;
+  }
+  const apiKey = settings.translateApiKey;
+  saveSettings({ ...settings, translateApiKey: '' });
+  const sequence = ++secretWriteSequence;
+  if (apiKey === '') {
+    removeLocal(SECRET_SETTINGS_KEY);
+    return;
+  }
+  void desktopSecretProtect(apiKey).then((encrypted) => {
+    if (sequence !== secretWriteSequence) return;
+    if (encrypted !== null && encrypted !== '') {
+      writeLocal(SECRET_SETTINGS_KEY, encrypted);
+    } else if (settings.translateApiKey === apiKey) {
+      // 系统加密失败时回退为明文保存，避免用户丢失 API Key
+      saveSettings(settings);
+    }
+  });
+}
+
 let settings: Settings = loadSettings();
+await hydrateDesktopSecrets();
 setUiLanguage(resolveUiLanguage(settings.language));
 let theme: ThemeTone = applyTheme(settings.theme);
 applyAppearance(settings);
@@ -601,6 +657,7 @@ const licenseController = createLicenseController(
           read: desktopLicenseAnchorRead,
           write: desktopLicenseAnchorWrite,
         },
+        deviceIdProvider: desktopDeviceFingerprint,
       }
     : {},
 );
@@ -960,12 +1017,6 @@ let previousSource: string | null = null;
 let anchors: BlockAnchor[] = [];
 let outlineResult: OutlineResult = { roots: [], flat: [] };
 
-interface TabState extends SessionTab {
-  handle: FileSystemFileHandle | null;
-  /** 只在内存里保留撤销历史；会话恢复时为空 */
-  editorState?: EditorState | undefined;
-}
-
 let currentPath: string | null = null;
 let currentHandle: FileSystemFileHandle | null = null;
 let fileName = '未命名.md';
@@ -982,8 +1033,9 @@ let tabSwitchToken = 0;
 
 let renderTimer = 0;
 let sessionTimer = 0;
-let autosaveTimer = 0;
 let historyTimer = 0;
+const tabOperationQueue = createSerialQueue();
+const tabApplyQueue = createSerialQueue();
 let recentFiles: RecentFile[] = loadRecent();
 let workspaceController: WorkspaceController | null = null;
 let externalWatch: ExternalFileWatch | null = null;
@@ -996,6 +1048,16 @@ let lanShareToken = 0;
 const AUTOSAVE_DELAY_MS = 1400;
 const AUTOSAVE_RETRY_MS = 200;
 const HISTORY_SNAPSHOT_DELAY_MS = 30_000;
+const autosave = createAutosaveController({
+  delayMs: AUTOSAVE_DELAY_MS,
+  retryMs: AUTOSAVE_RETRY_MS,
+  isLocked: () => isLicenseLocked(),
+  isEnabled: () => settings.autosave,
+  isDirty: () => dirty,
+  isSaving: () => saving,
+  canSave: () => (inDesktop() ? currentPath !== null : currentHandle !== null),
+  save: (silent) => saveFile(silent),
+});
 
 const tabsView = createTabsView({
   container: tabbar,
@@ -1096,7 +1158,7 @@ const editor: EditorHandle = createEditor({
     tabsView.updateDirtyIndicator();
     statusBar.updateSaveState();
     scheduleRender();
-    scheduleAutosave();
+    autosave.schedule();
     scheduleHistorySnapshot();
   },
   onSelection: (offset, explicitSelection) => {
@@ -1139,7 +1201,7 @@ const presentation = createPresentation({
     closeButton: presentationClose,
   },
   getMarkdown: () => editor.getValue(),
-  renderMarkdown: (markdown) => renderMarkdownFragment(markdown),
+  renderMarkdown: (markdown) => renderMarkdownUiFragment(markdown),
   decorateSlide: (root) => decoratePresentationSlide(root, previewOptions()),
   notify: (message, kind) => toast(message, kind ?? 'info'),
 });
@@ -1370,7 +1432,7 @@ function renderTranslatedPreview(markdown: string): void {
   const engine = ensureSafeProcessor();
   try {
     const tree = engine.run(engine.parse(markdown));
-    const nodes = replacePreview(previewEl, engine.render(tree));
+    const nodes = replacePreview(previewEl, engine.render(tree), previewPatchOptions());
     decoratePreviewNodes(nodes, previewOptions());
     previewEl.dataset.translated = 'true';
   } catch (error) {
@@ -1395,6 +1457,21 @@ function renderMarkdownSafeFragment(markdown: string): string {
   const engine = ensureSafeProcessor();
   const tree = engine.run(engine.parse(markdown));
   return engine.render(tree);
+}
+
+/** 界面内渲染（对话框、演示、AI 回答等）统一应用“阻止远程内容”设置；导出路径不走这里。 */
+function blockUiRemoteContent(html: string): string {
+  return settings.blockRemoteContent
+    ? blockRemoteContentInHtml(html, { label: t('已阻止远程图片') })
+    : html;
+}
+
+function renderMarkdownUiFragment(markdown: string): string {
+  return blockUiRemoteContent(renderMarkdownFragment(markdown));
+}
+
+function renderMarkdownSafeUiFragment(markdown: string): string {
+  return blockUiRemoteContent(renderMarkdownSafeFragment(markdown));
 }
 
 function renderOriginalPreview(): void {
@@ -1443,7 +1520,7 @@ function openTranslateDialog(preset?: TranslateDialogOpenPreset): void {
 function rememberTranslateTarget(target: string): void {
   if (settings.translateTarget === target) return;
   settings.translateTarget = target;
-  saveSettings(settings);
+  persistSettings();
   syncSettingsUI();
   previewTranslation.syncTarget(currentTargetLanguage(), false);
 }
@@ -1594,7 +1671,7 @@ const previewTranslationRaw = createPreviewTranslation({
   getTarget: () => currentTargetLanguage(),
   setTarget: (target) => {
     settings.translateTarget = target;
-    saveSettings(settings);
+    persistSettings();
     syncSettingsUI();
   },
   isConfigured: () => translationConfigured(translationConfig()),
@@ -1660,11 +1737,11 @@ licensePanel = createLicensePanel({
     setImageInputDisabled: (disabled) => {
       imageInput.disabled = disabled;
     },
-    cancelAutosave,
+    cancelAutosave: () => autosave.cancel(),
     isPreviewTranslated: () => previewTranslation.isTranslated(),
     stopPreviewTranslation: () => previewTranslation.setMode(false),
     hasPendingAutosave: () => settings.autosave && dirty,
-    resumeAutosave: () => scheduleAutosave(),
+    resumeAutosave: () => autosave.schedule(),
     onUnlocked: () => captureHistoryForActive('auto'),
     openSettings: (tab) => openSettings(tab),
     requestClose: () => handleWindowClose(),
@@ -1704,7 +1781,7 @@ const translateDialogBox = createTranslateDialog({
   getDocumentText: () => editor.getValue(),
   getDefaultTarget: () => currentTargetLanguage(),
   getConfig: () => translationConfig(),
-  renderMarkdown: (markdown) => renderMarkdownSafeFragment(markdown),
+  renderMarkdown: (markdown) => renderMarkdownSafeUiFragment(markdown),
   copyText: (text) => copyTranslationText(text),
   onApply: (text, scope) => applyTranslatedText(text, scope),
   onOpenInNewTab: (text, target) => void openTranslatedInNewTab(text, target),
@@ -1849,14 +1926,14 @@ translateSettingsController = createTranslateSettings({
     settings.translateModel = model.trim();
     // 切换服务商时控制器会清空旧 Key 的输入框，这里同步持久化
     if (translateApiKeyInput.value === '') settings.translateApiKey = '';
-    saveSettings(settings);
+    persistSettings();
     syncSettingsUI();
   },
   applyCustom: (baseUrl: string, model: string) => {
     settings.translateProvider = CUSTOM_PROVIDER_ID;
     settings.translateBaseUrl = baseUrl.trim();
     settings.translateModel = model.trim();
-    saveSettings(settings);
+    persistSettings();
     syncSettingsUI();
   },
   getProviderId: () => settings.translateProvider,
@@ -1897,7 +1974,7 @@ const aiDialogBox = createAiDialog({
     applyButton: aiApply,
   },
   getConfig: () => translationConfig(),
-  renderMarkdown: (markdown) => renderMarkdownSafeFragment(markdown),
+  renderMarkdown: (markdown) => renderMarkdownSafeUiFragment(markdown),
   copyText: (text) => writeClipboard(text),
   onApply: (text, applyMode) => applyAiResult(text, applyMode),
   onOpenInNewTab: (text, actionKey) => void openAiResultInNewTab(text, actionKey),
@@ -1965,7 +2042,7 @@ const aiChatBox = createAiChat({
   getDocumentText: () => editor.getValue(),
   getConfig: () => translationConfig(),
   renderAssistant: (markdown, container) => {
-    container.innerHTML = renderMarkdownSafeFragment(markdown);
+    container.innerHTML = renderMarkdownSafeUiFragment(markdown);
     decoratePreviewNodes([container], previewOptions());
   },
   notify: (message, kind) => toast(message, kind ?? 'info'),
@@ -1988,7 +2065,7 @@ const csvDialogBox = createCsvDialog({
     insertButton: csvInsert,
   },
   convert: (text, header) => csvToMarkdownTable(text, { header }),
-  renderMarkdown: (markdown) => renderMarkdownSafeFragment(markdown),
+  renderMarkdown: (markdown) => renderMarkdownSafeUiFragment(markdown),
   onInsert: (table) => {
     if (!requireLicense()) return;
     editor.replaceSelection(table);
@@ -2031,7 +2108,7 @@ const historyDialogBox = createHistoryDialog({
   },
   listSnapshots: (docKey) => listHistorySnapshots(docKey),
   loadSnapshot: (id) => getHistorySnapshot(id),
-  renderMarkdown: (markdown) => renderMarkdownFragment(markdown),
+  renderMarkdown: (markdown) => renderMarkdownUiFragment(markdown),
   copyText: (text) => writeClipboard(text),
   onRestore: (content) => {
     if (!requireLicense()) return;
@@ -2496,7 +2573,7 @@ createSplitDrag({
     settings.splitRatio = ratio;
     document.documentElement.style.setProperty('--split-left', `${ratio * 100}%`);
   },
-  onCommit: () => saveSettings(settings),
+  onCommit: () => persistSettings(),
 });
 
 const sidebarResize = createSidebarResize({
@@ -2506,7 +2583,7 @@ const sidebarResize = createSidebarResize({
     settings.outlineWidth = width;
     document.documentElement.style.setProperty('--outline-width', `${width}px`);
   },
-  onCommit: () => saveSettings(settings),
+  onCommit: () => persistSettings(),
 });
 
 /* ---------------- 渲染 ---------------- */
@@ -2600,6 +2677,13 @@ function previewOptions(): PreviewOptions {
   };
 }
 
+function previewPatchOptions() {
+  return {
+    blockRemoteContent: settings.blockRemoteContent,
+    remoteBlockedLabel: t('已阻止远程图片'),
+  };
+}
+
 /**
  * 内核抛出的错误按类型翻成界面文案。
  *
@@ -2662,11 +2746,11 @@ function renderNow(forceFull = false): void {
     if (!translatedMode) {
       previewEl.removeAttribute('data-translated');
       if (rebuild) {
-        const nodes = replacePreview(previewEl, engine.render(tree));
+        const nodes = replacePreview(previewEl, engine.render(tree), previewPatchOptions());
         decoratePreviewNodes(nodes, previewOptions());
         enhanceTaskCheckboxes(previewEl, toggleTaskLine);
       } else {
-        const { changed } = patchPreview(previewEl, engine.render(tree));
+        const { changed } = patchPreview(previewEl, engine.render(tree), previewPatchOptions());
         decoratePreviewNodes(changed, previewOptions());
         for (const node of changed) enhanceTaskCheckboxes(node, toggleTaskLine);
       }
@@ -2703,7 +2787,7 @@ function scheduleRender(): void {
 }
 
 function activeTab(): TabState | undefined {
-  return tabs.find((tab) => tab.id === activeTabId);
+  return findActiveTab(tabs, activeTabId);
 }
 
 /* ---------------- 本地历史版本 ---------------- */
@@ -2765,11 +2849,13 @@ function captureHistoryForExit(): Promise<void> {
 function syncActiveTabMeta(): void {
   const tab = activeTab();
   if (tab === undefined) return;
-  tab.name = fileName;
-  tab.path = currentPath;
-  tab.handle = currentHandle;
-  tab.dirty = dirty;
-  tab.persisted = persistedToFile;
+  applyActiveTabMeta(tab, {
+    name: fileName,
+    path: currentPath,
+    handle: currentHandle,
+    dirty,
+    persisted: persistedToFile,
+  });
 }
 
 /** 切换标签前保存正文、光标与撤销历史 */
@@ -2784,49 +2870,23 @@ function snapshotActiveTab(): void {
   tab.editorState = editor.getState();
 }
 
-function sessionSnapshot(): WorkspaceSession {
+function sessionSnapshot() {
   syncActiveTabMeta();
-  const contents = editor.getValue();
-  const cursor = editor.getCursor();
-  const scrollTop = editor.view.scrollDOM.scrollTop;
-  const previewScrollTop = previewPane.scrollTop;
-  return {
-    activeId: activeTabId,
-    updatedAt: Date.now(),
-    tabs: tabs.map((tab) =>
-      tab.id === activeTabId
-        ? {
-            id: tab.id,
-            name: fileName,
-            path: currentPath,
-            contents,
-            dirty,
-            persisted: persistedToFile,
-            cursor,
-            scrollTop,
-            previewScrollTop,
-          }
-        : {
-            id: tab.id,
-            name: tab.name,
-            path: tab.path,
-            contents: tab.contents,
-            dirty: tab.dirty,
-            persisted: tab.persisted,
-            cursor: tab.cursor,
-            scrollTop: tab.scrollTop,
-            previewScrollTop: tab.previewScrollTop,
-          },
-    ),
-  };
+  return buildWorkspaceSession(tabs, activeTabId, {
+    name: fileName,
+    path: currentPath,
+    handle: currentHandle,
+    dirty,
+    persisted: persistedToFile,
+    contents: editor.getValue(),
+    cursor: editor.getCursor(),
+    scrollTop: editor.view.scrollDOM.scrollTop,
+    previewScrollTop: previewPane.scrollTop,
+  });
 }
 
 function sessionHandles(): Record<string, FileSystemFileHandle> {
-  const handles: Record<string, FileSystemFileHandle> = {};
-  for (const tab of tabs) {
-    if (tab.handle !== null) handles[tab.id] = tab.handle;
-  }
-  return handles;
+  return collectSessionHandles(tabs);
 }
 
 let sessionFailureReported = false;
@@ -2901,14 +2961,14 @@ function updateBadges(): void {
 /** 状态栏右侧快捷开关与菜单共用同一套切换逻辑 */
 function toggleSyncScrollSetting(): void {
   settings.syncScroll = !settings.syncScroll;
-  saveSettings(settings);
+  persistSettings();
   syncSettingsUI();
   syncMenuChecks();
 }
 
 function toggleGfmSetting(): void {
   settings.gfm = !settings.gfm;
-  saveSettings(settings);
+  persistSettings();
   syncSettingsUI();
   syncMenuChecks();
   renderNow();
@@ -2951,7 +3011,7 @@ function setView(mode: ViewMode, persist = true): void {
     if (previous === 'edit') sync?.scrollPreviewToOffset(positionOffset);
     else if (previous === 'preview') sync?.scrollEditorToOffset(positionOffset);
   }
-  if (persist) saveSettings(settings);
+  if (persist) persistSettings();
   syncMenuChecks();
 }
 
@@ -2982,7 +3042,7 @@ function applyFocusMode(): void {
 
 function toggleFocusMode(): void {
   settings.focusMode = !settings.focusMode;
-  saveSettings(settings);
+  persistSettings();
   applyFocusMode();
   syncSettingsUI();
   syncMenuChecks();
@@ -3002,7 +3062,7 @@ function closeOutlineDrawer(): void {
 function toggleOutlineDrawer(): void {
   if (!narrowLayout()) {
     settings.outline = !settings.outline;
-    saveSettings(settings);
+    persistSettings();
     applyOutlineSetting();
     syncSettingsUI();
     syncMenuChecks();
@@ -3010,7 +3070,7 @@ function toggleOutlineDrawer(): void {
   }
   if (!settings.outline) {
     settings.outline = true;
-    saveSettings(settings);
+    persistSettings();
     applyOutlineSetting();
     syncSettingsUI();
     syncMenuChecks();
@@ -3050,7 +3110,7 @@ async function syncSystemTone(): Promise<void> {
 function toggleTone(): void {
   const next: ThemeMode = resolvedTheme(settings.theme) === 'dark' ? 'light' : 'dark';
   settings.theme = next;
-  saveSettings(settings);
+  persistSettings();
   theme = applyTheme(settings.theme);
   updateThemeButton();
   syncSettingsUI();
@@ -3072,7 +3132,7 @@ function settingDisplay(key: keyof Settings, value: unknown): string {
 }
 
 function applySettingChange(key: keyof Settings): void {
-  saveSettings(settings);
+  persistSettings();
   switch (key) {
     case 'theme':
       theme = applyTheme(settings.theme);
@@ -3085,6 +3145,9 @@ function applySettingChange(key: keyof Settings): void {
     case 'math':
     case 'mermaid':
       renderNow();
+      break;
+    case 'blockRemoteContent':
+      renderNow(true);
       break;
     case 'outline':
       applyOutlineSetting();
@@ -3109,8 +3172,8 @@ function applySettingChange(key: keyof Settings): void {
       break;
     case 'autosave':
       if (settings.autosave) {
-        if (dirty) scheduleAutosave();
-      } else cancelAutosave();
+        if (dirty) autosave.schedule();
+      } else autosave.cancel();
       break;
     case 'checkUpdates':
       if (settings.checkUpdates) void autoCheckUpdates();
@@ -3187,7 +3250,7 @@ async function setAllowHtml(next: boolean): Promise<void> {
     }
   }
   settings.allowHtml = next;
-  saveSettings(settings);
+  persistSettings();
   syncSettingsUI();
   syncMenuChecks();
   renderNow();
@@ -3291,7 +3354,7 @@ function applyAllSettings(): void {
   editor.setSpellcheck(settings.spellcheck);
   editor.setSnippets(settings.snippets);
   editor.setLintHints(settings.lintHints);
-  if (!settings.autosave) cancelAutosave();
+  if (!settings.autosave) autosave.cancel();
   updateThemeButton();
   setView(settings.view, false);
   sidebarResize.syncBounds();
@@ -3302,13 +3365,6 @@ function applyAllSettings(): void {
 
 /* ---------------- 文档与文件 ---------------- */
 
-function cancelAutosave(): void {
-  if (autosaveTimer !== 0) {
-    clearTimeout(autosaveTimer);
-    autosaveTimer = 0;
-  }
-}
-
 function cancelTimers(): void {
   if (renderTimer !== 0) {
     clearTimeout(renderTimer);
@@ -3318,27 +3374,11 @@ function cancelTimers(): void {
     clearTimeout(sessionTimer);
     sessionTimer = 0;
   }
-  cancelAutosave();
+  autosave.cancel();
   cancelHistorySnapshot();
 }
 
-function autosaveTargetExists(): boolean {
-  return inDesktop() ? currentPath !== null : currentHandle !== null;
-}
-
-/** 切走标签前把仍在校验防抖窗口里的自动保存落盘，并吸收保存期间的新输入 */
-async function flushPendingAutosave(): Promise<void> {
-  if (isLicenseLocked()) return;
-  while (autosaveTimer !== 0) {
-    clearTimeout(autosaveTimer);
-    autosaveTimer = 0;
-    if (isLicenseLocked() || !settings.autosave || !autosaveTargetExists()) return;
-    const saved = await saveFile(true);
-    if (!saved) return;
-  }
-}
-
-async function applyTab(tab: TabState, resetHistory: boolean): Promise<void> {
+async function applyTabNow(tab: TabState, resetHistory: boolean): Promise<void> {
   if (
     frontmatterCard.contains(document.activeElement) &&
     document.activeElement instanceof HTMLElement
@@ -3351,9 +3391,9 @@ async function applyTab(tab: TabState, resetHistory: boolean): Promise<void> {
     cancelHistorySnapshot();
     captureHistoryForActive('auto');
   }
-  if (autosaveTimer !== 0) {
+  if (autosave.hasPending()) {
     const leavingId = activeTabId;
-    await flushPendingAutosave();
+    await autosave.flush();
     if (leavingId !== tab.id && activeTabId === leavingId) snapshotActiveTab();
   }
   cancelTimers();
@@ -3397,18 +3437,30 @@ async function applyTab(tab: TabState, resetHistory: boolean): Promise<void> {
   scheduleSession();
 }
 
+/**
+ * 标签切换可能先在自动保存处等待再修改全局编辑器状态。这里把真正的应用步骤串行化，
+ * 保证快速连续点击时按提交顺序完成，最后一次切换不会被较早的异步操作覆盖。
+ */
+function applyTab(tab: TabState, resetHistory: boolean): Promise<void> {
+  return tabApplyQueue(() => applyTabNow(tab, resetHistory));
+}
+
 function canSwitchTab(): boolean {
   if (!saving) return true;
   toast(t('正在保存，请稍候再切换标签页'), 'info', 1600);
   return false;
 }
 
-async function activateTab(id: string): Promise<void> {
+async function activateTabNow(id: string): Promise<void> {
   if (id === activeTabId || !canSwitchTab()) return;
   const target = tabs.find((tab) => tab.id === id);
   if (target === undefined) return;
   snapshotActiveTab();
   await applyTab(target, false);
+}
+
+function activateTab(id: string): Promise<void> {
+  return tabOperationQueue(() => activateTabNow(id));
 }
 
 function cycleTab(delta: number): void {
@@ -3424,7 +3476,7 @@ function activateTabAt(index: number): void {
 }
 
 /** 在标签里显示一份文档；已打开过的路径直接切换过去 */
-async function showDocument(
+async function showDocumentNow(
   name: string,
   contents: string,
   path: string | null,
@@ -3435,7 +3487,7 @@ async function showDocument(
   const existing =
     path === null ? undefined : tabs.find((tab) => tab.path !== null && sameFsPath(tab.path, path));
   if (existing !== undefined) {
-    await activateTab(existing.id);
+    await activateTabNow(existing.id);
     if (inDesktop() && currentPath !== null) void externalWatch?.noteSaved(currentPath);
     return;
   }
@@ -3470,7 +3522,17 @@ async function showDocument(
   if (inDesktop() && currentPath !== null) void externalWatch?.noteSaved(currentPath);
 }
 
-async function closeTab(id: string): Promise<void> {
+function showDocument(
+  name: string,
+  contents: string,
+  path: string | null,
+  handle: FileSystemFileHandle | null,
+  persisted = path !== null || handle !== null,
+): Promise<void> {
+  return tabOperationQueue(() => showDocumentNow(name, contents, path, handle, persisted));
+}
+
+async function closeTabNow(id: string): Promise<void> {
   if (!canSwitchTab()) return;
   const tab = tabs.find((candidate) => candidate.id === id);
   if (tab === undefined) return;
@@ -3490,7 +3552,7 @@ async function closeTab(id: string): Promise<void> {
   if (active) {
     cancelHistorySnapshot();
     captureHistoryForActive('auto');
-    cancelAutosave();
+    autosave.cancel();
   } else {
     captureHistoryForTab(tab, 'auto');
   }
@@ -3514,7 +3576,11 @@ async function closeTab(id: string): Promise<void> {
   await applyTab(next, false);
 }
 
-async function closeTabs(ids: readonly string[], preferredId?: string): Promise<void> {
+function closeTab(id: string): Promise<void> {
+  return tabOperationQueue(() => closeTabNow(id));
+}
+
+async function closeTabsNow(ids: readonly string[], preferredId?: string): Promise<void> {
   if (!canSwitchTab()) return;
   const idSet = new Set(ids);
   const targets = tabs.filter((tab) => idSet.has(tab.id));
@@ -3541,7 +3607,7 @@ async function closeTabs(ids: readonly string[], preferredId?: string): Promise<
     if (tab.id === activeTabId) captureHistoryForActive('auto');
     else captureHistoryForTab(tab, 'auto');
   }
-  if (activeRemoved) cancelAutosave();
+  if (activeRemoved) autosave.cancel();
   const remaining = tabs.filter((tab) => !idSet.has(tab.id));
   const remainingPaths = new Set(
     remaining.map((tab) => tab.path).filter((path): path is string => path !== null),
@@ -3566,6 +3632,10 @@ async function closeTabs(ids: readonly string[], preferredId?: string): Promise<
     preferredId === undefined ? undefined : tabs.find((tab) => tab.id === preferredId);
   const next = preferred ?? tabs[Math.min(Math.max(activeIndex, 0), tabs.length - 1)]!;
   await applyTab(next, false);
+}
+
+function closeTabs(ids: readonly string[], preferredId?: string): Promise<void> {
+  return tabOperationQueue(() => closeTabsNow(ids, preferredId));
 }
 
 async function closeActiveTab(): Promise<void> {
@@ -3779,7 +3849,7 @@ function handleWorkspacePathRename(from: string, to: string): void {
   renderRecentList(recentList, recentFiles, inDesktop());
 }
 
-async function handleWorkspacePathDelete(deletedPath: string): Promise<void> {
+async function handleWorkspacePathDeleteNow(deletedPath: string): Promise<void> {
   const affected = tabs.filter(
     (tab) => tab.path !== null && isPathSameOrInside(tab.path, deletedPath),
   );
@@ -3805,7 +3875,7 @@ async function handleWorkspacePathDelete(deletedPath: string): Promise<void> {
       tab.handle = null;
       tab.persisted = false;
       if (isActive) {
-        cancelAutosave();
+        autosave.cancel();
         currentPath = null;
         currentHandle = null;
         persistedToFile = false;
@@ -3840,6 +3910,10 @@ async function handleWorkspacePathDelete(deletedPath: string): Promise<void> {
   } else {
     workspaceController?.setActiveFile(null);
   }
+}
+
+function handleWorkspacePathDelete(deletedPath: string): Promise<void> {
+  return tabOperationQueue(() => handleWorkspacePathDeleteNow(deletedPath));
 }
 
 /** 批量替换后刷新已打开的标签：清洁标签重新读取，脏标签保留并提示。 */
@@ -4006,7 +4080,7 @@ workspaceController = createWorkspaceController({
   },
   onFolderChange: (root) => {
     settings.workspaceFolder = root ?? '';
-    saveSettings(settings);
+    persistSettings();
   },
   onChanged: () => void refreshKnowledgeIndex(),
   notify: (message, kind) => toast(message, kind ?? 'info', kind === 'error' ? 4200 : 2400),
@@ -4016,7 +4090,7 @@ workspaceController = createWorkspaceController({
 function ensureOutlineVisible(): void {
   if (settings.outline) return;
   settings.outline = true;
-  saveSettings(settings);
+  persistSettings();
   applyOutlineSetting();
   syncSettingsUI();
   syncMenuChecks();
@@ -4087,7 +4161,7 @@ async function createWorkspaceFlow(): Promise<void> {
 
 function markSaved(savedContents: string, silent: boolean): void {
   dirty = editor.getValue() !== savedContents;
-  if (!dirty) cancelAutosave();
+  if (!dirty) autosave.cancel();
   persistedToFile = true;
   syncActiveTabMeta();
   statusBar.updateSaveState();
@@ -4142,7 +4216,7 @@ async function saveAsInternal(contents: string, silent: boolean): Promise<boolea
 
 async function saveFile(silent = false): Promise<boolean> {
   if (isLicenseLocked()) {
-    cancelAutosave();
+    autosave.cancel();
     if (!silent) showLicenseRequired();
     return false;
   }
@@ -4201,25 +4275,6 @@ async function saveAs(): Promise<boolean> {
     saving = false;
     statusBar.updateSaveState();
   }
-}
-
-function scheduleAutosave(delay = AUTOSAVE_DELAY_MS): void {
-  if (isLicenseLocked()) {
-    cancelAutosave();
-    return;
-  }
-  if (!settings.autosave || !dirty) return;
-  if (!autosaveTargetExists()) return;
-  if (autosaveTimer !== 0) clearTimeout(autosaveTimer);
-  autosaveTimer = window.setTimeout(() => {
-    autosaveTimer = 0;
-    if (isLicenseLocked()) return;
-    if (saving) {
-      scheduleAutosave(AUTOSAVE_RETRY_MS);
-      return;
-    }
-    void saveFile(true);
-  }, delay);
 }
 
 async function exportDocument(
@@ -4708,7 +4763,7 @@ async function hideToTray(): Promise<void> {
   speech.stop();
   cancelHistorySnapshot();
   await captureHistoryForExit();
-  if (settings.autosave) await flushPendingAutosave();
+  if (settings.autosave) await autosave.flush();
   await saveSession(sessionSnapshot(), sessionHandles());
   try {
     await desktopHideWindow();
@@ -4950,7 +5005,7 @@ themeButton.addEventListener('click', toggleTone);
 focusExit.addEventListener('click', () => {
   if (!settings.focusMode) return;
   settings.focusMode = false;
-  saveSettings(settings);
+  persistSettings();
   applyFocusMode();
   syncSettingsUI();
   syncMenuChecks();
@@ -5074,7 +5129,7 @@ customCssFile.addEventListener('change', () => {
       }
       settings.customCss = text;
       customCssInput.value = text;
-      saveSettings(settings);
+      persistSettings();
       applyAppearance(settings);
       refreshCustomCssStatus();
       toast(t('已导入自定义样式'), 'success');
@@ -5089,7 +5144,7 @@ customCssFile.addEventListener('change', () => {
 customCssClear.addEventListener('click', () => {
   settings.customCss = '';
   customCssInput.value = '';
-  saveSettings(settings);
+  persistSettings();
   applyAppearance(settings);
   refreshCustomCssStatus();
   toast(t('已清空自定义样式'), 'info');
@@ -5109,7 +5164,7 @@ translateSettingInputs.forEach((input) => {
     const key = input.dataset.translateSetting;
     if (!isTranslateSettingKey(key)) return;
     settings[key] = input.value;
-    saveSettings(settings);
+    persistSettings();
     translateSettingsController?.refresh();
   });
   input.addEventListener('change', () => {
@@ -5117,7 +5172,7 @@ translateSettingInputs.forEach((input) => {
     if (!isTranslateSettingKey(key)) return;
     settings[key] = input.value.trim();
     input.value = settings[key];
-    saveSettings(settings);
+    persistSettings();
     translateSettingsController?.refresh();
     if (key === 'translateTarget') previewTranslation.syncTarget(currentTargetLanguage(), false);
   });
@@ -5136,7 +5191,7 @@ for (const button of document.querySelectorAll<HTMLButtonElement>(
 
 resetSettings.addEventListener('click', () => {
   settings = { ...DEFAULT_SETTINGS };
-  saveSettings(settings);
+  persistSettings();
   applyAllSettings();
   translateSettingsController?.reset();
   void syncSystemTone();
@@ -5442,14 +5497,14 @@ const baseRouteMenu = createMenuRouter({
   },
   onToggleMath: () => {
     settings.math = !settings.math;
-    saveSettings(settings);
+    persistSettings();
     syncSettingsUI();
     syncMenuChecks();
     renderNow();
   },
   onToggleMermaid: () => {
     settings.mermaid = !settings.mermaid;
-    saveSettings(settings);
+    persistSettings();
     syncSettingsUI();
     syncMenuChecks();
     renderNow();
@@ -5913,10 +5968,13 @@ if (inDesktop() && settings.workspaceFolder !== '' && workspaceController !== nu
       // 启动恢复失败不打扰用户：静默忘掉这个工作区
       if (settings.workspaceFolder === storedFolder) {
         settings.workspaceFolder = '';
-        saveSettings(settings);
+        persistSettings();
       }
       return;
     }
     controller.setActiveFile(activeTab()?.path ?? null);
   });
 }
+
+// 启动冒烟：前端初始化流程已跑完，通知桌面壳（非冒烟启动时为空操作）
+if (inDesktop()) desktopSignalReady();

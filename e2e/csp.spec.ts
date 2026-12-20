@@ -90,6 +90,29 @@ test('开启原始 HTML 需二次确认，取消后开关与存储都不变', as
   expect(disabled.checked).toBe('false');
 });
 
+test('默认阻止远程图片，并且不会向图片地址发出请求', async ({ page }) => {
+  const remoteRequests: string[] = [];
+  page.on('request', (request) => {
+    if (request.url().startsWith('https://tracker.invalid/')) remoteRequests.push(request.url());
+  });
+  await page.goto('/');
+  await ensureTrialStarted(page);
+  await expect(editor(page)).toBeVisible();
+
+  await typeMarkdown(page, ['![远程跟踪图](https://tracker.invalid/pixel.png)', '']);
+
+  const image = page.locator('#preview img.remote-content-blocked');
+  await expect(image).toHaveCount(1);
+  await expect(image).not.toHaveAttribute('src');
+  await expect(image).toHaveAttribute(
+    'data-blocked-remote-src',
+    'https://tracker.invalid/pixel.png',
+  );
+  await expect(image).toHaveAttribute('alt', '已阻止远程图片: 远程跟踪图');
+  await page.waitForTimeout(500);
+  expect(remoteRequests).toEqual([]);
+});
+
 test('导出物自带 CSP：载荷写进导出文件但双击打开不执行', async ({ page }) => {
   await page.goto('/');
   await ensureTrialStarted(page);

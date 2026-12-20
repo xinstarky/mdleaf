@@ -52,6 +52,16 @@ describe('generate-keys.mjs', () => {
     }
   });
 
+  it('拒绝把私钥写入仓库目录内', () => {
+    const repoDir = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
+    const result = runScript(['--keys-dir', join(repoDir, 'tooling', 'license-server', 'keys')]);
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain('禁止写入仓库目录内');
+    expect(existsSync(join(repoDir, 'tooling', 'license-server', 'keys', 'private.pem'))).toBe(
+      false,
+    );
+  });
+
   it('私钥已存在时默认拒绝覆盖，--force 可重新生成', () => {
     const keysDir = join(tempDir, 'keys');
     expect(runScript(['--keys-dir', keysDir]).status).toBe(0);

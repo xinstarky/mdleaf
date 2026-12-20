@@ -115,6 +115,21 @@ describe('增量解析（核心）', () => {
     expect(processor.incrementalStats.reusedBlocks).toBeGreaterThan(20);
   });
 
+  it('中部编辑留下大段尾部时主动全量，避免增量路径反而更慢', () => {
+    const doc = '# 段\n\n内容。\n\n'.repeat(1_800);
+    const marker = '内容。';
+    const start = doc.indexOf(marker, Math.floor(doc.length * 0.45));
+    const next = `${doc.slice(0, start)}已修改。${doc.slice(start + marker.length)}`;
+    const processor = createProcessor({ plugins: PLUGINS() });
+    processor.toHtml(doc);
+    const before = processor.incrementalStats.fullParses;
+
+    processor.toHtmlIncremental(next, { start, oldEnd: start + marker.length });
+
+    expect(processor.incrementalStats.fullParses).toBe(before + 1);
+    expect(processor.incrementalStats.incrementalParses).toBe(0);
+  });
+
   it('保留区里的定义仍然能被尾部的新引用解析', () => {
     const doc = '@词: 解释\n\n第一段\n\n第二段\n';
     const next = `${doc.trimEnd()}\n\n再提到 @词 一次。\n`;

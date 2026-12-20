@@ -259,6 +259,101 @@ describe('initLicense', () => {
     expect(rollback.status).toBe('expired');
   });
 
+  it('系统时钟被误调到很远的未来后校正回来，不会永久卡死试用与离线授权', async () => {
+    const start = 1_700_000_000_000;
+    // 试用：时钟被设置到 2030 年，下次以正确时间启动仍按实际天数计算
+    const trialStorage = memoryStorage(
+      storedJson({
+        firstRunAt: start - 3 * DAY,
+        lastSeenAt: start + 5 * 365 * DAY,
+        deviceId: 'dev-1',
+      }),
+    );
+    const trial = await initLicense(deps(trialStorage, start));
+    expect(trial.status).toBe('trial');
+    expect(trial.daysLeft).toBe(11);
+    const savedTrial = JSON.parse(trialStorage.data.get(STORAGE_KEY) ?? '{}') as {
+      lastSeenAt: number;
+    };
+    expect(savedTrial.lastSeenAt).toBe(start);
+
+    // 已授权：未来时间戳被校正后离线验签仍为 licensed
+    const deviceId = 'dev-clock';
+    const token = await makeToken({ deviceId, iat: start });
+    const licenseStorage = licensedStorage({
+      firstRunAt: start - 3 * DAY,
+      lastSeenAt: start + 5 * 365 * DAY,
+      deviceId,
+      token,
+    });
+    const licensed = await initLicense(deps(licenseStorage, start));
+    expect(licensed.status).toBe('licensed');
+  });
+
+  it('桌面端硬件标识：新设备激活绑定本机，复制到另一台机器时失效并重置试用', async () => {
+    const nowValue = 1_700_000_000_000;
+    const providerA = async (): Promise<string> => 'hw-machine-a';
+    const storage = memoryStorage();
+    const stateA = await initLicense(deps(storage, nowValue, { deviceIdProvider: providerA }));
+    expect(stateA.deviceId).toBe('hw-machine-a');
+    const savedA = JSON.parse(storage.data.get(STORAGE_KEY) ?? '{}') as StoredLicenseState;
+    expect(savedA.hardwareId).toBe('hw-machine-a');
+
+    const token = await makeToken({ deviceId: 'hw-machine-a' });
+    const licensedStorageData = licensedStorage({
+      firstRunAt: nowValue - 2 * DAY,
+      lastSeenAt: nowValue,
+      deviceId: 'hw-machine-a',
+      token,
+    });
+    // 旧版本升级（无 hardwareId）：保留原 deviceId 与授权，只补记硬件标识
+    const upgraded = await initLicense(
+      deps(licensedStorageData, nowValue, { deviceIdProvider: providerA }),
+    );
+    expect(upgraded.status).toBe('licensed');
+    const savedUpgraded = JSON.parse(
+      licensedStorageData.data.get(STORAGE_KEY) ?? '{}',
+    ) as StoredLicenseState;
+    expect(savedUpgraded.hardwareId).toBe('hw-machine-a');
+    expect(savedUpgraded.deviceId).toBe('hw-machine-a');
+
+    // 把同一份数据复制到另一台机器：授权与试用一起失效，需要重新激活
+    const providerB = async (): Promise<string> => 'hw-machine-b';
+    const copied = await initLicense(
+      deps(licensedStorageData, nowValue + DAY, { deviceIdProvider: providerB }),
+    );
+    expect(copied.status).toBe('pending');
+    expect(copied.deviceId).toBe('hw-machine-b');
+    const savedCopied = JSON.parse(
+      licensedStorageData.data.get(STORAGE_KEY) ?? '{}',
+    ) as StoredLicenseState;
+    expect(savedCopied.license).toBeUndefined();
+    expect(savedCopied.hardwareId).toBe('hw-machine-b');
+    expect(savedCopied.deviceId).toBe('hw-machine-b');
+    expect(savedCopied.firstRunAt).toBe(0);
+    // 旧机器的 lastSeenAt 不能跟着数据迁移到新机器
+    const futureStorage = memoryStorage(
+      storedJson({
+        firstRunAt: nowValue - 2 * DAY,
+        lastSeenAt: nowValue + 5 * DAY,
+        deviceId: 'hw-machine-a',
+        hardwareId: 'hw-machine-a',
+        license: {
+          email: EMAIL,
+          key: VALID_KEY,
+          token,
+          licenseId: 'lic_test',
+          activatedAt: nowValue - 2 * DAY,
+        },
+      }),
+    );
+    await initLicense(deps(futureStorage, nowValue, { deviceIdProvider: providerB }));
+    const savedFuture = JSON.parse(
+      futureStorage.data.get(STORAGE_KEY) ?? '{}',
+    ) as StoredLicenseState;
+    expect(savedFuture.lastSeenAt).toBe(nowValue);
+  });
+
   it('存储 JSON 损坏时不崩溃并回退为 pending', async () => {
     const storage = memoryStorage({ [STORAGE_KEY]: '{not valid json' });
     const nowValue = 1_700_000_000_000;
@@ -979,6 +1074,8 @@ describe('离线有效期、令牌续期与试用锚点', () => {
     expect(next.status).toBe('licensed');
     const saved = JSON.parse(storage.data.get(STORAGE_KEY) ?? '{}') as StoredLicenseState;
     expect(saved.license?.token).toBe(token);
+    // 新令牌未通过验签时不能借 validate 成功顺手延长旧令牌的离线有效期
+    expect(saved.license?.validatedAt).toBeUndefined();
   });
 
   it('试用锚点写入并在本机数据被清空后恢复 firstRunAt', async () => {

@@ -23,10 +23,12 @@ const io: CliIo = {
       }, 80);
     };
     // 监听父目录而不是文件本身：编辑器原子保存（写临时文件再 rename）不会让监听失效
+    const normalize = (value: string): string =>
+      process.platform === 'win32' ? value.toLowerCase() : value;
     const watchers = paths.map((path) => {
-      const name = basename(path);
+      const name = normalize(basename(path));
       const watcher = watch(dirname(path), (_event, filename) => {
-        if (filename === null || filename.toString() === name) schedule();
+        if (filename === null || normalize(filename.toString()) === name) schedule();
       });
       watcher.on('error', () => {
         /* 文件被删除时保持进程运行，等待用户恢复 */

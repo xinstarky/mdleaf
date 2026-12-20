@@ -39,7 +39,7 @@ pnpm version:check         # 发布前检查
 
 仓库附带 Gitea Actions 检查工作流（`.gitea/workflows/ci.yml`），但自动发布不使用远程工作流，发布统一在本地通过 `pnpm ship` 完成：
 
-`pnpm ship "说明"` 会执行 lint / typecheck / test / test:e2e / check:specs / no-dom / knip / check:audit / 版本检查、重新生成 `THIRD-PARTY-NOTICES.md`、Rust fmt / clippy / test，然后构建 Tauri release（含 NSIS 安装包，构建时强制要求代码签名并复验产物签名）、同步根目录 `mdleaf.exe`、提交、推送 `main` 与 `vX.Y.Z` 标签到本地 Gitea 的 `origin`（`ssh://git@127.0.0.1:2222/xinstarky/mdleaf.git`），并在推送后自动创建/更新 Gitea Release，上传 `mdleaf.exe`、与当前版本对应的 NSIS 安装包、`LICENSE`、`THIRD-PARTY-NOTICES.md` 与 `SHA256SUMS.txt`（旧版本安装包会被忽略），并自动清理不在本次产物清单中的旧 Release 附件；最后把当前版本的安装包、便携版与离线签名的 `latest.json` 更新清单发布到更新服务。
+`pnpm ship "说明"` 会执行 lint / typecheck / test / test:e2e / check:specs / no-dom / knip / check:audit / 版本检查、重新生成 `THIRD-PARTY-NOTICES.md`、Rust fmt / clippy / test，然后构建 Tauri release（含 NSIS 安装包，构建时强制要求代码签名并复验产物签名）；签名后会把便携版复制到隔离临时目录，以隐藏窗口完成一次 WebView 启动冒烟，再同步根目录 `mdleaf.exe`、提交、推送 `main` 与 `vX.Y.Z` 标签到本地 Gitea 的 `origin`（`ssh://git@127.0.0.1:2222/xinstarky/mdleaf.git`），并在推送后自动创建/更新 Gitea Release，上传 `mdleaf.exe`、与当前版本对应的 NSIS 安装包、`LICENSE`、`THIRD-PARTY-NOTICES.md` 与 `SHA256SUMS.txt`（旧版本安装包会被忽略），并自动清理不在本次产物清单中的旧 Release 附件；最后把当前版本的安装包、便携版与离线签名的 `latest.json` 更新清单发布到更新服务。
 
 `--skip-build` 跳过桌面端构建与附件上传，仍更新 Release 说明（从 `CHANGELOG.md` 提取对应版本段落），照常执行检查、提交与推送，适合只改文档或脚本时使用；本地存在已构建的 release 可执行文件时也会同步 `mdleaf.exe`，干净工作区则跳过这一步。`--skip-updates` 跳过更新清单发布（例如服务器暂时不可达），构建与 Release 仍照常完成，之后可单独补发。`--skip-local-sync` 照常构建并发布 Release 与更新清单，但不同步根目录 `mdleaf.exe`，留给用户自行更新本地应用。
 
@@ -101,6 +101,7 @@ pnpm --filter @mdleaf/desktop exec tauri build --bundles nsis
   2. `MDLEAF_SIGN_PFX` + `MDLEAF_SIGN_PFX_PASSWORD`（或 `MDLEAF_SIGN_PFX_PASSWORD_FILE`）：PKCS#12 文件；未设置时默认使用 `%USERPROFILE%\.config\mdleaf\windows-signing.pfx` 与同目录 `windows-signing-password.txt`；
 - **当前状态与限制**：本机尚未取得受信任 CA 的代码签名证书或 Azure Trusted Signing 账号，目前已运行 `node tooling/generate-windows-cert.mjs`（`pnpm windows:cert`）生成自签名代码签名证书（RSA 3072 / SHA-256 / 3 年，位于 `%USERPROFILE%\.config\mdleaf\`，证书 SHA-1 指纹 `3327663AC51C78B4884BFC25CA813FA3FD8FBDBA`）。流水线会真实写入并校验自签名，可检测产物是否被篡改，但**自签名证书不受 Windows 默认信任，不能消除 SmartScreen「未知发布者」提示**；
 - **替换为正式签名**：购买 OV/EV 代码签名证书并导入证书存储后设置 `MDLEAF_SIGN_CERT_THUMBPRINT`，或把正式 PFX 放到 `MDLEAF_SIGN_PFX` 并设置密码/密码文件，然后重新执行 `pnpm ship` 即可；若使用 Azure Trusted Signing 等云签名服务，需要在发布机上提供对应的签名命令/凭据并让 `tooling/sign-windows.mjs`（或改用独立 signCommand 封装）调用它。正式签名后再验证 `Get-AuthenticodeSignature` 状态为 `Valid`；
+- 授权签名私钥与更新签名私钥一样只能保存在仓库外：默认位于 `~/.config/mdleaf/license-keys/private.pem`（`generate-keys.mjs` 会拒绝写入仓库目录内），服务器通过 `LICENSE_PRIVATE_KEY_PATH` 或默认路径读取。仓库工作区内不得保留 `keys/` 或其它私钥副本；
 - 桌面端支持应用内更新：点击「立即更新」后通过 Rust/WinHTTP 下载对应产物（安装版下载 NSIS 安装包并以 `/S /UPDATE` 静默覆盖安装，便携版下载 `mdleaf-*.exe` 并在退出后替换当前可执行文件重新启动），下载过程强制 HTTPS、校验更新清单离线签名、校验大小与 SHA-256，任意一项不符都会拒绝执行；自动检查本身仍只读取版本信息，不会后台自动下载或安装。浏览器版保留跳转下载链接作为回退。
 
 ## 发布检查清单
@@ -112,6 +113,7 @@ pnpm --filter @mdleaf/desktop exec tauri build --bundles nsis
 - [ ] `pnpm test:e2e` 通过
 - [ ] `MDLEAF_BENCH_GATE=1 pnpm bench` 通过（含病态链接输入）
 - [ ] `cargo fmt --check`、`cargo clippy -D warnings`、`cargo test` 通过
+- [ ] `pnpm smoke:windows` 与 `pnpm smoke:windows-installer` 通过（CI 的 `windows-release-smoke` 任务会构建 NSIS 安装包并执行启动、静默安装、安装版启动和卸载检查）
 - [ ] 在干净的 Windows 10/11 虚拟机上安装、打开、保存、卸载
 - [ ] 验证 `.md` 文件关联与单实例（安装包）
 - [ ] 检查 `SHA256SUMS.txt` 与计划交付的安装包 / 便携版一致
@@ -145,6 +147,5 @@ pnpm --filter @mdleaf/desktop exec tauri build --bundles nsis
 ## 后续阶段
 
 1. 官网（中英双语）与购买 / 下载页（通过购买平台交付）；
-2. 自动更新；
-3. macOS / Linux 构建与签名；
-4. 崩溃/匿名使用统计（默认关闭，需隐私政策）。
+2. macOS / Linux 构建与签名；
+3. 崩溃/匿名使用统计（默认关闭，需隐私政策）。

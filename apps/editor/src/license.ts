@@ -10,6 +10,12 @@ import { isLoopbackHost } from './net.js';
 const STORAGE_KEY = 'mdleaf.license.v1';
 const DAY_MS = 86_400_000;
 const DEFAULT_TIMEOUT_MS = 10_000;
+/**
+ * 系统时钟被误调到很远的未来后又校正回来时，lastSeenAt 会被写成未来时间并永久卡住
+ * 试用/离线授权。回拨幅度超过该阈值（半年）时视为时钟错误并丢弃过期的 lastSeenAt；
+ * 小幅回拨仍按历史最大时间判定，避免普通的“把时钟往回拨几天”延长试用。
+ */
+const CLOCK_FUTURE_RESET_THRESHOLD_MS = 180 * DAY_MS;
 const KEY_PATTERN = /^MDLF-[A-HJ-NP-Z2-9]{4}(?:-[A-HJ-NP-Z2-9]{4}){3}$/u;
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/u;
 
@@ -35,6 +41,11 @@ export interface LicenseDeps {
   timeoutMs?: number;
   subtle?: SubtleCrypto;
   anchor?: LicenseAnchor;
+  /**
+   * 桌面端注入的硬件派生设备标识。用于把新激活绑定到本机，并检测复制到另一台机器
+   * 的 mdleaf-data（授权与试用数据）；浏览器端不提供时仍回退到随机 UUID。
+   */
+  deviceIdProvider?: () => Promise<string | null>;
 }
 
 export interface LicenseDevice {
@@ -67,6 +78,8 @@ export interface StoredLicenseState {
   firstRunAt: number;
   lastSeenAt: number;
   deviceId: string;
+  /** 最近一次看到的硬件派生标识，用于识别被复制到另一台机器的本机数据 */
+  hardwareId?: string;
   license?: StoredLicense;
   revoked?: LicenseRevocationCode;
 }
@@ -189,6 +202,7 @@ function readStoredObject(storage: LicenseStorage): Record<string, unknown> | nu
 function storedFromRecord(
   raw: Record<string, unknown> | null,
   nowValue: number,
+  preferredDeviceId: string | null = null,
 ): {
   stored: StoredLicenseState;
   hasLicenseRecord: boolean;
@@ -198,11 +212,14 @@ function storedFromRecord(
   const firstRunAt = isFiniteNumber(base.firstRunAt) && base.firstRunAt > 0 ? base.firstRunAt : 0;
   const lastSeenRaw =
     isFiniteNumber(base.lastSeenAt) && base.lastSeenAt >= 0 ? base.lastSeenAt : nowValue;
-  const deviceId = isNonEmptyString(base.deviceId) ? base.deviceId : randomId();
+  const deviceId = isNonEmptyString(base.deviceId)
+    ? base.deviceId
+    : (preferredDeviceId ?? randomId());
   const stored: StoredLicenseState = {
     firstRunAt,
     lastSeenAt: Math.max(lastSeenRaw, nowValue),
     deviceId,
+    ...(isNonEmptyString(base.hardwareId) ? { hardwareId: base.hardwareId } : {}),
     ...(isRevocationCode(base.revoked) ? { revoked: base.revoked } : {}),
   };
   let hasLicenseRecord = false;
@@ -446,6 +463,18 @@ async function writeAnchor(deps: LicenseDeps, firstRunAt: number): Promise<void>
   }
 }
 
+async function readHardwareId(deps: LicenseDeps): Promise<string | null> {
+  if (deps.deviceIdProvider === undefined) return null;
+  try {
+    const value = await deps.deviceIdProvider();
+    if (typeof value !== 'string') return null;
+    const trimmed = value.trim();
+    return trimmed !== '' && trimmed.length <= 128 ? trimmed : null;
+  } catch {
+    return null;
+  }
+}
+
 function buildState(
   stored: StoredLicenseState,
   nowValue: number,
@@ -534,22 +563,54 @@ interface Prepared {
 async function prepareLicense(deps: LicenseDeps): Promise<Prepared> {
   const nowValue = (deps.now ?? Date.now)();
   const storage = deps.storage ?? defaultStorage;
+  const hardwareId = await readHardwareId(deps);
   const raw = readStoredObject(storage);
-  const { stored, hasLicenseRecord, licenseShapeValid } = storedFromRecord(raw, nowValue);
-  // 试用起点取本机记录与外部锚点（桌面端注册表等）的较大值，防止清数据/复制便携版重置试用
-  const anchorFirstRun = await readAnchor(deps);
-  if (anchorFirstRun !== null) {
-    if (anchorFirstRun > stored.firstRunAt) stored.firstRunAt = anchorFirstRun;
-    else if (stored.firstRunAt > anchorFirstRun) await writeAnchor(deps, stored.firstRunAt);
-  } else if (stored.firstRunAt > 0) {
-    await writeAnchor(deps, stored.firstRunAt);
+  const parsed = storedFromRecord(raw, nowValue, hardwareId);
+  const { stored, licenseShapeValid } = parsed;
+  let hasLicenseRecord = parsed.hasLicenseRecord;
+
+  // 时钟曾被误调到很远的未来：回拨幅度很大时丢弃被污染的 lastSeenAt，避免永久卡死
+  if (stored.lastSeenAt - nowValue > CLOCK_FUTURE_RESET_THRESHOLD_MS) {
+    stored.lastSeenAt = nowValue;
   }
+
+  let hardwareMismatch = false;
+  if (hardwareId !== null) {
+    if (stored.hardwareId !== undefined && stored.hardwareId !== hardwareId) {
+      // 本机数据被复制到另一台机器：授权与试用记录都不能跟着过去
+      hardwareMismatch = true;
+      delete stored.license;
+      delete stored.revoked;
+      hasLicenseRecord = false;
+      stored.firstRunAt = 0;
+      // 旧机器的 lastSeenAt 不能带过来，否则新机试用起点可能被推到未来
+      stored.lastSeenAt = nowValue;
+      stored.deviceId = hardwareId;
+    } else if (stored.hardwareId === undefined) {
+      // 旧版本升级：保留已有授权/设备绑定，只补记硬件标识
+      if (!hasLicenseRecord) stored.deviceId = hardwareId;
+    }
+    stored.hardwareId = hardwareId;
+  }
+
+  // 试用起点取本机记录与外部锚点（桌面端注册表等）的较大值，防止清数据/复制便携版重置试用
+  if (!hardwareMismatch) {
+    const anchorFirstRun = await readAnchor(deps);
+    if (anchorFirstRun !== null) {
+      if (anchorFirstRun > stored.firstRunAt) stored.firstRunAt = anchorFirstRun;
+      else if (stored.firstRunAt > anchorFirstRun) await writeAnchor(deps, stored.firstRunAt);
+    } else if (stored.firstRunAt > 0) {
+      await writeAnchor(deps, stored.firstRunAt);
+    }
+  }
+
   let error: 'invalid_token' | 'license_expired' | null = null;
   let licenseExpired = false;
   if (hasLicenseRecord) {
     const license = stored.license;
     if (!licenseShapeValid || license === undefined) {
       error = 'invalid_token';
+      delete stored.license;
     } else {
       const verified = await verifyToken(
         license.token,
@@ -570,6 +631,9 @@ async function prepareLicense(deps: LicenseDeps): Promise<Prepared> {
         }
       }
     }
+  }
+  if (stored.license === undefined && hardwareId !== null && stored.hardwareId === hardwareId) {
+    stored.deviceId = hardwareId;
   }
   persist(storage, stored);
   return { state: buildState(stored, nowValue, error, licenseExpired), stored };
@@ -714,7 +778,10 @@ export async function activateLicense(
 
   const nowValue = (deps.now ?? Date.now)();
   stored.deviceId = deviceId;
-  stored.lastSeenAt = Math.max(stored.lastSeenAt, nowValue);
+  stored.lastSeenAt =
+    stored.lastSeenAt - nowValue > CLOCK_FUTURE_RESET_THRESHOLD_MS
+      ? nowValue
+      : Math.max(stored.lastSeenAt, nowValue);
   stored.license = {
     email: responseEmail,
     key,
@@ -767,7 +834,10 @@ export async function deactivateLicense(deps: LicenseDeps = {}): Promise<Deactiv
   const nowValue = (deps.now ?? Date.now)();
   delete stored.license;
   delete stored.revoked;
-  stored.lastSeenAt = Math.max(stored.lastSeenAt, nowValue);
+  stored.lastSeenAt =
+    stored.lastSeenAt - nowValue > CLOCK_FUTURE_RESET_THRESHOLD_MS
+      ? nowValue
+      : Math.max(stored.lastSeenAt, nowValue);
   persist(deps.storage ?? defaultStorage, stored);
   return { ok: true, state: buildState(stored, nowValue, null) };
 }
@@ -792,6 +862,7 @@ export async function validateLicense(deps: LicenseDeps = {}): Promise<LicenseSt
     const license = stored.license;
     if (license === undefined) return current;
     const token = typeof response.body?.token === 'string' ? response.body.token : '';
+    let tokenAccepted = token === '';
     if (token !== '') {
       const verified = await verifyToken(
         token,
@@ -799,11 +870,17 @@ export async function validateLicense(deps: LicenseDeps = {}): Promise<LicenseSt
         resolvePublicKey(deps),
         resolveSubtle(deps),
       );
-      // 只接受与本机绑定身份一致的新令牌；格式异常时保留旧令牌，仅刷新校验时间
-      if (verified !== null) license.token = token;
+      // 只接受与本机绑定身份一致的新令牌；格式异常时保留旧令牌，且不刷新离线有效期
+      if (verified !== null) {
+        license.token = token;
+        tokenAccepted = true;
+      }
     }
-    license.validatedAt = Math.max(license.validatedAt ?? 0, nowValue);
-    stored.lastSeenAt = Math.max(stored.lastSeenAt, nowValue);
+    if (tokenAccepted) license.validatedAt = Math.max(license.validatedAt ?? 0, nowValue);
+    stored.lastSeenAt =
+      stored.lastSeenAt - nowValue > CLOCK_FUTURE_RESET_THRESHOLD_MS
+        ? nowValue
+        : Math.max(stored.lastSeenAt, nowValue);
     persist(deps.storage ?? defaultStorage, stored);
     return buildState(stored, nowValue, null);
   }

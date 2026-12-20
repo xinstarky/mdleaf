@@ -117,6 +117,7 @@ export interface UpdateManager {
 interface PersistedUpdateState {
   lastCheckedAt: number;
   dismissedVersion: string;
+  /** 当前会话内已验签的清单；不跨会话持久化，避免本地存储被篡改后未验签即展示 */
   manifest: UpdateManifest | null;
 }
 
@@ -339,7 +340,7 @@ export function parseReleaseNotes(markdown: string): ReleaseNoteBlock[] {
   return blocks;
 }
 
-function loadPersisted(storage: UpdateStorage, feedUrl: string): PersistedUpdateState {
+function loadPersisted(storage: UpdateStorage): PersistedUpdateState {
   const fallback: PersistedUpdateState = {
     lastCheckedAt: 0,
     dismissedVersion: '',
@@ -360,8 +361,7 @@ function loadPersisted(storage: UpdateStorage, feedUrl: string): PersistedUpdate
       typeof parsed.dismissedVersion === 'string' && VERSION_PATTERN.test(parsed.dismissedVersion)
         ? parsed.dismissedVersion
         : '';
-    const manifest = feedUrl === '' ? null : parseUpdateManifest(parsed.manifest, feedUrl);
-    return { lastCheckedAt, dismissedVersion, manifest };
+    return { lastCheckedAt, dismissedVersion, manifest: null };
   } catch {
     return fallback;
   }
@@ -383,7 +383,7 @@ export function createUpdateManager(options: UpdateManagerOptions): UpdateManage
   const storage = options.storage ?? defaultStorage;
   const publicKey = options.publicKey ?? UPDATE_PUBLIC_KEY;
   const subtle = options.subtle ?? globalThis.crypto?.subtle;
-  const state = loadPersisted(storage, feedUrl);
+  const state = loadPersisted(storage);
 
   function persist(): void {
     storage.setItem(
@@ -391,7 +391,6 @@ export function createUpdateManager(options: UpdateManagerOptions): UpdateManage
       JSON.stringify({
         lastCheckedAt: state.lastCheckedAt,
         dismissedVersion: state.dismissedVersion,
-        manifest: state.manifest,
       }),
     );
   }

@@ -310,13 +310,16 @@ describe('更新检查控制器', () => {
     expect(manager.isDismissed('1.1.20')).toBe(true);
     expect(manager.isDismissed('bad')).toBe(false);
 
+    // 清单不跨会话持久化：重启后必须重新请求并验签，不能直接信任本地存储里的内容
+    expect(storage.data.get('mdleaf.update.v1')).not.toContain('signature');
     const restored = createUpdateManager({
       currentVersion: '1.1.19',
       feedUrl: FEED_URL,
       storage,
       now: () => now,
     });
-    expect(restored.getAvailableUpdate()?.version).toBe('1.1.20');
+    expect(restored.getAvailableUpdate()).toBeNull();
+    expect(restored.getManifest()).toBeNull();
     expect(restored.isDismissed('1.1.20')).toBe(true);
     expect(restored.shouldAutoCheck(now)).toBe(false);
   });
@@ -448,7 +451,7 @@ describe('更新检查控制器', () => {
     expect((await noKeyManager.check()).status).toBe('error');
   });
 
-  it('持久化清单会按当前更新源重新校验', () => {
+  it('持久化状态忽略旧版本遗留的清单字段', () => {
     const stored = memoryStorage({
       'mdleaf.update.v1': JSON.stringify({
         lastCheckedAt: 123,

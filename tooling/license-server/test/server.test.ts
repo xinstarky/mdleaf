@@ -1,5 +1,5 @@
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
@@ -619,9 +619,10 @@ describe('吊销、限速与启动配置', () => {
     expect(defaults.host).toBe('127.0.0.1');
     expect(defaults.port).toBe(8787);
     expect(defaults.dbPath).toBe(resolve(fakeCwd, 'license-data', 'licenses.db'));
-    expect(defaults.privateKeyPath.endsWith(join('license-server', 'keys', 'private.pem'))).toBe(
-      true,
+    expect(defaults.privateKeyPath).toBe(
+      join(homedir(), '.config', 'mdleaf', 'license-keys', 'private.pem'),
     );
+    expect(defaults.privateKeyPath.startsWith(resolve(fakeCwd))).toBe(false);
     expect(defaults.devKey).toBe(false);
     expect(defaults.rateLimitMax).toBe(30);
     expect(defaults.rateLimitWindowMs).toBe(60_000);

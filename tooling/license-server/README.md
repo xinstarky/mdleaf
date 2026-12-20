@@ -23,7 +23,7 @@ tooling/license-server/
 └── test/                       # vitest 测试（全部使用临时目录/临时 DB/临时密钥）
 ```
 
-`keys/`（本地私钥）与仓库根 `license-data/`（本地数据库）已在 `.gitignore` 中忽略，**禁止提交任何私钥或生产数据库**。
+授权签名私钥默认保存在仓库外的 `~/.config/mdleaf/license-keys/`（`generate-keys.mjs` 与服务器默认路径一致，并拒绝把密钥写进仓库目录）；仓库根 `license-data/`（本地数据库）已在 `.gitignore` 中忽略，**禁止在仓库内保存任何私钥或提交生产数据库**。
 
 ## 1. 生成签名密钥
 
@@ -31,12 +31,12 @@ tooling/license-server/
 node tooling/license-server/scripts/generate-keys.mjs
 ```
 
-- 私钥写入 `tooling/license-server/keys/private.pem`（PKCS8, EC P-256，POSIX 下权限 `0600`），公钥写入同目录 `public.pem`（SPKI PEM）。
+- 私钥写入 `~/.config/mdleaf/license-keys/private.pem`（PKCS8, EC P-256，POSIX 下权限 `0600`），公钥写入同目录 `public.pem`（SPKI PEM）；`--keys-dir` 指定仓库目录内路径会被拒绝。
 - 终端会打印 SPKI 公钥 PEM。
 - 私钥已存在且未加 `--force` 时拒绝覆盖。
 - `--force`：覆盖重新生成（**旧公钥签发的令牌将全部失效**）。
 - `--sync-client`：把公钥写入客户端 `apps/editor/src/license-config.ts` 的 `LICENSE_PUBLIC_KEY` 常量（若文件暂不存在则只提示、不报错；若已存在私钥则使用现有私钥导出公钥，不会重新生成）。
-- 可选 `--keys-dir <dir>`、`--config <path>`（默认分别为本包 `keys/` 与 `apps/editor/src/license-config.ts`）。
+- 可选 `--keys-dir <dir>`、`--config <path>`（默认分别为 `~/.config/mdleaf/license-keys` 与 `apps/editor/src/license-config.ts`）。
 
 示例：
 
@@ -70,7 +70,7 @@ LICENSE_DEV_KEY=1 node tooling/license-server/src/server.ts
 | `LICENSE_PORT` | `8787` | 监听端口 |
 | `LICENSE_HOST` | `127.0.0.1` | 监听地址；反代部署保持本机监听即可 |
 | `LICENSE_DB_PATH` | `license-data/licenses.db` | SQLite 数据库路径，相对进程 cwd；**建议使用绝对路径** |
-| `LICENSE_PRIVATE_KEY_PATH` | `tooling/license-server/keys/private.pem`（相对本包位置解析） | PKCS8 EC P-256 私钥 PEM；设置后相对 cwd 解析 |
+| `LICENSE_PRIVATE_KEY_PATH` | `~/.config/mdleaf/license-keys/private.pem`（仓库外） | PKCS8 EC P-256 私钥 PEM；设置后相对 cwd 解析 |
 | `LICENSE_DEV_KEY` | 未设置 | 设为 `1` 时，私钥文件缺失会自动生成到上述路径（仅本地开发） |
 | `LICENSE_RATE_LIMIT_MAX` | `30` | 每 IP 每窗口最大请求数：`activate` 单独一桶，`validate`/`deactivate` 共用另一桶；`0` 关闭限速 |
 | `LICENSE_RATE_LIMIT_WINDOW_MS` | `60000` | 限速窗口（毫秒） |
@@ -285,4 +285,4 @@ pnpm typecheck
 pnpm check:unused
 ```
 
-测试覆盖密钥生成/签名/验签、存储层设备名额与吊销、HTTP API（真实端口 + fetch + CORS/畸形 JSON/限速）、CLI（直接调用与子进程）以及 `generate-keys.mjs --sync-client`。所有测试使用 `mkdtemp` 临时目录/临时 DB/临时密钥，不会写入仓库 `license-data/` 或默认 `keys/`。
+测试覆盖密钥生成/签名/验签、存储层设备名额与吊销、HTTP API（真实端口 + fetch + CORS/畸形 JSON/限速）、CLI（直接调用与子进程）以及 `generate-keys.mjs --sync-client`。所有测试使用 `mkdtemp` 临时目录/临时 DB/临时密钥，不会写入仓库 `license-data/` 或默认的仓库外密钥目录。

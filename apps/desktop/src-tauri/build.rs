@@ -4,6 +4,8 @@ fn main() {
     // MDLEAF_UPDATE_API_URL 优先，否则跟随 MDLEAF_LICENSE_API_URL 下的 /updates/latest.json。
     println!("cargo:rerun-if-env-changed=MDLEAF_UPDATE_API_URL");
     println!("cargo:rerun-if-env-changed=MDLEAF_LICENSE_API_URL");
+    // Tauri 在编译期读取 frontendDist；不声明它时，仅重建编辑器不会触发桌面资源重新嵌入。
+    println!("cargo:rerun-if-changed=../../editor/dist");
     let read_env = |name: &str| {
         std::env::var(name)
             .ok()

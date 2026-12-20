@@ -24,6 +24,14 @@ import type { Root } from './types/node.js';
 
 const NUL = String.fromCharCode(0);
 const REPLACEMENT = String.fromCharCode(0xfffd);
+/**
+ * 增量路径除了解析尾部，仍要执行整棵树的 transform 与渲染。
+ * 小文档解析本来就在微秒级，没必要减少增量命中；大文档的尾部超过这个比例时，
+ * 收益不足以抵消保守回退、定义恢复和环境校验成本，直接全量更稳。
+ */
+const LARGE_INCREMENTAL_DOCUMENT_BYTES = 16 * 1024;
+const MAX_INCREMENTAL_TAIL_RATIO = 0.35;
+const SMALL_DOCUMENT_MAX_INCREMENTAL_TAIL_RATIO = 0.6;
 /** 还没解析过时 `diagnostics` 的空返回（复用同一个冻结数组，避免每次新建） */
 const EMPTY_DIAGNOSTICS: readonly Diagnostic[] = Object.freeze([]);
 
@@ -147,8 +155,12 @@ class ProcessorImpl implements Processor {
 
     const cut = cutOffset(state.root, edit, state.source);
     const kept = keptChildren(state.root, cut);
-    // 尾部比保留区还大时，增量只是多付一遍平移成本，直接整篇解析更快
-    if (cut <= 0 || source.length - cut > source.length * 0.6) {
+    const maxTailRatio =
+      source.length >= LARGE_INCREMENTAL_DOCUMENT_BYTES
+        ? MAX_INCREMENTAL_TAIL_RATIO
+        : SMALL_DOCUMENT_MAX_INCREMENTAL_TAIL_RATIO;
+    // 尾部较大时，增量仍要承担全树 transform/渲染，直接全量更快也更稳定
+    if (cut <= 0 || source.length - cut > source.length * maxTailRatio) {
       return this.parseFull(source, true);
     }
     // 前缀必须逐字相同，否则保留区那些块的 position 已经不可信

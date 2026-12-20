@@ -132,6 +132,10 @@ const EN: Record<string, string> = {
   数学公式: 'Math',
   'Mermaid 图表': 'Mermaid diagrams',
   '允许原始 HTML': 'Allow raw HTML',
+  阻止远程内容: 'Block remote content',
+  '不加载 http://、https:// 和协议相对地址的图片，避免打开文档时访问第三方服务器。':
+    'Do not load images from http://, https://, or protocol-relative URLs, preventing third-party requests when opening documents.',
+  已阻止远程图片: 'Remote image blocked',
   仍要开启: 'Enable anyway',
   '开启后，文档中的 HTML 会原样进入预览，包括 onerror 这类事件处理器属性。恶意文档可以借此在本机执行脚本，请只在处理你自己信任的文档时开启。':
     'Once enabled, HTML in the document goes into the preview as-is, including event handler attributes such as onerror. A malicious document could use that to run scripts on this machine. Enable it only for documents you trust.',

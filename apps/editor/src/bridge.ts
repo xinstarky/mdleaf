@@ -410,6 +410,49 @@ export async function desktopLicenseAnchorWrite(firstRunAt: number): Promise<voi
   await call('license_anchor_write', { firstRunAt });
 }
 
+/** 桌面端硬件派生设备标识；旧版桌面壳没有该命令或调用失败时返回 null，客户端回退随机 UUID */
+export async function desktopDeviceFingerprint(): Promise<string | null> {
+  const call = invoke();
+  if (call === null) return null;
+  try {
+    const value = await call<string>('device_fingerprint');
+    return typeof value === 'string' && value.trim() !== '' ? value.trim() : null;
+  } catch {
+    return null;
+  }
+}
+
+/** 用系统凭据加密敏感设置（Windows 为当前用户 DPAPI），返回 Base64 密文 */
+export async function desktopSecretProtect(plaintext: string): Promise<string | null> {
+  const call = invoke();
+  if (call === null) return null;
+  try {
+    const value = await call<string>('secret_protect', { plaintext });
+    return typeof value === 'string' ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+/** 还原系统凭据加密的敏感设置；失败或来自其他用户/机器时返回 null */
+export async function desktopSecretUnprotect(ciphertext: string): Promise<string | null> {
+  const call = invoke();
+  if (call === null) return null;
+  try {
+    const value = await call<string>('secret_unprotect', { ciphertext });
+    return typeof value === 'string' ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+/** 启动冒烟：前端初始化完成后通知桌面壳（仅 --smoke-test 启动时生效） */
+export function desktopSignalReady(): void {
+  const call = invoke();
+  if (call === null) return;
+  void Promise.resolve(call('smoke_ready')).catch(() => undefined);
+}
+
 export async function openExternal(url: string): Promise<void> {
   const target = url.trim();
   if (!/^(https?:|mailto:)/iu.test(target)) throw new Error(t('只允许打开 http(s) / mailto 链接'));

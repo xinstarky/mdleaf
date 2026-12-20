@@ -233,10 +233,25 @@ export function run(argv: readonly string[], io: CliIo): number {
     }
 
     const extension = command === 'html' ? '.html' : '.json';
-    files.forEach((file, index) => {
+    const outDir = out.replace(/[\\/]$/, '');
+    const targets: { file: string; path: string; content: string }[] = [];
+    const seen = new Map<string, string>();
+    for (const [index, file] of files.entries()) {
       const base = (file.split(/[\\/]/).pop() ?? 'input').replace(/\.[^.]+$/, '');
-      io.writeFile(`${out.replace(/\/$/, '')}/${base}${extension}`, outputs[index] ?? '');
-    });
+      const path = `${outDir}/${base}${extension}`;
+      // Windows 文件系统大小写不敏感，用小写键检测目标冲突；其它平台按原路径区分
+      const key = process.platform === 'win32' ? path.toLowerCase() : path;
+      const previous = seen.get(key);
+      if (previous !== undefined) {
+        io.stderr(
+          `mdleaf: 多个输入会写入同一输出文件 ${path}（${previous} 与 ${file}），请分别指定 --out 或使用不同文件名\n`,
+        );
+        return 1;
+      }
+      seen.set(key, file);
+      targets.push({ file, path, content: outputs[index] ?? '' });
+    }
+    for (const target of targets) io.writeFile(target.path, target.content);
     return 0;
   };
 

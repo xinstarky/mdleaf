@@ -96,4 +96,29 @@ describe('preview patch', () => {
     replacePreview(root, '<div id="a">A</div>\n\n<div id="b">B</div>');
     expect(root.childNodes).toHaveLength(2);
   });
+
+  it('阻止远程图片在插入预览 DOM 前产生请求，同时保留本地图片', () => {
+    const root = container();
+    replacePreview(
+      root,
+      '<p><img id="remote" src="https://example.com/a.png" srcset="//cdn.example.com/b.png 2x" alt="示例"><img id="local" src="data:image/png;base64,AA=="></p>',
+      { blockRemoteContent: true, remoteBlockedLabel: '已阻止远程图片' },
+    );
+    const remote = root.querySelector<HTMLImageElement>('#remote')!;
+    const local = root.querySelector<HTMLImageElement>('#local')!;
+    expect(remote.hasAttribute('src')).toBe(false);
+    expect(remote.hasAttribute('srcset')).toBe(false);
+    expect(remote.dataset.blockedRemoteSrc).toBe('https://example.com/a.png');
+    expect(remote.alt).toBe('已阻止远程图片: 示例');
+    expect(remote.classList.contains('remote-content-blocked')).toBe(true);
+    expect(local.getAttribute('src')).toBe('data:image/png;base64,AA==');
+  });
+
+  it('关闭阻止开关时保留远程图片地址', () => {
+    const root = container();
+    replacePreview(root, '<p><img id="remote" src="https://example.com/a.png"></p>', {
+      blockRemoteContent: false,
+    });
+    expect(root.querySelector('#remote')?.getAttribute('src')).toBe('https://example.com/a.png');
+  });
 });

@@ -183,6 +183,16 @@ describe('settings', () => {
     expect(stored(null)).toBe(false);
   });
 
+  it('远程内容默认阻止，旧配置缺失该字段时也保持安全默认值', () => {
+    expect(DEFAULT_SETTINGS.blockRemoteContent).toBe(true);
+    expect(loadSettings().blockRemoteContent).toBe(true);
+    localStorage.setItem(
+      'mdleaf.settings.v2',
+      JSON.stringify({ theme: 'light', blockRemoteContent: false }),
+    );
+    expect(loadSettings().blockRemoteContent).toBe(false);
+  });
+
   it('关闭时最小化到托盘默认关闭，按布尔值归一化', () => {
     expect(DEFAULT_SETTINGS.closeToTray).toBe(false);
     expect(loadSettings().closeToTray).toBe(false);

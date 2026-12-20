@@ -66,6 +66,16 @@ describe('mdleaf html', () => {
     expect(io.out).toEqual([]);
   });
 
+  it('--out 多文件输出出现同名冲突时报错且不覆盖已有结果', () => {
+    const files: Record<string, string> = { 'a/note.md': '甲\n', 'b/note.md': '乙\n' };
+    const io = fakeIo(files);
+    const before = Object.keys(files).length;
+    expect(io.run(['html', 'a/note.md', 'b/note.md', '--out', 'dist'])).toBe(1);
+    expect(io.err.join('')).toContain('同一输出文件');
+    expect(Object.keys(files).length).toBe(before);
+    expect(files['dist/note.html']).toBeUndefined();
+  });
+
   it('--out 用于多文件时按输入名生成同名输出', () => {
     const files: Record<string, string> = { 'a.md': 'x\n', 'b.md': 'y\n' };
     const io = fakeIo(files);

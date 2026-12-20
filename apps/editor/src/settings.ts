@@ -47,6 +47,7 @@ export interface Settings {
   language: LanguagePreference;
   gfm: boolean;
   allowHtml: boolean;
+  blockRemoteContent: boolean;
   math: boolean;
   mermaid: boolean;
   syncScroll: boolean;
@@ -86,6 +87,7 @@ export const DEFAULT_SETTINGS: Settings = {
   language: 'system',
   gfm: true,
   allowHtml: false,
+  blockRemoteContent: true,
   math: true,
   mermaid: true,
   syncScroll: true,
@@ -157,6 +159,7 @@ function normalize(raw: unknown): Settings {
     language: asEnum(value.language, LANGUAGES, DEFAULT_SETTINGS.language),
     gfm: asBool(value.gfm, DEFAULT_SETTINGS.gfm),
     allowHtml: asBool(value.allowHtml, DEFAULT_SETTINGS.allowHtml),
+    blockRemoteContent: asBool(value.blockRemoteContent, DEFAULT_SETTINGS.blockRemoteContent),
     math: asBool(value.math, DEFAULT_SETTINGS.math),
     mermaid: asBool(value.mermaid, DEFAULT_SETTINGS.mermaid),
     syncScroll: asBool(value.syncScroll, DEFAULT_SETTINGS.syncScroll),

@@ -5,7 +5,8 @@ import {
   type Server,
   type ServerResponse,
 } from 'node:http';
-import { resolve } from 'node:path';
+import { homedir } from 'node:os';
+import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   exportPublicKeyPem,
@@ -596,7 +597,7 @@ export function resolveServerConfig(
   if (!Number.isInteger(rateLimitWindowMs) || rateLimitWindowMs <= 0) {
     throw new Error(`LICENSE_RATE_LIMIT_WINDOW_MS 无效: ${rateLimitWindowRaw}`);
   }
-  const defaultKeyPath = fileURLToPath(new URL('../keys/private.pem', import.meta.url));
+  const defaultKeyPath = join(homedir(), '.config', 'mdleaf', 'license-keys', 'private.pem');
   const privateKeyPath = env.LICENSE_PRIVATE_KEY_PATH
     ? resolve(cwd, env.LICENSE_PRIVATE_KEY_PATH)
     : defaultKeyPath;

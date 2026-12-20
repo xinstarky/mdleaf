@@ -38,6 +38,23 @@ describe('createZip', () => {
     expect(crc32(new Uint8Array(0))).toBe(0);
   });
 
+  it('拒绝超出 ZIP 格式上限的条目数与名称长度', () => {
+    expect(() =>
+      createZip([
+        {
+          name: 'a'.repeat(65536),
+          data: new Uint8Array(0),
+        },
+      ]),
+    ).toThrow();
+    expect(() => createZip([{ name: '', data: new Uint8Array(0) }])).toThrow();
+    const tooMany = Array.from({ length: 65536 }, (_, index) => ({
+      name: `f${String(index)}`,
+      data: new Uint8Array(0),
+    }));
+    expect(() => createZip(tooMany)).toThrow();
+  });
+
   it('写入本地头、中央目录与 EOCD 签名，条目顺序与内容保持不变', () => {
     const entries = [
       { name: 'mimetype', data: new TextEncoder().encode('application/epub+zip') },

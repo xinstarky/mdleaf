@@ -41,11 +41,23 @@ function writeU32(view: DataView, offset: number, value: number): void {
   view.setUint32(offset, value >>> 0, true);
 }
 
+const MAX_ZIP_ENTRIES = 0xffff;
+const MAX_ZIP_BYTES = 0xfffffffe;
+
 /** 用 STORE（不压缩）写入标准 ZIP，条目顺序与传入顺序一致。 */
 export function createZip(entries: readonly ZipEntry[]): Uint8Array {
+  if (entries.length > MAX_ZIP_ENTRIES) {
+    throw new Error(`ZIP 条目数超过上限 ${MAX_ZIP_ENTRIES}`);
+  }
   const prepared = entries.map((entry) => {
     const name = encoder.encode(entry.name);
+    if (name.length === 0 || name.length > 0xffff) {
+      throw new Error('ZIP 条目名称长度无效');
+    }
     const data = entry.data;
+    if (data.length > MAX_ZIP_BYTES) {
+      throw new Error('ZIP 条目内容超过 4GB 上限');
+    }
     return { name, data, crc: crc32(data), offset: 0 };
   });
 
@@ -60,6 +72,9 @@ export function createZip(entries: readonly ZipEntry[]): Uint8Array {
   }
 
   const total = localSize + centralSize + 22;
+  if (total > MAX_ZIP_BYTES) {
+    throw new Error('ZIP 文件超过 4GB 上限');
+  }
   const output = new Uint8Array(total);
   const view = new DataView(output.buffer);
 
