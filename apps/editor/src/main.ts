@@ -407,6 +407,7 @@ import {
   updateProgress,
   updateProgressFill,
   updateProgressText,
+  updateStatusCard,
   updateStatusNote,
   viewButtons,
   windowClose,
@@ -569,7 +570,7 @@ import {
 import {
   APP_VERSION,
   createUpdateManager,
-  formatReleaseNotes,
+  parseReleaseNotes,
   UPDATE_FEED_URL,
   type UpdateAsset,
   type UpdateCheckResult,
@@ -721,6 +722,56 @@ function syncUpdateProgress(): void {
       });
 }
 
+function appendReleaseInline(parent: HTMLElement, text: string): void {
+  const tokenPattern = /(\*\*[^*]+\*\*|`[^`]+`|\[[^\]]+\]\([^)]+\))/gu;
+  let last = 0;
+  for (const match of text.matchAll(tokenPattern)) {
+    const index = match.index ?? 0;
+    if (index > last) parent.append(text.slice(last, index));
+    const token = match[0];
+    if (token.startsWith('**') && token.endsWith('**')) {
+      const strong = document.createElement('strong');
+      appendReleaseInline(strong, token.slice(2, -2));
+      parent.append(strong);
+    } else if (token.startsWith('`') && token.endsWith('`')) {
+      const code = document.createElement('code');
+      code.textContent = token.slice(1, -1);
+      parent.append(code);
+    } else {
+      const link = /^\[([^\]]+)\]\(([^)]+)\)$/u.exec(token);
+      parent.append(link === null ? token : `${link[1] ?? ''} (${link[2] ?? ''})`);
+    }
+    last = index + token.length;
+  }
+  if (last < text.length) parent.append(text.slice(last));
+}
+
+function renderReleaseNotes(container: HTMLElement, markdown: string): void {
+  container.replaceChildren();
+  for (const block of parseReleaseNotes(markdown)) {
+    if (block.kind === 'heading') {
+      const heading = document.createElement('h5');
+      heading.className = 'update-notes-heading';
+      appendReleaseInline(heading, block.text);
+      container.append(heading);
+    } else if (block.kind === 'list') {
+      const list = document.createElement('ul');
+      list.className = 'update-notes-list';
+      for (const item of block.items) {
+        const entry = document.createElement('li');
+        appendReleaseInline(entry, item);
+        list.append(entry);
+      }
+      container.append(list);
+    } else {
+      const paragraph = document.createElement('p');
+      paragraph.className = 'update-notes-paragraph';
+      appendReleaseInline(paragraph, block.text);
+      container.append(paragraph);
+    }
+  }
+}
+
 function syncUpdateUI(): void {
   const available = updateManager.getAvailableUpdate();
   const desktop = inDesktop();
@@ -753,9 +804,12 @@ function syncUpdateUI(): void {
   }
   updateStatusNote.textContent = note;
   updateStatusNote.dataset.state = tone;
+  updateStatusCard.dataset.state = tone;
+  const showInstall = desktop && available !== null;
   updateCheckButton.disabled = updateChecking || busy;
   updateCheckButton.textContent = updateChecking ? t('检查中…') : t('检查更新');
-  updateInstallButton.hidden = !desktop || available === null;
+  updateCheckButton.classList.toggle('primary', !showInstall);
+  updateInstallButton.hidden = !showInstall;
   updateInstallButton.disabled = busy || updateChecking;
   updateInstallButton.textContent = updateDownloading
     ? t('下载中…')
@@ -776,11 +830,10 @@ function syncUpdateUI(): void {
     if (available.portable !== undefined) {
       updatePortableButton.textContent = updateDownloadLabel(t('下载便携版'), available.portable);
     }
-    const notes = formatReleaseNotes(available.notes);
-    updateNotes.textContent = notes;
-    updateNotesWrap.hidden = notes === '';
+    renderReleaseNotes(updateNotes, available.notes);
+    updateNotesWrap.hidden = updateNotes.childElementCount === 0;
   } else {
-    updateNotes.textContent = '';
+    updateNotes.replaceChildren();
     updateNotesWrap.hidden = true;
   }
   const showBanner = available !== null && !updateManager.isDismissed(available.version);

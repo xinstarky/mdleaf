@@ -4,6 +4,7 @@ import {
   createUpdateManager,
   formatReleaseNotes,
   isNewerVersion,
+  parseReleaseNotes,
   parseUpdateManifest,
   UPDATE_CHECK_INTERVAL_MS,
   type UpdateFetch,
@@ -240,6 +241,22 @@ describe('更新说明格式化', () => {
     expect(text).toBe(
       '修复与优化\n\n• 分栏滚动：对齐锚点\n• 使用 pnpm ship 发布\n\n详情 (https://example.com)',
     );
+  });
+
+  it('把更新说明解析为标题、段落与列表块', () => {
+    expect(
+      parseReleaseNotes(
+        '首个正式版本说明\n\n### 更新与发布\n\n- **版本更新检查**：支持检查\n- 使用 `pnpm ship` 发布\n\n收尾段落',
+      ),
+    ).toEqual([
+      { kind: 'paragraph', text: '首个正式版本说明' },
+      { kind: 'heading', text: '更新与发布' },
+      {
+        kind: 'list',
+        items: ['**版本更新检查**：支持检查', '使用 `pnpm ship` 发布'],
+      },
+      { kind: 'paragraph', text: '收尾段落' },
+    ]);
   });
 });
 

@@ -410,6 +410,7 @@ export const updateBannerDownload: HTMLButtonElement =
   byId<HTMLButtonElement>('update-banner-download');
 export const updateBannerIgnore: HTMLButtonElement =
   byId<HTMLButtonElement>('update-banner-ignore');
+export const updateStatusCard: HTMLDivElement = byId<HTMLDivElement>('update-status-card');
 export const updateCurrentVersion: HTMLParagraphElement =
   byId<HTMLParagraphElement>('update-current-version');
 export const updateStatusNote: HTMLParagraphElement =
@@ -427,4 +428,4 @@ export const updateProgressFill: HTMLSpanElement = byId<HTMLSpanElement>('update
 export const updateProgressText: HTMLParagraphElement =
   byId<HTMLParagraphElement>('update-progress-text');
 export const updateNotesWrap: HTMLDivElement = byId<HTMLDivElement>('update-notes-wrap');
-export const updateNotes: HTMLPreElement = byId<HTMLPreElement>('update-notes');
+export const updateNotes: HTMLDivElement = byId<HTMLDivElement>('update-notes');

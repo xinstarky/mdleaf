@@ -844,12 +844,14 @@
           <section class="settings-panel" role="tabpanel" id="settings-panel-update" aria-labelledby="settings-tab-update" data-settings-panel="update" hidden>
             <section class="setting-group">
               <h3>版本更新</h3>
-              <div class="license-status update-status">
-                <p id="update-current-version" class="license-status-text"></p>
-                <p id="update-status-note" class="license-status-note"></p>
-                <p id="update-last-checked" class="license-status-meta"></p>
+              <div id="update-status-card" class="license-status update-status">
+                <div class="update-status-head">
+                  <p id="update-current-version" class="license-status-text update-version"></p>
+                  <p id="update-status-note" class="license-status-note update-status-pill"></p>
+                </div>
+                <p id="update-last-checked" class="license-status-meta update-last-checked"></p>
               </div>
-              <label class="switch-row">
+              <label class="switch-row update-switch-row">
                 <span class="switch-copy"><strong>自动检查更新</strong><small>启动时及每 24 小时最多检查一次新版本，仅读取版本信息，不会自动下载或安装</small></span>
                 <input type="checkbox" data-setting="checkUpdates" />
                 <span class="switch" aria-hidden="true"></span>
@@ -861,14 +863,14 @@
                 <button type="button" id="update-portable" class="btn ghost" hidden>下载便携版</button>
                 <button type="button" id="update-dismiss" class="btn ghost" hidden>忽略此版本</button>
               </div>
-              <p id="update-message" class="license-message" role="status" hidden></p>
+              <p id="update-message" class="license-message update-message" role="status" hidden></p>
               <div id="update-progress" class="update-progress" hidden>
                 <div class="update-progress-track"><span id="update-progress-fill" class="update-progress-fill"></span></div>
                 <p id="update-progress-text" class="update-progress-text"></p>
               </div>
               <div id="update-notes-wrap" class="update-notes-wrap" hidden>
                 <h4 class="update-notes-title">更新内容</h4>
-                <pre id="update-notes" class="update-notes"></pre>
+                <div id="update-notes" class="update-notes"></div>
               </div>
             </section>
           </section>

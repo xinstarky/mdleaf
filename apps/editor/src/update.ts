@@ -281,6 +281,64 @@ export function formatReleaseNotes(markdown: string): string {
     .trim();
 }
 
+export type ReleaseNoteBlock =
+  | { readonly kind: 'heading'; readonly text: string }
+  | { readonly kind: 'paragraph'; readonly text: string }
+  | { readonly kind: 'list'; readonly items: readonly string[] };
+
+/**
+ * 把 CHANGELOG 风格的 Markdown 更新说明解析为结构化块（标题 / 段落 / 列表），
+ * 供设置面板渲染排版友好的内容；行内样式标记保留，由调用方按纯文本安全渲染。
+ */
+export function parseReleaseNotes(markdown: string): ReleaseNoteBlock[] {
+  const blocks: ReleaseNoteBlock[] = [];
+  let paragraphs: string[] = [];
+  let listItems: string[] = [];
+
+  const flushParagraphs = (): void => {
+    if (paragraphs.length === 0) return;
+    blocks.push({ kind: 'paragraph', text: paragraphs.join(' ') });
+    paragraphs = [];
+  };
+  const flushList = (): void => {
+    if (listItems.length === 0) return;
+    blocks.push({ kind: 'list', items: [...listItems] });
+    listItems = [];
+  };
+
+  for (const rawLine of markdown.split(/\r?\n/u)) {
+    const line = rawLine.trim();
+    if (line === '') {
+      flushParagraphs();
+      flushList();
+      continue;
+    }
+    const heading = /^#{1,6}\s+(.+?)\s*#*$/u.exec(line);
+    if (heading !== null) {
+      flushParagraphs();
+      flushList();
+      blocks.push({ kind: 'heading', text: heading[1] ?? '' });
+      continue;
+    }
+    const bullet = /^[-*+]\s+(.+)$/u.exec(line);
+    if (bullet !== null) {
+      flushParagraphs();
+      listItems.push(bullet[1] ?? '');
+      continue;
+    }
+    if (listItems.length > 0) {
+      const last = listItems.length - 1;
+      listItems[last] = `${listItems[last] ?? ''} ${line}`;
+      continue;
+    }
+    flushList();
+    paragraphs.push(line);
+  }
+  flushParagraphs();
+  flushList();
+  return blocks;
+}
+
 function loadPersisted(storage: UpdateStorage, feedUrl: string): PersistedUpdateState {
   const fallback: PersistedUpdateState = {
     lastCheckedAt: 0,
