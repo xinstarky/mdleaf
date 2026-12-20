@@ -9,7 +9,7 @@
  * 默认:
  *   - 私钥写入 ~/.config/mdleaf/license-keys/private.pem（权限 0600），公钥写入同目录 public.pem；
  *   - 拒绝把密钥写进仓库目录内（与更新签名私钥保持一致），避免随仓库/备份外泄；
- *   - --sync-client 将公钥写入 apps/editor/src/license/license-config.ts 的 LICENSE_PUBLIC_KEY 常量。
+ *   - --sync-client 将公钥写入 apps/editor/src/license/license-config.ts 的 PRODUCTION_LICENSE_PUBLIC_KEY 常量（兼容旧版 LICENSE_PUBLIC_KEY 常量）。
  *   - 若私钥已存在且未传 --force：单独运行时拒绝覆盖；带 --sync-client 时使用现有私钥同步公钥。
  */
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
@@ -37,7 +37,7 @@ const USAGE = `Mdleaf 授权签名密钥生成工具
 
 选项:
   --force              私钥已存在时覆盖重新生成（会令旧公钥签发的令牌全部失效）
-  --sync-client        将公钥写入客户端配置文件的 LICENSE_PUBLIC_KEY 常量
+  --sync-client        将公钥写入客户端配置文件的 PRODUCTION_LICENSE_PUBLIC_KEY 常量（兼容旧版 LICENSE_PUBLIC_KEY）
   --keys-dir <dir>     密钥输出目录（默认 ~/.config/mdleaf/license-keys，禁止位于仓库内）
   --config <path>      客户端配置文件路径（默认 apps/editor/src/license/license-config.ts）
   -h, --help           显示本帮助
@@ -103,7 +103,7 @@ function main() {
     );
   }
 
-  console.log('\nSPKI 公钥 PEM（需配置到客户端 LICENSE_PUBLIC_KEY）：\n');
+  console.log('\nSPKI 公钥 PEM（需配置到客户端 PRODUCTION_LICENSE_PUBLIC_KEY）：\n');
   console.log(publicKeyPem);
 
   if (!syncClient) return;
@@ -111,21 +111,48 @@ function main() {
   const configPath = resolve(process.cwd(), values.config ?? defaultConfigPath);
   if (!existsSync(configPath)) {
     console.log(
-      `提示: 未找到客户端配置文件 ${configPath}，未写入公钥。请手动将上面的公钥填入 LICENSE_PUBLIC_KEY，或待该文件创建后重新运行 --sync-client。`,
+      `提示: 未找到客户端配置文件 ${configPath}，未写入公钥。请手动将上面的公钥填入 PRODUCTION_LICENSE_PUBLIC_KEY（旧格式为 LICENSE_PUBLIC_KEY），或待该文件创建后重新运行 --sync-client。`,
     );
     return;
   }
   const source = readFileSync(configPath, 'utf8');
-  const pattern =
-    /^export const LICENSE_PUBLIC_KEY\s*=\s*(?:'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"|`(?:[^`\\]|\\.)*`)\s*;\s*$/m;
-  if (!pattern.test(source)) {
+  // 客户端配置中的公钥常量既可能是多行写法（= 后换行缩进字面量），也可能是单行写法；
+  // 匹配到后统一用 JSON.stringify 生成单行字符串字面量写回，其余内容保持不变。
+  const literal = '(?:\'(?:[^\'\\\\]|\\\\.)*\'|"(?:[^"\\\\]|\\\\.)*"|`(?:[^`\\\\]|\\\\.)*`)';
+  const assignmentTail = `[ \\t]*=[ \\t]*(?:\\r?\\n[ \\t]*)?${literal}[ \\t]*;[ \\t]*\\r?$`;
+  const candidates = [
+    {
+      pattern: new RegExp(
+        `^([ \\t]*)const[ \\t]+PRODUCTION_LICENSE_PUBLIC_KEY${assignmentTail}`,
+        'm',
+      ),
+      replacement: (indent) =>
+        `${indent}const PRODUCTION_LICENSE_PUBLIC_KEY = ${JSON.stringify(publicKeyPem)};`,
+    },
+    {
+      pattern: new RegExp(
+        `^([ \\t]*)export[ \\t]+const[ \\t]+LICENSE_PUBLIC_KEY${assignmentTail}`,
+        'm',
+      ),
+      replacement: (indent) =>
+        `${indent}export const LICENSE_PUBLIC_KEY = ${JSON.stringify(publicKeyPem)};`,
+    },
+  ];
+  let updated = null;
+  for (const candidate of candidates) {
+    if (candidate.pattern.test(source)) {
+      updated = source.replace(candidate.pattern, (_match, indent) =>
+        candidate.replacement(String(indent)),
+      );
+      break;
+    }
+  }
+  if (updated === null) {
     console.error(
-      `错误: 在 ${configPath} 中未找到 "export const LICENSE_PUBLIC_KEY = ...;" 行，未修改文件。`,
+      `错误: 在 ${configPath} 中未找到 "const PRODUCTION_LICENSE_PUBLIC_KEY = <字符串字面量>;"（或旧格式 "export const LICENSE_PUBLIC_KEY = <字符串字面量>;"）行，未修改文件。`,
     );
     process.exit(1);
   }
-  const replacement = `export const LICENSE_PUBLIC_KEY = ${JSON.stringify(publicKeyPem)};`;
-  const updated = source.replace(pattern, () => replacement);
   writeFileSync(configPath, updated, 'utf8');
   console.log(`已同步公钥到 ${configPath}`);
 }

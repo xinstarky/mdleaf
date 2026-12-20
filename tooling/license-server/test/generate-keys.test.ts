@@ -27,10 +27,26 @@ function runScript(args: string[]): { status: number | null; stdout: string; std
 
 const CONFIG_WITH_KEY = [
   "export const LICENSE_API_URL = 'http://127.0.0.1:8787';",
+  '/** 生产授权公钥 */',
+  'const PRODUCTION_LICENSE_PUBLIC_KEY =',
+  "  '-----BEGIN PUBLIC KEY-----\\nOLD\\n-----END PUBLIC KEY-----\\n';",
+  "const LICENSE_PUBLIC_KEY_OVERRIDE: string = '';",
+  'export const LICENSE_PUBLIC_KEY: string = PRODUCTION_LICENSE_PUBLIC_KEY;',
+  'export const TRIAL_DAYS = 14;',
+  '',
+].join('\n');
+
+const LEGACY_CONFIG_WITH_KEY = [
+  "export const LICENSE_API_URL = 'http://127.0.0.1:8787';",
   "export const LICENSE_PUBLIC_KEY = '';",
   'export const TRIAL_DAYS = 14;',
   '',
 ].join('\n');
+
+const realLicenseConfigPath = resolve(
+  dirname(fileURLToPath(import.meta.url)),
+  '../../../apps/editor/src/license/license-config.ts',
+);
 
 describe('generate-keys.mjs', () => {
   it('生成密钥到指定目录并打印 SPKI 公钥 PEM', () => {
@@ -78,7 +94,7 @@ describe('generate-keys.mjs', () => {
     expect(forced.stdout).toContain('已重新生成密钥对');
   });
 
-  it('--sync-client 将公钥写入 LICENSE_PUBLIC_KEY 常量', () => {
+  it('--sync-client 将公钥写入 PRODUCTION_LICENSE_PUBLIC_KEY 常量并保持幂等', () => {
     const keysDir = join(tempDir, 'keys');
     const configPath = join(tempDir, 'license-config.ts');
     writeFileSync(configPath, CONFIG_WITH_KEY, 'utf8');
@@ -89,18 +105,68 @@ describe('generate-keys.mjs', () => {
     const publicPem = readFileSync(join(keysDir, 'public.pem'), 'utf8');
     const updated = readFileSync(configPath, 'utf8');
     expect(updated).toContain("export const LICENSE_API_URL = 'http://127.0.0.1:8787';");
+    expect(updated).toContain('/** 生产授权公钥 */');
+    expect(updated).toContain("const LICENSE_PUBLIC_KEY_OVERRIDE: string = '';");
+    expect(updated).toContain(
+      'export const LICENSE_PUBLIC_KEY: string = PRODUCTION_LICENSE_PUBLIC_KEY;',
+    );
     expect(updated).toContain('export const TRIAL_DAYS = 14;');
-    expect(updated).not.toContain("LICENSE_PUBLIC_KEY = '';");
-    const match = updated.match(/^export const LICENSE_PUBLIC_KEY = (".*");$/m);
+    expect(updated).not.toContain('OLD');
+    expect(updated).not.toContain('\n-----BEGIN'); // 应为 JSON 字符串化后的单行常量
+    const match = updated.match(/^const PRODUCTION_LICENSE_PUBLIC_KEY = (".*");$/m);
     expect(match).not.toBeNull();
     expect(JSON.parse(match![1]!)).toBe(publicPem);
-    expect(updated).not.toContain('\n-----BEGIN'); // 应为 JSON 字符串化后的单行常量
 
     // 再次运行使用现有私钥并保持幂等
     const again = runScript(['--keys-dir', keysDir, '--sync-client', '--config', configPath]);
     expect(again.status).toBe(0);
     expect(again.stdout).toContain('使用现有密钥');
     expect(readFileSync(configPath, 'utf8')).toBe(updated);
+  });
+
+  it('--sync-client 兼容旧版 export const LICENSE_PUBLIC_KEY 常量', () => {
+    const keysDir = join(tempDir, 'keys');
+    const configPath = join(tempDir, 'license-config.ts');
+    writeFileSync(configPath, LEGACY_CONFIG_WITH_KEY, 'utf8');
+
+    const result = runScript(['--keys-dir', keysDir, '--sync-client', '--config', configPath]);
+    expect(result.status).toBe(0);
+    const publicPem = readFileSync(join(keysDir, 'public.pem'), 'utf8');
+    const updated = readFileSync(configPath, 'utf8');
+    expect(updated).not.toContain("LICENSE_PUBLIC_KEY = '';");
+    const match = updated.match(/^export const LICENSE_PUBLIC_KEY = (".*");$/m);
+    expect(match).not.toBeNull();
+    expect(JSON.parse(match![1]!)).toBe(publicPem);
+    expect(updated).toContain('export const TRIAL_DAYS = 14;');
+  });
+
+  it('--sync-client 可对真实 license-config.ts 的临时拷贝幂等写入', () => {
+    const keysDir = join(tempDir, 'keys');
+    const configPath = join(tempDir, 'license-config.ts');
+    const realSource = readFileSync(realLicenseConfigPath, 'utf8');
+    writeFileSync(configPath, realSource, 'utf8');
+
+    const result = runScript(['--keys-dir', keysDir, '--sync-client', '--config', configPath]);
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain('已同步公钥');
+    const publicPem = readFileSync(join(keysDir, 'public.pem'), 'utf8');
+    const updated = readFileSync(configPath, 'utf8');
+    const match = updated.match(/^const PRODUCTION_LICENSE_PUBLIC_KEY = (".*");$/m);
+    expect(match).not.toBeNull();
+    expect(JSON.parse(match![1]!)).toBe(publicPem);
+    expect(updated).not.toContain('\n-----BEGIN');
+    expect(updated).toContain('declare const __MDLEAF_LICENSE_PUBLIC_KEY__: string | undefined;');
+    expect(updated).toContain(
+      'export const LICENSE_PUBLIC_KEY: string = BUILD_LICENSE_PUBLIC_KEY;',
+    );
+    expect(updated).toContain('export const TRIAL_DAYS = 14;');
+    expect(updated).toContain('export const MAX_DEVICES = 2;');
+
+    const again = runScript(['--keys-dir', keysDir, '--sync-client', '--config', configPath]);
+    expect(again.status).toBe(0);
+    expect(readFileSync(configPath, 'utf8')).toBe(updated);
+    // 真实仓库文件保持未修改
+    expect(readFileSync(realLicenseConfigPath, 'utf8')).toBe(realSource);
   });
 
   it('配置文件不存在时 --sync-client 只提示不报错', () => {
@@ -113,14 +179,16 @@ describe('generate-keys.mjs', () => {
     expect(existsSync(missingConfig)).toBe(false);
   });
 
-  it('配置文件缺少 LICENSE_PUBLIC_KEY 行时报错且不修改文件', () => {
+  it('配置文件缺少公钥常量行时报错且不修改文件', () => {
     const keysDir = join(tempDir, 'keys');
     const configPath = join(tempDir, 'license-config.ts');
     const original = "export const LICENSE_API_URL = 'http://127.0.0.1:8787';\n";
     writeFileSync(configPath, original, 'utf8');
     const result = runScript(['--keys-dir', keysDir, '--sync-client', '--config', configPath]);
     expect(result.status).toBe(1);
-    expect(result.stderr).toContain('未找到 "export const LICENSE_PUBLIC_KEY = ...;" 行');
+    expect(result.stderr).toContain('未找到');
+    expect(result.stderr).toContain('const PRODUCTION_LICENSE_PUBLIC_KEY = <字符串字面量>;');
+    expect(result.stderr).toContain('export const LICENSE_PUBLIC_KEY = <字符串字面量>;');
     expect(readFileSync(configPath, 'utf8')).toBe(original);
   });
 });

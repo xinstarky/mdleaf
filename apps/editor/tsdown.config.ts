@@ -97,6 +97,22 @@ function resolveUpdatePublicKey(): string {
   return pem;
 }
 
+/**
+ * 授权验签公钥覆盖：默认不覆盖（沿用 apps/editor/src/license/license-config.ts 内置的生产公钥）；
+ * 仅 MDLEAF_E2E=1 的测试构建允许通过 MDLEAF_LICENSE_PUBLIC_KEY 注入测试公钥。
+ */
+function resolveLicensePublicKeyOverride(): string {
+  const override = (process.env.MDLEAF_LICENSE_PUBLIC_KEY ?? '').trim();
+  if (override === '') return '';
+  if (process.env.MDLEAF_E2E !== '1') {
+    throw new Error('MDLEAF_LICENSE_PUBLIC_KEY 仅允许在 MDLEAF_E2E=1 的测试构建中使用');
+  }
+  if (!override.includes('-----BEGIN PUBLIC KEY-----')) {
+    throw new Error('MDLEAF_LICENSE_PUBLIC_KEY 不是合法的 SPKI 公钥 PEM');
+  }
+  return override;
+}
+
 const licenseApiUrl = resolveLicenseApiUrl();
 
 export default defineConfig({
@@ -112,6 +128,7 @@ export default defineConfig({
   target: 'es2022',
   define: {
     __MDLEAF_LICENSE_API_URL__: JSON.stringify(licenseApiUrl),
+    __MDLEAF_LICENSE_PUBLIC_KEY__: JSON.stringify(resolveLicensePublicKeyOverride()),
     __MDLEAF_UPDATE_API_URL__: JSON.stringify(resolveUpdateApiUrl(licenseApiUrl)),
     __MDLEAF_UPDATE_PUBLIC_KEY__: JSON.stringify(resolveUpdatePublicKey()),
     __MDLEAF_APP_VERSION__: JSON.stringify(resolveAppVersion()),

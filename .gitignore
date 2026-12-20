@@ -5,6 +5,8 @@ node_modules/
 dist/
 target/
 *.tsbuildinfo
+# 测试授权环境桌面端构建产物（本地测试构建，不入库）
+/mdleaf-test/
 
 # Standalone launcher
 /mdleaf.exe
