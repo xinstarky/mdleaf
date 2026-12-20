@@ -19,6 +19,7 @@ import { fileURLToPath } from 'node:url';
 import { isDirectRun } from '../src/direct-run.ts';
 import { generateLicenseKey, hashLicenseKey, isValidEmail, normalizeEmail } from '../src/keys.ts';
 import { type DeviceRecord, LicenseStore, MAX_DEVICES } from '../src/store.ts';
+import { hashPassword, isValidPassword, verifyPassword } from './password.ts';
 
 const DEFAULT_HOST: string = '127.0.0.1';
 const DEFAULT_PORT: number = 8791;
@@ -60,7 +61,8 @@ const SHOP_SCHEMA_SQL: string = `
 CREATE TABLE IF NOT EXISTS shop_customers (
   id TEXT PRIMARY KEY,
   email TEXT UNIQUE NOT NULL,
-  created_at TEXT NOT NULL
+  created_at TEXT NOT NULL,
+  password_hash TEXT
 );
 CREATE TABLE IF NOT EXISTS shop_sessions (
   token_hash TEXT PRIMARY KEY,
@@ -139,6 +141,7 @@ interface ShopCustomerRow {
   id: string;
   email: string;
   created_at: string;
+  password_hash: string | null;
 }
 
 interface ShopOrderRow {
@@ -294,6 +297,45 @@ function isNonEmptyString(value: unknown): value is string {
   return typeof value === 'string' && value.trim().length > 0;
 }
 
+const SHOP_EMAIL_LOCAL_RE = /^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+$/;
+const SHOP_EMAIL_LABEL_RE = /^[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?$/;
+const SHOP_EMAIL_TLD_RE = /^[A-Za-z]{2,}$/;
+const SHOP_EMAIL_PUNYCODE_TLD_RE = /^xn--[A-Za-z0-9-]+$/;
+function hasWhitespaceOrControlChar(value: string): boolean {
+  for (const char of value) {
+    const code = char.codePointAt(0)!;
+    if (code <= 0x1f || code === 0x7f) return true;
+    if (/\s/.test(char)) return true;
+  }
+  return false;
+}
+
+/** 商店注册/登录专用的严格邮箱格式校验（不影响 license-server 全局 isValidEmail）。 */
+function isValidShopEmail(raw: unknown): raw is string {
+  if (typeof raw !== 'string') return false;
+  const trimmed = raw.trim();
+  if (trimmed.length === 0) return false;
+  if (hasWhitespaceOrControlChar(trimmed)) return false;
+  const normalized = normalizeEmail(raw);
+  if (normalized.length < 1 || normalized.length > 254) return false;
+  const atIndex = normalized.indexOf('@');
+  if (atIndex <= 0 || atIndex !== normalized.lastIndexOf('@')) return false;
+  const local = normalized.slice(0, atIndex);
+  const domain = normalized.slice(atIndex + 1);
+  if (local.length < 1 || local.length > 64) return false;
+  if (!SHOP_EMAIL_LOCAL_RE.test(local)) return false;
+  if (local.startsWith('.') || local.endsWith('.') || local.includes('..')) return false;
+  const labels = domain.split('.');
+  if (labels.length < 2) return false;
+  for (const label of labels) {
+    if (label.length < 1 || label.length > 63) return false;
+    if (!SHOP_EMAIL_LABEL_RE.test(label)) return false;
+  }
+  const tld = labels[labels.length - 1]!;
+  if (!SHOP_EMAIL_TLD_RE.test(tld) && !SHOP_EMAIL_PUNYCODE_TLD_RE.test(tld)) return false;
+  return true;
+}
+
 function parseOptionalUrl(raw: string): string {
   let parsed: URL;
   try {
@@ -431,6 +473,15 @@ export async function createShopServer(options: ShopServerOptions): Promise<Shop
     shopDb.exec('PRAGMA journal_mode = WAL;');
   }
   shopDb.exec(SHOP_SCHEMA_SQL);
+  // 旧库兼容迁移：缺少 password_hash 列时追加（幂等，不修改现有数据）
+  const customerColumns = shopDb
+    .prepare('PRAGMA table_info(shop_customers)')
+    .all() as unknown as Array<{
+    name: string;
+  }>;
+  if (!customerColumns.some((column) => column.name === 'password_hash')) {
+    shopDb.exec('ALTER TABLE shop_customers ADD COLUMN password_hash TEXT');
+  }
   const licenseStore = new LicenseStore(options.licenseDbPath);
 
   const sessionCookie = (token: string): string => {
@@ -539,50 +590,116 @@ export async function createShopServer(options: ShopServerOptions): Promise<Shop
       sendError(res, 400, parsedBody.code, parsedBody.message);
       return;
     }
-    if (!isNonEmptyString(parsedBody.body.email)) {
-      sendError(res, 400, 'invalid_request', '缺少或无效的 email');
+    const body = parsedBody.body;
+    const mode = body.mode;
+    if (mode !== 'register' && mode !== 'login') {
+      sendError(res, 400, 'invalid_request', 'mode 必须为 register 或 login');
       return;
     }
-    if (!isValidEmail(parsedBody.body.email)) {
-      sendError(res, 400, 'invalid_request', 'email 格式不正确');
+    if (!isValidPassword(body.password)) {
+      sendError(res, 400, 'invalid_request', '密码长度需为 8–128 个字符');
       return;
     }
-    const email = normalizeEmail(parsedBody.body.email);
+    if (!isValidShopEmail(body.email)) {
+      sendError(res, 400, 'invalid_request', '邮箱格式不正确');
+      return;
+    }
+    const password = body.password;
+    const email = normalizeEmail(body.email);
     const nowMs = now();
     const nowIso = new Date(nowMs).toISOString();
-    let customer = shopDb
-      .prepare('SELECT id, email, created_at FROM shop_customers WHERE email = ?')
-      .get(email) as ShopCustomerRow | undefined;
-    let registered = false;
-    if (!customer) {
+
+    const findCustomerByEmail = (): ShopCustomerRow | undefined =>
+      shopDb
+        .prepare('SELECT id, email, created_at, password_hash FROM shop_customers WHERE email = ?')
+        .get(email) as ShopCustomerRow | undefined;
+
+    const createSession = (customer: { id: string; email: string; created_at: string }): void => {
+      const token = randomBytes(32).toString('base64url');
+      const tokenHash = hashSessionToken(token);
+      const expiresAt = new Date(nowMs + SESSION_TTL_MS).toISOString();
+      shopDb.prepare('DELETE FROM shop_sessions WHERE expires_at <= ?').run(nowIso);
+      shopDb
+        .prepare(
+          'INSERT INTO shop_sessions (token_hash, customer_id, email, created_at, expires_at) VALUES (?, ?, ?, ?, ?)',
+        )
+        .run(tokenHash, customer.id, customer.email, nowIso, expiresAt);
+      res.setHeader('Set-Cookie', sessionCookie(token));
+    };
+
+    if (mode === 'register') {
+      if (findCustomerByEmail()) {
+        sendError(res, 409, 'email_taken', '该邮箱已注册，请直接登录');
+        return;
+      }
       const id = `cus_${randomBytes(8).toString('hex')}`;
+      const passwordHash = hashPassword(password);
       try {
         shopDb
-          .prepare('INSERT INTO shop_customers (id, email, created_at) VALUES (?, ?, ?)')
-          .run(id, email, nowIso);
-        registered = true;
-        customer = { id, email, created_at: nowIso };
+          .prepare(
+            'INSERT INTO shop_customers (id, email, created_at, password_hash) VALUES (?, ?, ?, ?)',
+          )
+          .run(id, email, nowIso, passwordHash);
       } catch {
-        // 并发注册同一邮箱时回退为读取已有记录
-        customer = shopDb
-          .prepare('SELECT id, email, created_at FROM shop_customers WHERE email = ?')
-          .get(email) as ShopCustomerRow | undefined;
-        if (!customer) throw new Error('无法创建账号');
+        // 并发注册同一邮箱：不覆盖已有记录，返回已注册
+        if (findCustomerByEmail()) {
+          sendError(res, 409, 'email_taken', '该邮箱已注册，请直接登录');
+          return;
+        }
+        throw new Error('无法创建账号');
       }
+      const customer = { id, email, created_at: nowIso };
+      createSession(customer);
+      sendJson(res, 200, {
+        ok: true,
+        mode: 'register',
+        registered: true,
+        customer: { email: customer.email, createdAt: customer.created_at },
+      });
+      return;
     }
-    const token = randomBytes(32).toString('base64url');
-    const tokenHash = hashSessionToken(token);
-    const expiresAt = new Date(nowMs + SESSION_TTL_MS).toISOString();
-    shopDb.prepare('DELETE FROM shop_sessions WHERE expires_at <= ?').run(nowIso);
-    shopDb
-      .prepare(
-        'INSERT INTO shop_sessions (token_hash, customer_id, email, created_at, expires_at) VALUES (?, ?, ?, ?, ?)',
-      )
-      .run(tokenHash, customer.id, customer.email, nowIso, expiresAt);
-    res.setHeader('Set-Cookie', sessionCookie(token));
+
+    const customer = findCustomerByEmail();
+    if (!customer) {
+      // 不区分“邮箱不存在”与“密码错误”，避免账号枚举
+      sendError(res, 401, 'invalid_credentials', '邮箱或密码不正确');
+      return;
+    }
+    let passwordSet = false;
+    if (customer.password_hash === null) {
+      // 旧免密账号迁移：首次登录时以本次密码作为账号密码
+      const passwordHash = hashPassword(password);
+      const result = shopDb
+        .prepare(
+          'UPDATE shop_customers SET password_hash = ? WHERE id = ? AND password_hash IS NULL',
+        )
+        .run(passwordHash, customer.id);
+      if (Number(result.changes) > 0) {
+        passwordSet = true;
+      } else {
+        // 并发已被设置：重新校验本次密码
+        const fresh = shopDb
+          .prepare('SELECT id, email, created_at, password_hash FROM shop_customers WHERE id = ?')
+          .get(customer.id) as ShopCustomerRow | undefined;
+        if (
+          !fresh ||
+          fresh.password_hash === null ||
+          !verifyPassword(password, fresh.password_hash)
+        ) {
+          sendError(res, 401, 'invalid_credentials', '邮箱或密码不正确');
+          return;
+        }
+      }
+    } else if (!verifyPassword(password, customer.password_hash)) {
+      sendError(res, 401, 'invalid_credentials', '邮箱或密码不正确');
+      return;
+    }
+    createSession(customer);
     sendJson(res, 200, {
       ok: true,
-      registered,
+      mode: 'login',
+      registered: false,
+      passwordSet,
       customer: { email: customer.email, createdAt: customer.created_at },
     });
   };

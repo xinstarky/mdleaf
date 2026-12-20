@@ -29,8 +29,18 @@ const productNameEl = document.getElementById('product-name');
 const productPriceEl = document.getElementById('product-price');
 
 const authView = document.getElementById('auth-view');
+const authForm = document.getElementById('auth-form');
+const tabRegister = document.getElementById('tab-register');
+const tabLogin = document.getElementById('tab-login');
 const emailInput = document.getElementById('email-input');
-const loginBtn = document.getElementById('login-btn');
+const emailConfirmField = document.getElementById('email-confirm-field');
+const emailConfirmInput = document.getElementById('email-confirm-input');
+const passwordInput = document.getElementById('password-input');
+const passwordConfirmField = document.getElementById('password-confirm-field');
+const passwordConfirmInput = document.getElementById('password-confirm-input');
+const authHintRegister = document.getElementById('auth-hint-register');
+const authHintLogin = document.getElementById('auth-hint-login');
+const authSubmitBtn = document.getElementById('auth-submit-btn');
 const authError = document.getElementById('auth-error');
 
 const appView = document.getElementById('app-view');
@@ -53,6 +63,7 @@ const devicesEmpty = document.getElementById('devices-empty');
 const devicesList = document.getElementById('devices-list');
 
 const state = {
+  authMode: 'register',
   customer: null,
   orders: [],
   currentOrder: null,
@@ -122,6 +133,53 @@ function describeError(err, fallback) {
   }
   if (err && typeof err.message === 'string' && err.message.length > 0) return err.message;
   return fallback;
+}
+
+// ---------- 邮箱与密码校验（与服务端规则一致） ----------
+const EMAIL_LOCAL_RE = /^[A-Za-z0-9.!#$%&'*+\/=?^_`{|}~-]+$/;
+const EMAIL_LABEL_RE = /^[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?$/;
+const EMAIL_TLD_RE = /^[A-Za-z]{2,}$/;
+const EMAIL_PUNYCODE_TLD_RE = /^xn--[A-Za-z0-9-]+$/;
+const EMAIL_WHITESPACE_CONTROL_RE = /[\s\u0000-\u001f\u007f]/;
+
+function normalizeEmail(value) {
+  return typeof value === 'string' ? value.trim().toLowerCase() : '';
+}
+
+function isValidEmail(value) {
+  if (typeof value !== 'string') return false;
+  const trimmed = value.trim();
+  if (trimmed.length === 0) return false;
+  if (EMAIL_WHITESPACE_CONTROL_RE.test(trimmed)) return false;
+  const email = normalizeEmail(value);
+  if (email.length < 1 || email.length > 254) return false;
+  const atIndex = email.indexOf('@');
+  if (atIndex <= 0 || atIndex !== email.lastIndexOf('@')) return false;
+  const local = email.slice(0, atIndex);
+  const domain = email.slice(atIndex + 1);
+  if (local.length < 1 || local.length > 64) return false;
+  if (!EMAIL_LOCAL_RE.test(local)) return false;
+  if (local.startsWith('.') || local.endsWith('.') || local.includes('..')) return false;
+  const labels = domain.split('.');
+  if (labels.length < 2) return false;
+  for (const label of labels) {
+    if (label.length < 1 || label.length > 63) return false;
+    if (!EMAIL_LABEL_RE.test(label)) return false;
+  }
+  const tld = labels[labels.length - 1];
+  if (!EMAIL_TLD_RE.test(tld) && !EMAIL_PUNYCODE_TLD_RE.test(tld)) return false;
+  return true;
+}
+
+function isValidPasswordLength(value) {
+  if (typeof value !== 'string') return false;
+  const length = Array.from(value).length;
+  return length >= 8 && length <= 128;
+}
+
+function setAuthInvalid(input, invalid) {
+  if (invalid) input.setAttribute('aria-invalid', 'true');
+  else input.removeAttribute('aria-invalid');
 }
 
 // ---------- API 请求 ----------
@@ -254,6 +312,7 @@ function handleSessionExpired(message) {
   clearDevicesUi();
   renderPurchaseOrder(null);
   showAuthView();
+  setAuthMode('login');
   if (typeof message === 'string' && message.length > 0) setGlobalError(message);
 }
 
@@ -283,28 +342,134 @@ async function restoreSession() {
   }
 }
 
-async function handleLogin() {
-  const email = emailInput.value.trim();
+function setAuthMode(mode) {
+  const nextMode = mode === 'login' ? 'login' : 'register';
+  state.authMode = nextMode;
+  const isRegister = nextMode === 'register';
+  tabRegister.setAttribute('aria-selected', isRegister ? 'true' : 'false');
+  tabLogin.setAttribute('aria-selected', isRegister ? 'false' : 'true');
+  tabRegister.tabIndex = isRegister ? 0 : -1;
+  tabLogin.tabIndex = isRegister ? -1 : 0;
+  emailConfirmField.hidden = !isRegister;
+  passwordConfirmField.hidden = !isRegister;
+  authHintRegister.hidden = !isRegister;
+  authHintLogin.hidden = isRegister;
+  passwordInput.autocomplete = isRegister ? 'new-password' : 'current-password';
+  authSubmitBtn.textContent = isRegister ? '注册并登录' : '登录';
   setAuthError('');
-  if (email.length === 0) {
-    setAuthError('请输入邮箱。');
+  for (const input of [emailInput, emailConfirmInput, passwordInput, passwordConfirmInput]) {
+    setAuthInvalid(input, false);
+  }
+  if (!isRegister) {
+    emailConfirmInput.value = '';
+    passwordConfirmInput.value = '';
+  }
+}
+
+function validateAuthInputs() {
+  for (const input of [emailInput, emailConfirmInput, passwordInput, passwordConfirmInput]) {
+    setAuthInvalid(input, false);
+  }
+  const mode = state.authMode;
+  const rawEmail = emailInput.value.trim();
+  if (rawEmail.length === 0) {
+    setAuthInvalid(emailInput, true);
+    return { message: '请输入邮箱', input: emailInput };
+  }
+  if (!isValidEmail(rawEmail)) {
+    setAuthInvalid(emailInput, true);
+    return { message: '请输入正确的邮箱格式', input: emailInput };
+  }
+  if (mode === 'register') {
+    const confirmRaw = emailConfirmInput.value.trim();
+    if (confirmRaw.length === 0) {
+      setAuthInvalid(emailConfirmInput, true);
+      return { message: '请再次输入邮箱', input: emailConfirmInput };
+    }
+    if (normalizeEmail(confirmRaw) !== normalizeEmail(rawEmail)) {
+      setAuthInvalid(emailConfirmInput, true);
+      return { message: '两次输入的邮箱不一致', input: emailConfirmInput };
+    }
+  }
+  const password = passwordInput.value;
+  if (password.length === 0) {
+    setAuthInvalid(passwordInput, true);
+    return { message: '请输入密码', input: passwordInput };
+  }
+  if (!isValidPasswordLength(password)) {
+    setAuthInvalid(passwordInput, true);
+    return { message: '密码长度需为 8–128 个字符', input: passwordInput };
+  }
+  if (mode === 'register') {
+    const confirmPassword = passwordConfirmInput.value;
+    if (confirmPassword.length === 0) {
+      setAuthInvalid(passwordConfirmInput, true);
+      return { message: '请再次输入密码', input: passwordConfirmInput };
+    }
+    if (confirmPassword !== password) {
+      setAuthInvalid(passwordConfirmInput, true);
+      return { message: '两次输入的密码不一致', input: passwordConfirmInput };
+    }
+  }
+  return { message: '', email: normalizeEmail(rawEmail), password };
+}
+
+async function handleAuthSubmit() {
+  setAuthError('');
+  const validation = validateAuthInputs();
+  if (validation.message.length > 0) {
+    setAuthError(validation.message);
+    if (validation.input) validation.input.focus();
     return;
   }
-  loginBtn.disabled = true;
+  const mode = state.authMode;
+  const email = validation.email;
+  const password = validation.password;
+  authSubmitBtn.disabled = true;
   try {
-    const data = await api(API.session, { method: 'POST', body: { email } });
+    const data = await api(API.session, {
+      method: 'POST',
+      body: { email, password, mode },
+    });
     emailInput.value = data.customer.email;
+    emailConfirmInput.value = '';
+    passwordInput.value = '';
+    passwordConfirmInput.value = '';
     setGlobalError('');
-    setGlobalSuccess(
-      data.registered
-        ? `注册成功，已自动登录：${data.customer.email}`
-        : `登录成功，欢迎回来：${data.customer.email}`,
-    );
+    let successMessage;
+    if (data.mode === 'register' || data.registered === true) {
+      successMessage = `注册成功，已自动登录：${data.customer.email}`;
+    } else if (data.passwordSet === true) {
+      successMessage = `已为老账号设置密码并登录：${data.customer.email}`;
+    } else {
+      successMessage = `登录成功，欢迎回来：${data.customer.email}`;
+    }
+    setGlobalSuccess(successMessage);
     enterApp(data.customer);
   } catch (err) {
-    setAuthError(describeError(err, '登录失败，请稍后重试。'));
+    if (err && err.code === 'email_taken') {
+      setAuthMode('login');
+      emailInput.value = email;
+      passwordInput.value = '';
+      passwordConfirmInput.value = '';
+      setAuthError('该邮箱已注册，请直接登录');
+      return;
+    }
+    if (err && err.code === 'invalid_credentials') {
+      setAuthError('邮箱或密码不正确');
+      return;
+    }
+    if (err && err.code === 'invalid_request') {
+      const message =
+        typeof err.message === 'string' && err.message.length > 0
+          ? err.message
+          : ERROR_MESSAGES.invalid_request;
+      setAuthError(message);
+      return;
+    }
+    setAuthError(describeError(err, mode === 'register' ? '注册失败，请稍后重试。' : '登录失败，请稍后重试。'));
   } finally {
-    loginBtn.disabled = false;
+    authSubmitBtn.disabled = false;
   }
 }
 
@@ -320,6 +485,10 @@ async function handleLogout() {
   const previousEmail = state.customer ? state.customer.email : emailInput.value;
   handleSessionExpired('');
   emailInput.value = previousEmail || '';
+  passwordInput.value = '';
+  emailConfirmInput.value = '';
+  passwordConfirmInput.value = '';
+  setAuthMode('login');
   setGlobalError('');
   setGlobalSuccess('已退出登录。');
 }
@@ -701,15 +870,28 @@ async function loadConfig() {
 }
 
 function bindEvents() {
-  loginBtn.addEventListener('click', () => {
-    void handleLogin();
+  authForm.addEventListener('submit', (event) => {
+    event.preventDefault();
+    void handleAuthSubmit();
   });
-  emailInput.addEventListener('keydown', (event) => {
-    if (event.key === 'Enter') {
-      event.preventDefault();
-      void handleLogin();
-    }
-  });
+
+  const switchTab = (mode) => {
+    setAuthMode(mode);
+    (mode === 'register' ? tabRegister : tabLogin).focus();
+  };
+  tabRegister.addEventListener('click', () => setAuthMode('register'));
+  tabLogin.addEventListener('click', () => setAuthMode('login'));
+  for (const [tab, mode] of [
+    [tabRegister, 'register'],
+    [tabLogin, 'login'],
+  ]) {
+    tab.addEventListener('keydown', (event) => {
+      if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+        event.preventDefault();
+        switchTab(state.authMode === 'register' ? 'login' : 'register');
+      }
+    });
+  }
 
   logoutBtn.addEventListener('click', () => {
     void handleLogout();
@@ -721,6 +903,7 @@ function bindEvents() {
 }
 
 function init() {
+  setAuthMode('register');
   bindEvents();
   void loadConfig();
   void restoreSession();

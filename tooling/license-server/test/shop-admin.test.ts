@@ -16,6 +16,7 @@ const ADMIN_TOKEN = 'shop-admin-token-for-tests-123456';
 const EXPECTED_CSP =
   "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
 const SESSION_COOKIE = 'mdleaf_shop_session';
+const TEST_PASSWORD = '{{SECRET_3m4bq7pf}}';
 // 桌面端提交的 deviceId 为 64 位十六进制本机硬件派生标识，后台应原样返回
 const HARDWARE_DEVICE_ID = '0123456789abcdef'.repeat(4);
 
@@ -127,7 +128,20 @@ function adminHeaders(token: string = ADMIN_TOKEN): Record<string, string> {
 
 async function loginClient(baseUrl: string, email: string): Promise<ShopClient> {
   const client = new ShopClient(baseUrl);
-  const response = await client.postJson('/shop/api/session', { email });
+  let response = await client.postJson('/shop/api/session', {
+    email,
+    password: TEST_PASSWORD,
+    mode: 'register',
+  });
+  if (response.status === 409) {
+    // 同一邮箱已注册（例如两个商店服务共享同一测试库时）：改用登录
+    await response.text();
+    response = await client.postJson('/shop/api/session', {
+      email,
+      password: TEST_PASSWORD,
+      mode: 'login',
+    });
+  }
   expect(response.status).toBe(200);
   await response.text();
   return client;
@@ -533,6 +547,10 @@ describe('GET /shop/api/admin/data 数据与过滤', () => {
     expect(raw).not.toContain('cipher');
     expect(raw).not.toContain(SECRET);
     expect(raw).not.toContain(ADMIN_TOKEN);
+    expect(raw).not.toContain(TEST_PASSWORD);
+    expect(raw).not.toContain('scrypt$');
+    expect(raw).not.toContain('password_hash');
+    expect(raw).not.toContain('passwordHash');
     expect(raw).not.toContain('"id":');
     for (const customer of body.customers) {
       expect(Object.keys(customer).sort()).toEqual(['createdAt', 'email', 'orders']);

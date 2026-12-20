@@ -1,8 +1,9 @@
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { hashPassword, verifyPassword } from '../shop/password.ts';
 import { createShopServer, resolveShopConfig, type ShopServerHandle } from '../shop/server.ts';
 import {
   generateLicenseKey,
@@ -17,6 +18,7 @@ const SECRET = 'test-secret-for-shop-1234567890';
 const EXPECTED_CSP =
   "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
 const SESSION_COOKIE = 'mdleaf_shop_session';
+const TEST_PASSWORD = 'shop-test-password-123';
 
 interface OrderDetail {
   orderNo: string;
@@ -104,8 +106,12 @@ class ShopClient {
     return { response, body };
   }
 
-  async login(email: string): Promise<Response> {
-    return this.postJson('/shop/api/session', { email });
+  async register(email: string, password: string = TEST_PASSWORD): Promise<Response> {
+    return this.postJson('/shop/api/session', { email, password, mode: 'register' });
+  }
+
+  async login(email: string, password: string = TEST_PASSWORD): Promise<Response> {
+    return this.postJson('/shop/api/session', { email, password, mode: 'login' });
   }
 }
 
@@ -120,7 +126,7 @@ async function createOrderAndPay(
   client: ShopClient,
   email = 'buyer@example.com',
 ): Promise<OrderDetail> {
-  const login = await client.login(email);
+  const login = client.cookie === '' ? await client.register(email) : await client.login(email);
   expect(login.status).toBe(200);
   await login.text();
   const created = await client.postJson('/shop/api/orders', {});
@@ -340,7 +346,12 @@ describe('配置、静态页面与安全头', () => {
       '"a@example.com"',
       'null',
       JSON.stringify({ email: 123 }),
-      JSON.stringify({ email: 'a@example.com', pad: 'x'.repeat(70 * 1024) }),
+      JSON.stringify({
+        email: 'a@example.com',
+        password: TEST_PASSWORD,
+        mode: 'register',
+        pad: 'x'.repeat(70 * 1024),
+      }),
     ];
     for (const body of badBodies) {
       const response = await fetch(`${shop.url}/shop/api/session`, {
@@ -361,6 +372,8 @@ describe('注册、登录与会话', () => {
     const client = new ShopClient(shop.url);
     const first = await client.postJson('/shop/api/session', {
       email: '  NewUser@Example.com ',
+      password: TEST_PASSWORD,
+      mode: 'register',
     });
     expect(first.status).toBe(200);
     const setCookie = findSessionSetCookie(first);
@@ -372,48 +385,469 @@ describe('注册、登录与会话', () => {
     expect(setCookie).not.toContain('Secure');
     const token = setCookie!.split(';')[0]!.slice(SESSION_COOKIE.length + 1);
     expect(token.length).toBeGreaterThanOrEqual(40);
-    const firstBody = (await first.json()) as {
+    const firstRaw = await first.text();
+    const firstBody = JSON.parse(firstRaw) as {
       ok: boolean;
+      mode: string;
       registered: boolean;
       customer: { email: string; createdAt: string };
     };
     expect(firstBody).toEqual({
       ok: true,
+      mode: 'register',
       registered: true,
       customer: { email: 'newuser@example.com', createdAt: new Date(clock).toISOString() },
     });
     expect(JSON.stringify(firstBody)).not.toContain(SECRET);
     expect(JSON.stringify(firstBody)).not.toContain(token);
+    expect(firstRaw).not.toContain(TEST_PASSWORD);
+    expect(firstRaw).not.toContain('scrypt$');
+    expect(firstRaw).not.toContain('password_hash');
+    expect(firstRaw).not.toContain('passwordHash');
 
     const secondClient = new ShopClient(shop.url);
     const second = await secondClient.login('NEWUSER@example.com');
     expect(second.status).toBe(200);
-    const secondBody = (await second.json()) as {
+    const secondRaw = await second.text();
+    const secondBody = JSON.parse(secondRaw) as {
       ok: boolean;
+      mode: string;
       registered: boolean;
-      customer: { email: string };
+      passwordSet: boolean;
+      customer: { email: string; createdAt: string };
     };
-    expect(secondBody.registered).toBe(false);
-    expect(secondBody.customer.email).toBe('newuser@example.com');
+    expect(secondBody).toEqual({
+      ok: true,
+      mode: 'login',
+      registered: false,
+      passwordSet: false,
+      customer: { email: 'newuser@example.com', createdAt: new Date(clock).toISOString() },
+    });
+    expect(secondRaw).not.toContain(TEST_PASSWORD);
+    expect(secondRaw).not.toContain('scrypt$');
     const secondSetCookie = findSessionSetCookie(second);
     expect(secondSetCookie).not.toBeNull();
     expect(secondSetCookie).not.toBe(setCookie);
   });
 
-  it('非法邮箱返回 400 invalid_request', async () => {
+  it('非法邮箱返回 400 invalid_request，合法大小写/前后空白邮箱规范化后注册', async () => {
     const client = new ShopClient(shop.url);
-    for (const body of [
-      {},
-      { email: '' },
-      { email: '   ' },
-      { email: 'not-an-email' },
-      { email: 'a@b' },
-      { email: 'a b@example.com' },
-      { email: ['a@example.com'] },
-    ]) {
+    const invalidEmails: unknown[] = [
+      '',
+      '   ',
+      'not-an-email',
+      'plainaddress',
+      'a@b',
+      'a@localhost',
+      'a b@example.com',
+      'user@exa mple.com',
+      'a\tb@example.com',
+      'a\u0000b@example.com',
+      'a@@example.com',
+      'a..b@example.com',
+      '.abc@example.com',
+      'abc.@example.com',
+      'a@-example.com',
+      'a@example-.com',
+      'a@exa_mple.com',
+      'a@example..com',
+      'a@example.c',
+      'a@example.12',
+      `${'a'.repeat(65)}@example.com`,
+      `${'a'.repeat(64)}@${'b'.repeat(63)}.${'c'.repeat(63)}.${'d'.repeat(63)}.com`,
+      ['a@example.com'],
+      123,
+      null,
+      undefined,
+    ];
+    for (const email of invalidEmails) {
+      const response = await client.postJson('/shop/api/session', {
+        email,
+        password: TEST_PASSWORD,
+        mode: 'register',
+      });
+      expect(response.status).toBe(400);
+      const errorBody = (await response.json()) as ApiErrorBody;
+      expect(errorBody.code).toBe('invalid_request');
+      expect(errorBody.message).toBe('邮箱格式不正确');
+      expect(findSessionSetCookie(response)).toBeNull();
+    }
+
+    const validEmails: Array<[string, string]> = [
+      ['  Mixed.Case+Tag@Example.COM  ', 'mixed.case+tag@example.com'],
+      ['a@b.io', 'a@b.io'],
+      ['user@example.xn--p1ai', 'user@example.xn--p1ai'],
+    ];
+    let index = 0;
+    for (const [input, normalized] of validEmails) {
+      const response = await client.postJson('/shop/api/session', {
+        email: input,
+        password: TEST_PASSWORD,
+        mode: 'register',
+      });
+      expect(response.status).toBe(200);
+      const body = (await response.json()) as { customer: { email: string } };
+      expect(body.customer.email).toBe(normalized);
+      index += 1;
+    }
+    expect(index).toBe(validEmails.length);
+  });
+
+  it('密码缺失、非字符串、过短或过长返回 400；8 位与 128 位可注册；不 trim 密码', async () => {
+    const client = new ShopClient(shop.url);
+    const badPasswords: unknown[] = [
+      undefined,
+      null,
+      12345678,
+      ['12345678'],
+      { value: '12345678' },
+      '1234567',
+      'x'.repeat(129),
+      '密'.repeat(7),
+    ];
+    for (const password of badPasswords) {
+      const body: Record<string, unknown> = { email: 'pw@example.com', mode: 'register' };
+      if (password !== undefined) body.password = password;
       const response = await client.postJson('/shop/api/session', body);
       expect(response.status).toBe(400);
-      expect(((await response.json()) as ApiErrorBody).code).toBe('invalid_request');
+      const errorBody = (await response.json()) as ApiErrorBody;
+      expect(errorBody.code).toBe('invalid_request');
+      expect(errorBody.message).toBe('密码长度需为 8–128 个字符');
+      expect(findSessionSetCookie(response)).toBeNull();
+    }
+
+    const boundaryCases: Array<[string, string]> = [
+      ['pw8@example.com', 'abcdefgh'],
+      ['pw128@example.com', 'x'.repeat(128)],
+      ['pw-unicode@example.com', '密码密码密码密码'],
+      ['pw-spaces@example.com', '        '],
+    ];
+    for (const [email, password] of boundaryCases) {
+      const response = await client.register(email, password);
+      expect(response.status).toBe(200);
+      await response.text();
+      const loginClient = new ShopClient(shop.url);
+      const ok = await loginClient.login(email, password);
+      expect(ok.status).toBe(200);
+      await ok.text();
+    }
+
+    // 首尾空格保留：去掉首尾空格后的密码不能登录，原样密码可登录
+    const spaced = await new ShopClient(shop.url).register(
+      'pw-trim@example.com',
+      '  spaced-pass  ',
+    );
+    expect(spaced.status).toBe(200);
+    await spaced.text();
+    const trimmedLogin = await new ShopClient(shop.url).login('pw-trim@example.com', 'spaced-pass');
+    expect(trimmedLogin.status).toBe(401);
+    expect(((await trimmedLogin.json()) as ApiErrorBody).code).toBe('invalid_credentials');
+    const exactLogin = await new ShopClient(shop.url).login(
+      'pw-trim@example.com',
+      '  spaced-pass  ',
+    );
+    expect(exactLogin.status).toBe(200);
+    await exactLogin.text();
+  });
+
+  it('mode 缺失或非法返回 400 invalid_request', async () => {
+    const client = new ShopClient(shop.url);
+    for (const mode of [undefined, '', 'signup', 'REGISTER', 'LOGIN', 1, null, ['login']]) {
+      const body: Record<string, unknown> = { email: 'mode@example.com', password: TEST_PASSWORD };
+      if (mode !== undefined) body.mode = mode;
+      const response = await client.postJson('/shop/api/session', body);
+      expect(response.status).toBe(400);
+      const errorBody = (await response.json()) as ApiErrorBody;
+      expect(errorBody.code).toBe('invalid_request');
+      expect(typeof errorBody.message).toBe('string');
+    }
+  });
+
+  it('register 已存在邮箱返回 409 email_taken，不覆盖原密码且不创建会话', async () => {
+    const client = new ShopClient(shop.url);
+    const first = await client.register('duplicate@example.com', 'first-password-1');
+    expect(first.status).toBe(200);
+    await first.text();
+
+    const duplicate = await new ShopClient(shop.url).register(
+      '  DUPLICATE@Example.com ',
+      'second-password-2',
+    );
+    expect(duplicate.status).toBe(409);
+    const duplicateRaw = await duplicate.text();
+    expect(JSON.parse(duplicateRaw)).toEqual({
+      code: 'email_taken',
+      message: '该邮箱已注册，请直接登录',
+    });
+    expect(findSessionSetCookie(duplicate)).toBeNull();
+    expect(duplicateRaw).not.toContain('second-password-2');
+
+    // 原密码仍可登录，新密码无效
+    const okOld = await new ShopClient(shop.url).login('duplicate@example.com', 'first-password-1');
+    expect(okOld.status).toBe(200);
+    await okOld.text();
+    const failNew = await new ShopClient(shop.url).login(
+      'duplicate@example.com',
+      'second-password-2',
+    );
+    expect(failNew.status).toBe(401);
+    expect(((await failNew.json()) as ApiErrorBody).code).toBe('invalid_credentials');
+  });
+
+  it('login 未注册邮箱与错误密码均返回 401 invalid_credentials，正确密码登录成功', async () => {
+    const unknown = await new ShopClient(shop.url).login('nobody@example.com');
+    expect(unknown.status).toBe(401);
+    expect(await unknown.json()).toEqual({
+      code: 'invalid_credentials',
+      message: '邮箱或密码不正确',
+    });
+    expect(findSessionSetCookie(unknown)).toBeNull();
+
+    const registered = await new ShopClient(shop.url).register(
+      'login-case@example.com',
+      'correct-password',
+    );
+    expect(registered.status).toBe(200);
+    await registered.text();
+
+    const wrong = await new ShopClient(shop.url).login('login-case@example.com', 'wrong-password');
+    expect(wrong.status).toBe(401);
+    expect(await wrong.json()).toEqual({
+      code: 'invalid_credentials',
+      message: '邮箱或密码不正确',
+    });
+    expect(findSessionSetCookie(wrong)).toBeNull();
+
+    const ok = await new ShopClient(shop.url).login(
+      '  LOGIN-CASE@Example.COM ',
+      'correct-password',
+    );
+    expect(ok.status).toBe(200);
+    const okRaw = await ok.text();
+    expect(okRaw).not.toContain('correct-password');
+    expect(okRaw).not.toContain('scrypt$');
+    const okBody = JSON.parse(okRaw) as {
+      ok: boolean;
+      mode: string;
+      registered: boolean;
+      passwordSet: boolean;
+      customer: { email: string };
+    };
+    expect(okBody).toEqual({
+      ok: true,
+      mode: 'login',
+      registered: false,
+      passwordSet: false,
+      customer: { email: 'login-case@example.com', createdAt: new Date(clock).toISOString() },
+    });
+    expect(findSessionSetCookie(ok)).not.toBeNull();
+  });
+
+  it('老账号（password_hash 为 NULL）首次登录设置密码，后续按密码校验', async () => {
+    const legacyEmail = 'legacy@example.com';
+    const legacyCreatedAt = new Date(clock - 60_000).toISOString();
+    const db = new DatabaseSync(shopDbPath);
+    try {
+      db.prepare('INSERT INTO shop_customers (id, email, created_at) VALUES (?, ?, ?)').run(
+        'cus_legacy0001',
+        legacyEmail,
+        legacyCreatedAt,
+      );
+    } finally {
+      db.close();
+    }
+
+    const firstPassword = 'legacy-first-password';
+    const secondPassword = 'legacy-second-password';
+    const first = await new ShopClient(shop.url).login('  LEGACY@Example.com ', firstPassword);
+    expect(first.status).toBe(200);
+    const firstRaw = await first.text();
+    expect(firstRaw).not.toContain(firstPassword);
+    expect(firstRaw).not.toContain('scrypt$');
+    const firstBody = JSON.parse(firstRaw) as {
+      ok: boolean;
+      mode: string;
+      registered: boolean;
+      passwordSet: boolean;
+      customer: { email: string; createdAt: string };
+    };
+    expect(firstBody).toEqual({
+      ok: true,
+      mode: 'login',
+      registered: false,
+      passwordSet: true,
+      customer: { email: legacyEmail, createdAt: legacyCreatedAt },
+    });
+    expect(findSessionSetCookie(first)).not.toBeNull();
+
+    const verifyDb = new DatabaseSync(shopDbPath);
+    try {
+      const row = verifyDb
+        .prepare('SELECT password_hash FROM shop_customers WHERE email = ?')
+        .get(legacyEmail) as { password_hash: string | null } | undefined;
+      expect(row?.password_hash).toBeTruthy();
+      expect(row!.password_hash).not.toBe(firstPassword);
+      expect(row!.password_hash).toMatch(/^scrypt\$16384\$8\$1\$[A-Za-z0-9_-]+\$[A-Za-z0-9_-]+$/);
+      expect(verifyPassword(firstPassword, row!.password_hash!)).toBe(true);
+    } finally {
+      verifyDb.close();
+    }
+
+    const wrong = await new ShopClient(shop.url).login(legacyEmail, secondPassword);
+    expect(wrong.status).toBe(401);
+    expect(await wrong.json()).toEqual({
+      code: 'invalid_credentials',
+      message: '邮箱或密码不正确',
+    });
+
+    const again = await new ShopClient(shop.url).login(legacyEmail, firstPassword);
+    expect(again.status).toBe(200);
+    const againBody = (await again.json()) as { passwordSet: boolean; mode: string };
+    expect(againBody.passwordSet).toBe(false);
+    expect(againBody.mode).toBe('login');
+  });
+
+  it('数据库密码哈希使用 scrypt+随机盐，不含明文，相同密码产生不同盐/哈希', async () => {
+    const password = 'shared-password-123';
+    for (const email of ['hash-a@example.com', 'hash-b@example.com']) {
+      const response = await new ShopClient(shop.url).register(email, password);
+      expect(response.status).toBe(200);
+      await response.text();
+    }
+    const db = new DatabaseSync(shopDbPath);
+    try {
+      const rows = db
+        .prepare('SELECT email, password_hash FROM shop_customers ORDER BY email')
+        .all() as unknown as Array<{ email: string; password_hash: string | null }>;
+      expect(rows).toHaveLength(2);
+      const hashes: string[] = [];
+      for (const row of rows) {
+        expect(row.password_hash).toBeTruthy();
+        expect(row.password_hash).not.toContain(password);
+        expect(row.password_hash).not.toBe(password);
+        expect(row.password_hash).toMatch(/^scrypt\$16384\$8\$1\$[A-Za-z0-9_-]+\$[A-Za-z0-9_-]+$/);
+        expect(verifyPassword(password, row.password_hash!)).toBe(true);
+        expect(verifyPassword('another-password', row.password_hash!)).toBe(false);
+        hashes.push(row.password_hash!);
+      }
+      expect(hashes[0]).not.toBe(hashes[1]);
+      const salts = hashes.map((hash) => hash.split('$')[4]);
+      expect(salts[0]).not.toBe(salts[1]);
+    } finally {
+      db.close();
+    }
+  });
+
+  it('旧库（无 password_hash 列）启动时自动迁移加列，保留原有账号与订单', async () => {
+    const legacyDbPath = join(tempDir, 'legacy-schema', 'shop.db');
+    mkdirSync(join(tempDir, 'legacy-schema'), { recursive: true });
+    const oldDb = new DatabaseSync(legacyDbPath);
+    const createdAt = new Date(clock - 120_000).toISOString();
+    try {
+      oldDb.exec(`
+        CREATE TABLE shop_customers (
+          id TEXT PRIMARY KEY,
+          email TEXT UNIQUE NOT NULL,
+          created_at TEXT NOT NULL
+        );
+        CREATE TABLE shop_orders (
+          id TEXT PRIMARY KEY,
+          order_no TEXT UNIQUE NOT NULL,
+          customer_id TEXT NOT NULL,
+          email TEXT NOT NULL,
+          product TEXT NOT NULL,
+          amount_cents INTEGER NOT NULL,
+          status TEXT NOT NULL,
+          created_at TEXT NOT NULL,
+          paid_at TEXT,
+          license_id TEXT,
+          license_key_cipher TEXT
+        );
+      `);
+      oldDb
+        .prepare('INSERT INTO shop_customers (id, email, created_at) VALUES (?, ?, ?)')
+        .run('cus_old1', 'old1@example.com', createdAt);
+      oldDb
+        .prepare('INSERT INTO shop_customers (id, email, created_at) VALUES (?, ?, ?)')
+        .run('cus_old2', 'old2@example.com', createdAt);
+      oldDb
+        .prepare(
+          `INSERT INTO shop_orders
+            (id, order_no, customer_id, email, product, amount_cents, status, created_at, paid_at, license_id, license_key_cipher)
+           VALUES (?, ?, ?, ?, ?, ?, 'pending', ?, NULL, NULL, NULL)`,
+        )
+        .run(
+          'ord_old1',
+          'MD-20261217-OLD001',
+          'cus_old1',
+          'old1@example.com',
+          'Mdleaf 永久授权',
+          2990,
+          createdAt,
+        );
+    } finally {
+      oldDb.close();
+    }
+
+    const legacyShop = await createShopServer({
+      shopDbPath: legacyDbPath,
+      licenseDbPath: join(tempDir, 'legacy-schema', 'licenses.db'),
+      licenseApiUrl: licenseServer.url,
+      secret: SECRET,
+      priceCents: 2990,
+      host: '127.0.0.1',
+      port: 0,
+      now: () => clock,
+    });
+    try {
+      const columnsDb = new DatabaseSync(legacyDbPath);
+      try {
+        const columns = columnsDb
+          .prepare('PRAGMA table_info(shop_customers)')
+          .all() as unknown as Array<{
+          name: string;
+        }>;
+        expect(columns.some((column) => column.name === 'password_hash')).toBe(true);
+        const rows = columnsDb
+          .prepare('SELECT id, email, created_at, password_hash FROM shop_customers ORDER BY id')
+          .all() as unknown as Array<{
+          id: string;
+          email: string;
+          created_at: string;
+          password_hash: string | null;
+        }>;
+        expect(rows.map((row) => row.email)).toEqual(['old1@example.com', 'old2@example.com']);
+        expect(rows.every((row) => row.password_hash === null)).toBe(true);
+        const order = columnsDb
+          .prepare('SELECT order_no, email, status FROM shop_orders WHERE id = ?')
+          .get('ord_old1') as { order_no: string; email: string; status: string } | undefined;
+        expect(order).toEqual({
+          order_no: 'MD-20261217-OLD001',
+          email: 'old1@example.com',
+          status: 'pending',
+        });
+      } finally {
+        columnsDb.close();
+      }
+
+      const oldClient = new ShopClient(legacyShop.url);
+      const firstLogin = await oldClient.login('old1@example.com', 'old-account-pass');
+      expect(firstLogin.status).toBe(200);
+      const firstBody = (await firstLogin.json()) as { passwordSet: boolean };
+      expect(firstBody.passwordSet).toBe(true);
+      const orders = await oldClient.getJson<{ orders: OrderDetail[] }>('/shop/api/orders');
+      expect(orders.response.status).toBe(200);
+      expect(orders.body.orders.map((order) => order.orderNo)).toEqual(['MD-20261217-OLD001']);
+      expect(orders.body.orders[0]!.status).toBe('pending');
+
+      const secondLogin = await new ShopClient(legacyShop.url).login(
+        'old2@example.com',
+        'old-account-pass-2',
+      );
+      expect(secondLogin.status).toBe(200);
+      expect(((await secondLogin.json()) as { passwordSet: boolean }).passwordSet).toBe(true);
+    } finally {
+      await legacyShop.close();
     }
   });
 
@@ -430,7 +864,7 @@ describe('注册、登录与会话', () => {
     await forged.text();
 
     const client = new ShopClient(shop.url);
-    await (await client.login('user@example.com')).text();
+    await (await client.register('user@example.com')).text();
     const me = await client.getJson<{ customer: { email: string; createdAt: string } }>(
       '/shop/api/me',
     );
@@ -464,7 +898,7 @@ describe('注册、登录与会话', () => {
 
   it('会话 7 天后过期，/me 返回 401', async () => {
     const client = new ShopClient(shop.url);
-    await (await client.login('expire@example.com')).text();
+    await (await client.register('expire@example.com')).text();
     clock += 7 * 24 * 60 * 60 * 1000 - 1000;
     const alive = await client.request('/shop/api/me');
     expect(alive.status).toBe(200);
@@ -481,7 +915,11 @@ describe('注册、登录与会话', () => {
       const response = await fetch(`${secureShop.url}/shop/api/session`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: 'secure@example.com' }),
+        body: JSON.stringify({
+          email: 'secure@example.com',
+          password: TEST_PASSWORD,
+          mode: 'register',
+        }),
       });
       expect(response.status).toBe(200);
       const setCookie = findSessionSetCookie(response);
@@ -519,7 +957,7 @@ describe('订单、模拟支付与发码', () => {
 
   it('创建 pending 订单、订单号格式与金额正确，列表按创建时间倒序且仅含本人订单', async () => {
     const client = new ShopClient(shop.url);
-    await (await client.login('buyer@example.com')).text();
+    await (await client.register('buyer@example.com')).text();
 
     const first = await client.postJson('/shop/api/orders', {});
     expect(first.status).toBe(200);
@@ -558,14 +996,14 @@ describe('订单、模拟支付与发码', () => {
 
     // 另一用户看不到该用户订单
     const other = new ShopClient(shop.url);
-    await (await other.login('other@example.com')).text();
+    await (await other.register('other@example.com')).text();
     const otherList = await other.getJson<{ orders: OrderDetail[] }>('/shop/api/orders');
     expect(otherList.body.orders).toEqual([]);
   });
 
   it('模拟支付签发真实授权并加密落库，重复支付幂等不重复签发', async () => {
     const client = new ShopClient(shop.url);
-    await (await client.login('buyer@example.com')).text();
+    await (await client.register('buyer@example.com')).text();
     const created = await client.postJson('/shop/api/orders', {});
     const { order } = (await created.json()) as { order: OrderDetail };
 
@@ -653,12 +1091,12 @@ describe('订单、模拟支付与发码', () => {
 
   it('另一用户不能查看或支付他人订单（404），未知订单也返回 404', async () => {
     const owner = new ShopClient(shop.url);
-    await (await owner.login('owner@example.com')).text();
+    await (await owner.register('owner@example.com')).text();
     const created = await owner.postJson('/shop/api/orders', {});
     const { order } = (await created.json()) as { order: OrderDetail };
 
     const intruder = new ShopClient(shop.url);
-    await (await intruder.login('intruder@example.com')).text();
+    await (await intruder.register('intruder@example.com')).text();
 
     const payForeign = await intruder.postJson(`/shop/api/orders/${order.orderNo}/pay`, {});
     expect(payForeign.status).toBe(404);
@@ -692,7 +1130,7 @@ describe('订单、模拟支付与发码', () => {
       expect(configBody.priceCents).toBe(12345);
 
       const client = new ShopClient(customShop.url);
-      await (await client.login('price@example.com')).text();
+      await (await client.register('price@example.com')).text();
       const created = await client.postJson('/shop/api/orders', {});
       const { order } = (await created.json()) as { order: OrderDetail };
       expect(order.amountCents).toBe(12345);
@@ -842,7 +1280,7 @@ describe('我的设备：查看与自助解绑', () => {
 
     // 用户 B 看不到 A 的授权与设备，解绑 A 的设备返回 404 且不泄露授权信息
     const clientB = new ShopClient(shop.url);
-    await (await clientB.login('owner-b@example.com')).text();
+    await (await clientB.register('owner-b@example.com')).text();
     const bDevices = await getUserDevices(clientB);
     expect(bDevices.response.status).toBe(200);
     expect(bDevices.body).toEqual({ maxDevices: 2, licenses: [] });
@@ -1001,7 +1439,7 @@ describe('我的设备：查看与自助解绑', () => {
       now: clock,
     });
     const directClient = new ShopClient(shop.url);
-    await (await directClient.login('direct-license@example.com')).text();
+    await (await directClient.register('direct-license@example.com')).text();
     const direct = await getUserDevices(directClient);
     expect(direct.response.status).toBe(200);
     expect(direct.body.licenses).toHaveLength(1);
@@ -1065,6 +1503,46 @@ describe('我的设备：查看与自助解绑', () => {
       expect(response.status).toBe(405);
       expect(((await response.json()) as ApiErrorBody).code).toBe('method_not_allowed');
     }
+  });
+});
+
+describe('密码哈希模块 password.ts', () => {
+  it('hashPassword 生成 scrypt 格式且随机盐，verifyPassword 正确校验', () => {
+    const password = 'p@ssword-测试-123';
+    const hashA = hashPassword(password);
+    const hashB = hashPassword(password);
+    expect(hashA).toMatch(/^scrypt\$16384\$8\$1\$[A-Za-z0-9_-]{22}\$[A-Za-z0-9_-]{43}$/);
+    expect(hashA).not.toBe(hashB);
+    expect(hashA).not.toContain(password);
+    expect(verifyPassword(password, hashA)).toBe(true);
+    expect(verifyPassword(password, hashB)).toBe(true);
+    expect(verifyPassword('wrong-password', hashA)).toBe(false);
+    expect(verifyPassword(`${password} `, hashA)).toBe(false);
+  });
+
+  it('verifyPassword 对非法格式、篡改哈希与越界参数返回 false', () => {
+    const password = 'valid-password-123';
+    const valid = hashPassword(password);
+    const parts = valid.split('$');
+    const tampered = `${parts.slice(0, 5).join('$')}$${'A'.repeat(43)}`;
+    const malformed = [
+      '',
+      'plain-text',
+      'bcrypt$16384$8$1$c2FsdHNhbHRzYWx0$aGFzaGhhc2hoYXNoaGFzaGhhc2hoYXNo',
+      'scrypt$16384$8$1$c2FsdHNhbHRzYWx0',
+      'scrypt$abc$8$1$c2FsdHNhbHRzYWx0$aGFzaGhhc2hoYXNoaGFzaGhhc2hoYXNo',
+      `scrypt$${2 ** 20 + 1}$8$1$c2FsdHNhbHRzYWx0$aGFzaGhhc2hoYXNoaGFzaGhhc2hoYXNo`,
+      'scrypt$10000$8$1$c2FsdHNhbHRzYWx0$aGFzaGhhc2hoYXNoaGFzaGhhc2hoYXNo',
+      'scrypt$16384$99$1$c2FsdHNhbHRzYWx0$aGFzaGhhc2hoYXNoaGFzaGhhc2hoYXNo',
+      'scrypt$16384$8$99$c2FsdHNhbHRzYWx0$aGFzaGhhc2hoYXNoaGFzaGhhc2hoYXNo',
+      'scrypt$16384$8$1$bad$chars$aGFzaGhhc2hoYXNoaGFzaGhhc2hoYXNo',
+      `scrypt$16384$8$1$!!!!$*${'A'.repeat(43)}`,
+      `${valid}x`,
+    ];
+    for (const stored of malformed) {
+      expect(verifyPassword(password, stored)).toBe(false);
+    }
+    expect(verifyPassword(password, tampered)).toBe(false);
   });
 });
 

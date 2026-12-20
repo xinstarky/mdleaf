@@ -476,7 +476,8 @@ server {
 
 `tooling/license-server/shop/` 提供一个零第三方依赖、零构建的自助购买站与管理后台，用于「邮箱注册/登录 → 下单 → 模拟支付 → 自动发码 → 复制授权码（在 Mdleaf 桌面端激活）」流程，并给管理员提供同源后台查看用户、订单、授权码与设备激活记录。站点默认可按独立测试环境联调，也可直接接入正式授权库与正式授权服务：
 
-- 仅邮箱、免密码登录：首次输入邮箱即注册并登录，再次输入即登录；会话通过 `HttpOnly; SameSite=Lax; Path=/shop` Cookie 保持 7 天。
+- 邮箱 + 密码注册/登录：页面提供「注册」/「登录」双模式。注册需校验邮箱格式并输入两次邮箱与两次密码；登录输入邮箱与密码。密码长度 8–128 位（按 Unicode 字符计，不 trim），使用 Node 内置 `node:crypto` 的 scrypt（`N=16384, r=8, p=1`，16 字节随机盐，32 字节派生密钥）哈希为 `scrypt$16384$8$1$<saltBase64url>$<hashBase64url>` 存入 `shop_customers.password_hash`，不保存明文；任何响应、管理后台与日志均不包含明文密码或密码哈希。会话通过 `HttpOnly; SameSite=Lax; Path=/shop` Cookie 保持 7 天。
+- 老账号兼容迁移：旧商店库启动时检测 `shop_customers` 缺少 `password_hash` 列会自动 `ALTER TABLE` 追加（幂等，不删除或修改已有账号、订单与邮箱）；`password_hash` 为 `NULL` 的历史免密账号首次登录时，以本次提交的密码设置账号密码并登录（响应 `passwordSet: true`），之后按正常密码校验。
 - 购买与模拟支付：创建 pending 订单后点击「模拟支付并获取授权码」，服务端直接调用 `LicenseStore.issueLicense(...)` 在授权库签发真实授权记录（`note` 为订单号），不会产生真实扣款。
 - 授权码安全：授权码明文仅以 AES-256-GCM 密文（密钥由 `SHOP_SECRET` 派生）存入商店库，仅在已登录且属于当前用户的订单响应、以及带管理员令牌的后台接口中解密返回；日志与错误不输出授权码或 `SHOP_SECRET`。
 - 网页端不提供设备激活：普通用户在前台页面查看与复制授权码，并在「我的设备」中查看自己邮箱下的授权设备、复制完整设备 ID 与自助解绑；激活需在 Mdleaf 桌面端「设置 → 许可」输入购买邮箱与授权码完成，设备激活记录也可在管理员后台查看 / 管理，公开激活代理接口 `/shop/api/license/*` 已移除（统一返回 404）。
@@ -487,10 +488,11 @@ server {
 ```
 tooling/license-server/shop/
 ├── server.ts          # 零依赖 HTTP 服务（Node 22.18 原生 TS 运行）
+├── password.ts        # 零依赖密码哈希与校验（scrypt + 随机盐 + timingSafeEqual）
 ├── public/
 │   ├── index.html     # 商店单页（中文界面，无内联脚本/样式）
 │   ├── styles.css
-│   └── app.js         # 注册/订单/模拟支付/授权码复制/我的设备查看与自助解绑（全部使用 DOM API）
+│   └── app.js         # 注册/登录（双模式 + 校验）/订单/模拟支付/授权码复制/我的设备查看与自助解绑（全部使用 DOM API）
 └── admin/
     ├── index.html     # 商店管理后台单页（中文界面，无内联脚本/样式）
     ├── styles.css
@@ -567,7 +569,7 @@ API：
 | 方法与路径 | 说明 |
 | --- | --- |
 | `GET /shop/api/config` | 商品配置：`{ productName, priceCents, currency: 'CNY', mockPayment: true, testEnvironment: false }` |
-| `POST /shop/api/session` | body `{ email }`；规范化并校验邮箱；首次出现返回 `registered: true` 并注册，已存在返回 `registered: false` 并登录；创建会话并 `Set-Cookie: mdleaf_shop_session=...` |
+| `POST /shop/api/session` | body `{ email, password, mode: 'register' \| 'login' }`。先校验 `mode`、密码（8–128 字符）与邮箱格式；`register` 时邮箱已存在返回 `409 { code: 'email_taken', message: '该邮箱已注册，请直接登录' }`（不覆盖原密码），否则创建账号、会话并返回 `200 { ok: true, mode: 'register', registered: true, customer: { email, createdAt } }`；`login` 时邮箱不存在或密码错误统一返回 `401 { code: 'invalid_credentials', message: '邮箱或密码不正确' }`（不区分两类错误、不创建会话），密码正确返回 `200 { ok: true, mode: 'login', registered: false, passwordSet: false, customer }`，老账号（`password_hash` 为 `NULL`）首次登录会写入本次密码并返回 `passwordSet: true`；成功均创建会话并 `Set-Cookie` |
 | `POST /shop/api/logout` | 删除当前会话并清 Cookie，返回 `{ ok: true }`（无会话也返回 ok） |
 | `GET /shop/api/me` | 返回 `{ customer: { email, createdAt } }` |
 | `POST /shop/api/orders` | 创建 pending 订单，返回 `{ order: OrderDetail }`；订单号格式 `MD-YYYYMMDD-XXXXXX`，金额取 `SHOP_PRICE_CENTS`，产品名 `Mdleaf 永久授权` |
@@ -578,6 +580,15 @@ API：
 | `GET /shop/api/admin/data` | 管理后台数据（需 `Authorization: Bearer <SHOP_ADMIN_TOKEN>`），详见下文「商店管理后台」 |
 | `POST /shop/api/admin/release` | 管理后台按邮箱解除设备绑定（需 `Authorization: Bearer <SHOP_ADMIN_TOKEN>`），详见下文「商店管理后台」 |
 
+`POST /shop/api/session` 详细规则：
+
+- 请求体：`{ email, password, mode }`；畸形 JSON / 非对象 / 超过 64KB / 非法字段均返回 `400 { code: 'invalid_request', message }`。校验顺序为 `mode`（仅 `register` / `login`）→ 密码（字符串且长度 8–128）→ 邮箱格式。
+- 密码规则：字符串类型，按 Unicode 字符计长度 8–128，不 trim 密码本身（首尾空格保留并参与长度计算与哈希）；不满足返回 `400 { code: 'invalid_request', message: '密码长度需为 8–128 个字符' }`。
+- 邮箱规则（商店注册/登录专用，不改变 license-server 全局 `isValidEmail`）：trim + 小写后长度 1–254；恰好一个 `@`；local part 1–64 字符，仅允许 `[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]`，不能以 `.` 开头/结尾、不能出现 `..`；域名至少两个标签、每标签 1–63 字符且仅字母数字/连字符、不能以 `-` 开头/结尾；TLD 至少 2 个字母或 `xn--` 形式字母数字；拒绝空白/控制字符。非法返回 `400 { code: 'invalid_request', message: '邮箱格式不正确' }`。
+- 注册（`mode: 'register'`）：邮箱已存在（无论是否已设置密码）返回 `409 email_taken`，不覆盖已有账号；新邮箱写入 `shop_customers`（`id / email / created_at / password_hash`）、创建会话并 `Set-Cookie`，返回 `200 { ok: true, mode: 'register', registered: true, customer: { email, createdAt } }`。
+- 登录（`mode: 'login'`）：邮箱不存在与密码错误统一返回 `401 invalid_credentials`，不创建会话；密码正确返回 `200 { ok: true, mode: 'login', registered: false, passwordSet: false, customer: { email, createdAt } }`；历史无密码账号（`password_hash IS NULL`）以本次提交密码原子写入哈希并返回 `passwordSet: true`（并发已被设置时会重新校验密码）。
+- 哈希与校验：格式 `scrypt$16384$8$1$<saltBase64url>$<hashBase64url>`；校验时解析参数并限制上限（`N ≤ 2^20`、2 的幂、`r ≤ 32`、`p ≤ 16`、内存上限 256MB），重新计算后使用 `timingSafeEqual` 比较，格式非法返回 `false`。响应、日志和管理后台数据均不包含 `password`、`password_hash` 或哈希字符串。
+
 `OrderDetail`：`{ orderNo, product, amountCents, currency, status: 'pending' | 'paid', createdAt, paidAt, licenseId, licenseKey, maxDevices: 2, activeDevices }`；`activeDevices` 按授权库当前有效设备数计算。公开激活代理接口 `/shop/api/license/activate`、`/shop/api/license/validate`、`/shop/api/license/deactivate` 已移除，访问统一返回 `404 { code: 'not_found', message: '接口不存在' }`。
 
 用户设备接口说明：`GET /shop/api/devices` 与 `POST /shop/api/devices/unbind` 仅要求普通商店会话（`/shop/api/session` 登录后的 Cookie），不使用管理员令牌；服务端始终按当前会话邮箱限定，用户只能查看与解绑自己邮箱下的授权设备，无法访问或解绑其他用户的授权（越权按 `404 not_found` 处理，不泄露授权是否存在）。解绑仅释放设备名额、不吊销或改变授权状态；解绑后设备 `releasedAt` 置为当前时间，客户端使用该设备联网校验将返回 `403 device_inactive`，释放名额后可重新激活其他设备（同一授权最多 2 台）。
@@ -585,7 +596,12 @@ API：
 ### 页面功能
 
 - 顶部显示产品与价格（来自 `/shop/api/config`）、「正式授权码」「模拟支付（不产生真实扣款）」徽标，并说明购买后自动签发正式授权码、可在 Mdleaf 桌面端「设置 → 许可」输入购买邮箱与授权码激活，当前为模拟支付内测阶段。
-- 未登录显示邮箱注册/登录卡片；登录后显示账号栏与退出登录。
+- 未登录显示邮箱 + 密码注册/登录卡片，带「注册」/「登录」双模式切换（`role="tablist"` / `aria-selected`，支持鼠标与方向键切换，切换时清空错误提示并显示/隐藏确认字段，默认「注册」）：
+  - 注册模式：邮箱、确认邮箱、密码（`autocomplete="new-password"`）、确认密码，按钮「注册并登录」，提示「密码 8–128 位；请输入两次确保一致」。
+  - 登录模式：邮箱、密码（`autocomplete="current-password"`），按钮「登录」，提示「已有账号请输入邮箱和密码；老账号首次登录时会以此密码作为账号密码」。
+  - 前端提交前校验（不发请求）：邮箱格式（「请输入正确的邮箱格式」）、两次邮箱一致（规范化后比较，「两次输入的邮箱不一致」）、密码长度 8–128（「密码长度需为 8–128 个字符」）、两次密码一致（「两次输入的密码不一致」）及空值提示；错误显示在 `#auth-error`（`role="alert"`），非法输入框标记 `aria-invalid`。
+  - 提交 `POST /shop/api/session` 带 `{ email, password, mode }`；成功提示分别为「注册成功，已自动登录：xxx」/「登录成功，欢迎回来：xxx」/「已为老账号设置密码并登录：xxx」，进入已登录视图并清空密码与确认密码输入框；`invalid_credentials` 提示「邮箱或密码不正确」；`email_taken` 提示「该邮箱已注册，请直接登录」并自动切换到登录模式（保留邮箱）；`invalid_request` 显示服务端消息；网络错误沿用通用错误提示。
+  - 登录后显示账号栏与退出登录；退出后保留邮箱、清空密码并切回登录模式。
 - 购买区：创建订单后展示待支付订单卡片，点击「模拟支付并获取授权码」显示授权码与复制按钮，并提示「授权码已签发，请在 Mdleaf 桌面端 设置 → 许可 输入购买邮箱与授权码完成激活」。
 - 我的订单：订单号、状态（待支付/已支付）、金额、创建/支付时间、授权 ID、授权码与复制按钮；待支付订单可直接继续模拟支付。前台不提供网页设备激活表单或令牌展示；用户可在「我的设备」查看已绑定设备并自助解绑，设备激活记录也可在管理员后台查看 / 管理。
 - 我的设备（查看与自助解绑）：登录 / 刷新后自动调用 `GET /shop/api/devices`；按授权展示（有 `orderNo` 显示订单号，否则授权 ID）、授权状态（有效 / 已吊销 / —）、有效设备数 / 上限（如 `1 / 2`）；每台设备显示完整 `deviceId`（不截断，带复制按钮）、设备名称、激活时间、最近活跃、状态徽标（有效 / 已释放）与释放时间。仅 `releasedAt === null` 的有效设备显示「解除绑定」按钮，点击进入二次确认（文本变为「确认解除绑定」，约 4 秒自动恢复），确认后调用 `POST /shop/api/devices/unbind` 并刷新设备列表与订单，成功提示「已解除设备绑定，名额已释放」；`released: false` 提示「该设备已处于解绑状态」并刷新；错误显示独立提示，401 回到登录区。空状态显示「暂无已绑定设备，请在 Mdleaf 桌面端激活授权」，卡片文案说明同一授权最多 2 台设备、换机可先解绑旧设备、新设备需在 Mdleaf 桌面端激活。
@@ -767,7 +783,7 @@ location /shop/ {
 - `SHOP_SECRET` 用于派生 AES-256-GCM 密钥加密落库授权码；泄露后可解密商店库内的全部授权码。请使用长随机串、限制文件权限、勿写入日志/截图/仓库；轮换后旧密文将无法解密，测试环境可直接清空商店库重新开始。
 - `SHOP_ADMIN_TOKEN` 是商店管理后台唯一凭据，泄露后他人可查看全部注册用户、订单、授权码与设备记录，并可按邮箱解除设备绑定。请使用长随机令牌（建议 `openssl rand -hex 32`）、仅通过 HTTPS 访问 `/shop/admin`、放入权限 0600 的 `EnvironmentFile`，不要提交或打印；疑似泄露时立即轮换。
 - 普通用户设备接口严格按会话邮箱隔离：只能查看 / 解绑本人邮箱授权下的设备，解绑仅释放设备名额、不吊销或改变授权状态；该能力不提供网页激活，新设备仍需在 Mdleaf 桌面端激活。
-- 仅邮箱免密登录是为测试与低摩擦演示设计，任何人都能用任意邮箱登录并查看该邮箱的订单与授权码；**正式对外提供服务前**必须增加邮箱验证码 / 魔法链接或密码认证，并补充限速、CSRF/Origin 防护与审计日志。
+- 商店已采用邮箱 + 密码认证，密码以 scrypt + 随机盐哈希存储；但尚未提供邮箱验证码 / 找回密码、登录限速、CSRF/Origin 防护与审计日志。正式公开运营前仍建议增加邮箱验证（确认邮箱归属）、登录与注册限流（防暴力猜测）以及 CSRF/Origin 防护与审计日志。
 - 模拟支付不接入真实支付渠道，支付接口无签名校验；正式接入支付平台时应由服务端校验平台 webhook 签名后再执行发码（可复用同一 `issueLicense` + 订单幂等逻辑）。
 - 生产 HTTPS 部署务必设置 `SHOP_SECURE_COOKIES=1`，并确保商店只监听 `127.0.0.1`、由 Nginx 终止 TLS。
 
