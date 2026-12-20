@@ -784,6 +784,13 @@ describe('i18n', () => {
     expect(t('文件名无效：请使用 .md / .markdown / .mdx / .txt 结尾')).toBe(
       'Invalid file name: use .md / .markdown / .mdx / .txt',
     );
+    expect(t('名称不能为空或仅由点组成')).toBe('Name cannot be empty or consist only of dots');
+    expect(t('名称不能包含路径分隔符或以下字符：\\ / : * ? " < > |')).toBe(
+      'Name cannot contain path separators or any of: \\ / : * ? " < > |',
+    );
+    expect(t('名称使用了系统保留名称，请更换')).toBe(
+      'This name is reserved by the system; choose another',
+    );
     expect(t('操作失败：{error}', { error: 'boom' })).toBe('Operation failed: boom');
     expect(t('确定删除文件「{name}」吗？此操作不可恢复。', { name: 'a.md' })).toBe(
       'Delete file “a.md”? This cannot be undone.',

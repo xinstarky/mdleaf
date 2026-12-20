@@ -40,6 +40,8 @@ export interface WorkspacePromptOptions {
   label: string;
   initial: string;
   confirmLabel: string;
+  /** 提交时的名称校验；返回错误文案时保持对话框打开并显示该错误。 */
+  validate?: (value: string) => string | null;
 }
 
 export interface WorkspaceControllerOptions extends WorkspaceElements {
@@ -163,25 +165,33 @@ function isWindowsReservedName(name: string): boolean {
   return WINDOWS_RESERVED_NAME.test(base.toUpperCase());
 }
 
+type WorkspaceEntryNameIssue = 'empty' | 'invalid-characters' | 'reserved' | 'extension';
+
+type WorkspaceEntryNameCheck =
+  | { readonly ok: true; readonly name: string }
+  | { readonly ok: false; readonly issue: WorkspaceEntryNameIssue };
+
 /**
- * 校验并规范化工作区条目名称：
+ * 校验并规范化工作区条目名称，返回规范化结果或具体失败原因（供对话框内联提示使用）：
  * - 空名、`.` / `..`、路径分隔符、控制字符与 Windows 非法字符均拒绝；
  * - 去掉末尾的点与空格（仅由这些组成视为无效）；
  * - 拒绝 Windows 保留设备名（含以 `.` 分隔的基名，如 `con.md`）；
  * - 文件无扩展名时补 fallbackExtension（默认 `.md`），扩展名须在白名单内；
  * - 文件夹不强制扩展名。
  */
-export function validateWorkspaceEntryName(
+function checkWorkspaceEntryName(
   input: string,
   kind: 'file' | 'dir',
   fallbackExtension = '.md',
-): string | null {
+): WorkspaceEntryNameCheck {
   let name = input.trim().replace(/[. ]+$/u, '');
-  if (name === '' || name === '.' || name === '..') return null;
+  if (name === '' || name === '.' || name === '..') return { ok: false, issue: 'empty' };
   // biome-ignore lint/suspicious/noControlCharactersInRegex: 控制字符本来就要拒绝
-  if (/[\\/:*?"<>|\u0000-\u001f\u007f]/u.test(name)) return null;
-  if (isWindowsReservedName(name)) return null;
-  if (kind === 'dir') return name;
+  if (/[\\/:*?"<>|\u0000-\u001f\u007f]/u.test(name)) {
+    return { ok: false, issue: 'invalid-characters' };
+  }
+  if (isWindowsReservedName(name)) return { ok: false, issue: 'reserved' };
+  if (kind === 'dir') return { ok: true, name };
 
   const lastDot = name.lastIndexOf('.');
   const hasExtension = lastDot > 0 && lastDot < name.length - 1;
@@ -196,8 +206,39 @@ export function validateWorkspaceEntryName(
     extension = name.slice(lastDot + 1);
   }
   const lower = extension.toLowerCase();
-  if (lower !== 'md' && lower !== 'markdown' && lower !== 'mdx' && lower !== 'txt') return null;
-  return name;
+  if (lower !== 'md' && lower !== 'markdown' && lower !== 'mdx' && lower !== 'txt') {
+    return { ok: false, issue: 'extension' };
+  }
+  return { ok: true, name };
+}
+
+export function validateWorkspaceEntryName(
+  input: string,
+  kind: 'file' | 'dir',
+  fallbackExtension = '.md',
+): string | null {
+  const result = checkWorkspaceEntryName(input, kind, fallbackExtension);
+  return result.ok ? result.name : null;
+}
+
+/** 把名称校验失败原因翻成给用户看的具体错误文案；合法名称返回 null。 */
+function workspaceEntryNameError(
+  input: string,
+  kind: 'file' | 'dir',
+  fallbackExtension = '.md',
+): string | null {
+  const result = checkWorkspaceEntryName(input, kind, fallbackExtension);
+  if (result.ok) return null;
+  switch (result.issue) {
+    case 'empty':
+      return t('名称不能为空或仅由点组成');
+    case 'invalid-characters':
+      return t('名称不能包含路径分隔符或以下字符：\\ / : * ? " < > |');
+    case 'reserved':
+      return t('名称使用了系统保留名称，请更换');
+    case 'extension':
+      return t('文件名无效：请使用 .md / .markdown / .mdx / .txt 结尾');
+  }
 }
 
 function sortNodes(nodes: WorkspaceNode[]): void {
@@ -829,6 +870,7 @@ export function createWorkspaceController(
     if (root === null || options.promptText === undefined || options.createFile === undefined) {
       return;
     }
+    const validate = (value: string) => workspaceEntryNameError(value, 'file', '.md');
     let input: string | null;
     try {
       input = await options.promptText({
@@ -836,6 +878,7 @@ export function createWorkspaceController(
         label: t('文件名'),
         initial: t('未命名.md'),
         confirmLabel: t('创建'),
+        validate,
       });
     } catch (error) {
       notifyFailure(error);
@@ -844,7 +887,10 @@ export function createWorkspaceController(
     if (input === null) return;
     const name = validateWorkspaceEntryName(input, 'file', '.md');
     if (name === null) {
-      options.notify?.(t('文件名无效：请使用 .md / .markdown / .mdx / .txt 结尾'), 'error');
+      options.notify?.(
+        validate(input) ?? t('文件名无效：请使用 .md / .markdown / .mdx / .txt 结尾'),
+        'error',
+      );
       return;
     }
     const targetPath = joinPath(targetDir, name);
@@ -866,6 +912,7 @@ export function createWorkspaceController(
     if (root === null || options.promptText === undefined || options.createDir === undefined) {
       return;
     }
+    const validate = (value: string) => workspaceEntryNameError(value, 'dir');
     let input: string | null;
     try {
       input = await options.promptText({
@@ -873,6 +920,7 @@ export function createWorkspaceController(
         label: t('文件夹名'),
         initial: t('新建文件夹'),
         confirmLabel: t('创建'),
+        validate,
       });
     } catch (error) {
       notifyFailure(error);
@@ -881,7 +929,7 @@ export function createWorkspaceController(
     if (input === null) return;
     const name = validateWorkspaceEntryName(input, 'dir');
     if (name === null) {
-      options.notify?.(t('文件夹名称无效'), 'error');
+      options.notify?.(validate(input) ?? t('名称不能为空或仅由点组成'), 'error');
       return;
     }
     const targetPath = joinPath(targetDir, name);
@@ -901,6 +949,8 @@ export function createWorkspaceController(
     }
     const oldName = nameOf(path);
     const originalExtension = extensionOfName(oldName);
+    const fallbackExtension = originalExtension === '' ? '.md' : originalExtension;
+    const validate = (value: string) => workspaceEntryNameError(value, kind, fallbackExtension);
     let input: string | null;
     try {
       input = await options.promptText({
@@ -908,23 +958,16 @@ export function createWorkspaceController(
         label: t('新名称'),
         initial: oldName,
         confirmLabel: t('重命名'),
+        validate,
       });
     } catch (error) {
       notifyFailure(error);
       return;
     }
     if (input === null) return;
-    const name = validateWorkspaceEntryName(
-      input,
-      kind,
-      originalExtension === '' ? '.md' : originalExtension,
-    );
+    const name = validateWorkspaceEntryName(input, kind, fallbackExtension);
     if (name === null) {
-      const invalidMessage =
-        kind === 'dir'
-          ? t('文件夹名称无效')
-          : t('文件名无效：请使用 .md / .markdown / .mdx / .txt 结尾');
-      options.notify?.(invalidMessage, 'error');
+      options.notify?.(validate(input) ?? t('名称不能为空或仅由点组成'), 'error');
       return;
     }
     if (name === oldName) return;

@@ -98,6 +98,21 @@ describe('render-controller', () => {
     expect(document.getElementById('preview')?.innerHTML).toContain('Title');
   });
 
+  it('关闭原始 HTML 时，预览区保留转义后的 HTML 块文本', () => {
+    const source = '# T\n\n<div>raw block</div>\n\n<img src="https://example.com/x.png" alt="x">\n';
+    const { controller } = makeController({
+      editor: {
+        getValue: () => source,
+        getCursor: () => 0,
+        view: { state: { doc: { lines: 1 } }, dispatch: vi.fn() },
+      },
+    });
+    controller.renderNow();
+    const preview = document.getElementById('preview');
+    expect(preview?.textContent).toContain('<div>raw block</div>');
+    expect(preview?.textContent).toContain('<img src="https://example.com/x.png" alt="x">');
+  });
+
   it('clearPreviousSource 与 scheduleRender 可安全调用', () => {
     const { controller } = makeController();
     controller.clearPreviousSource();

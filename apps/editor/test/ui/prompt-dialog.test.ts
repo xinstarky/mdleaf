@@ -116,6 +116,27 @@ describe('prompt-dialog', () => {
     expect(ctx.error.textContent).toBe('');
   });
 
+  it('业务校验失败时显示错误并保持打开，修正后可提交', async () => {
+    const ctx = setup();
+    const validate = vi.fn((value: string) =>
+      value.includes('/') ? '名称不能包含路径分隔符' : null,
+    );
+    const promise = ctx.controller.open({ ...OPTIONS, validate });
+    ctx.input.value = '../escape.md';
+    submit(ctx.form);
+
+    expect(validate).toHaveBeenCalledWith('../escape.md');
+    expect(ctx.error.hidden).toBe(false);
+    expect(ctx.error.textContent).toBe('名称不能包含路径分隔符');
+    expect(ctx.close).not.toHaveBeenCalled();
+
+    ctx.input.value = 'safe.md';
+    submit(ctx.form);
+    await expect(promise).resolves.toBe('safe.md');
+    expect(ctx.error.hidden).toBe(true);
+    expect(ctx.close).toHaveBeenCalledTimes(1);
+  });
+
   it('取消与关闭按钮返回 null 并关闭对话框', async () => {
     const ctx = setup();
     const cancelled = ctx.controller.open(OPTIONS);

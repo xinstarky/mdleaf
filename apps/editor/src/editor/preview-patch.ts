@@ -17,8 +17,31 @@ export interface PreviewPatchOptions {
   readonly remoteBlockedLabel?: string;
 }
 
-function elementsOf(fragment: DocumentFragment): HTMLElement[] {
-  return [...fragment.children] as HTMLElement[];
+type PreviewNode = HTMLElement | Text;
+
+const ELEMENT_NODE = 1;
+const TEXT_NODE = 3;
+
+function isElement(node: PreviewNode): node is HTMLElement {
+  return node.nodeType === ELEMENT_NODE;
+}
+
+/**
+ * 收集顶层节点：元素块之外，还要保留**非空白的顶层文本节点**。
+ * 关闭「允许原始 HTML」时，独占一行的 HTML 块会被内核转义成顶层文本（不套 `<p>`，
+ * 例如 `<div>…</div>` → `&lt;div&gt;…&lt;/div&gt;`），只取 `fragment.children`
+ * 会把这些文本整块丢掉；块之间的空白文本节点仍然忽略。
+ */
+function nodesOf(fragment: DocumentFragment): PreviewNode[] {
+  const nodes: PreviewNode[] = [];
+  for (const node of fragment.childNodes) {
+    if (node.nodeType === ELEMENT_NODE) {
+      nodes.push(node as HTMLElement);
+    } else if (node.nodeType === TEXT_NODE && (node.textContent ?? '').trim() !== '') {
+      nodes.push(node as Text);
+    }
+  }
+  return nodes;
 }
 
 function keyOf(node: HTMLElement): string | null {
@@ -28,16 +51,17 @@ function keyOf(node: HTMLElement): string | null {
   return inner?.id ? `id:${inner.id}` : null;
 }
 
-function blockRemoteImages(nodes: readonly HTMLElement[], options: PreviewPatchOptions): void {
+function blockRemoteImages(nodes: readonly PreviewNode[], options: PreviewPatchOptions): void {
   if (options.blockRemoteContent !== true) return;
   for (const node of nodes) {
-    blockRemoteContentInNodes(node, { label: options.remoteBlockedLabel });
+    if (isElement(node)) blockRemoteContentInNodes(node, { label: options.remoteBlockedLabel });
   }
 }
 
-function storeSignatures(container: HTMLElement, nodes: readonly HTMLElement[]): void {
+function storeSignatures(container: HTMLElement, nodes: readonly PreviewNode[]): void {
   const map = new Map<string, string>();
   for (const node of nodes) {
+    if (!isElement(node)) continue;
     const key = keyOf(node);
     if (key !== null) map.set(key, node.outerHTML);
   }
@@ -52,11 +76,11 @@ export function replacePreview(
 ): HTMLElement[] {
   const template = document.createElement('template');
   template.innerHTML = html;
-  const nodes = elementsOf(template.content);
+  const nodes = nodesOf(template.content);
   blockRemoteImages(nodes, options);
   container.replaceChildren(...nodes);
   storeSignatures(container, nodes);
-  return nodes;
+  return nodes.filter(isElement);
 }
 
 export interface PatchResult {
@@ -74,7 +98,7 @@ export function patchPreview(
 ): PatchResult {
   const template = document.createElement('template');
   template.innerHTML = html;
-  const nextNodes = elementsOf(template.content);
+  const nextNodes = nodesOf(template.content);
   blockRemoteImages(nextNodes, options);
   const previous = signatures.get(container) ?? new Map<string, string>();
   const current = new Map<string, { node: HTMLElement; signature: string }>();
@@ -84,10 +108,15 @@ export function patchPreview(
   }
 
   const changed: HTMLElement[] = [];
-  const sequence: HTMLElement[] = [];
+  const sequence: Node[] = [];
   let reused = 0;
 
   for (const fresh of nextNodes) {
+    if (!isElement(fresh)) {
+      // 顶层文本节点没有块 id，与无 id 的元素块一样每次按新内容替换，不参与渐进增强。
+      sequence.push(fresh);
+      continue;
+    }
     const key = keyOf(fresh);
     const signature = fresh.outerHTML;
     const existing = key === null ? undefined : current.get(key);
@@ -102,16 +131,16 @@ export function patchPreview(
   }
 
   // 按目标顺序摆放：原地保留的节点不移动，新节点插入，多余节点最后统一移除
-  let cursor = container.firstElementChild;
+  let cursor = container.firstChild;
   for (const node of sequence) {
     if (node === cursor) {
-      cursor = cursor.nextElementSibling;
+      cursor = cursor.nextSibling;
       continue;
     }
     container.insertBefore(node, cursor);
   }
   while (cursor !== null) {
-    const next = cursor.nextElementSibling;
+    const next = cursor.nextSibling;
     cursor.remove();
     cursor = next;
   }

@@ -1111,26 +1111,45 @@ describe('workspace 文件管理操作', () => {
       label: '文件名',
       initial: '未命名.md',
       confirmLabel: '创建',
+      validate: expect.any(Function),
     });
+    const validate = ctx.promptText.mock.calls[0]?.[0]?.validate;
+    expect(validate?.('笔记')).toBeNull();
+    expect(validate?.('../escape.md')).toBe('名称不能包含路径分隔符或以下字符：\\ / : * ? " < > |');
     expect(ctx.createFile).toHaveBeenCalledWith('/docs', '/docs/notes/笔记.md');
     expect(ctx.listFiles.mock.calls.length).toBeGreaterThan(callsBefore);
     expect(ctx.openFile).toHaveBeenCalledWith('/docs/notes/笔记.md');
   });
 
-  it('新建 Markdown 文件：非法名称不调用后端并提示错误', async () => {
+  it('新建 Markdown 文件：非法名称不调用后端并提示具体原因', async () => {
     const ctx = setup();
     ctx.listFiles.mockResolvedValue(['/docs/a.md']);
     ctx.promptText.mockResolvedValue('bad.exe');
     await ctx.controller.openFolder('/docs');
 
-    const entries = contextMenuAt(ctx, ctx.tree);
+    let entries = contextMenuAt(ctx, ctx.tree);
     await runMenu(entries, '新建 Markdown 文件…');
 
     expect(ctx.createFile).not.toHaveBeenCalled();
-    expect(ctx.notify).toHaveBeenCalledWith(
+    expect(ctx.notify).toHaveBeenLastCalledWith(
       '文件名无效：请使用 .md / .markdown / .mdx / .txt 结尾',
       'error',
     );
+
+    ctx.promptText.mockResolvedValue('../escape.md');
+    entries = contextMenuAt(ctx, ctx.tree);
+    await runMenu(entries, '新建 Markdown 文件…');
+    expect(ctx.createFile).not.toHaveBeenCalled();
+    expect(ctx.notify).toHaveBeenLastCalledWith(
+      '名称不能包含路径分隔符或以下字符：\\ / : * ? " < > |',
+      'error',
+    );
+
+    ctx.promptText.mockResolvedValue('CON.md');
+    entries = contextMenuAt(ctx, ctx.tree);
+    await runMenu(entries, '新建 Markdown 文件…');
+    expect(ctx.createFile).not.toHaveBeenCalled();
+    expect(ctx.notify).toHaveBeenLastCalledWith('名称使用了系统保留名称，请更换', 'error');
   });
 
   it('新建 Markdown 文件：取消提示不操作', async () => {
@@ -1158,6 +1177,7 @@ describe('workspace 文件管理操作', () => {
       label: '文件夹名',
       initial: '新建文件夹',
       confirmLabel: '创建',
+      validate: expect.any(Function),
     });
     expect(ctx.createDir).toHaveBeenCalledWith('/docs', '/docs/子目录');
     expect(ctx.listDirs.mock.calls.length).toBeGreaterThan(callsBefore);
@@ -1266,7 +1286,7 @@ describe('workspace 文件管理操作', () => {
     });
   });
 
-  it('新建文件夹与重命名文件夹：非法名称提示文件夹名称无效', async () => {
+  it('新建文件夹与重命名文件夹：非法名称提示具体原因', async () => {
     const ctx = setup();
     ctx.listFiles.mockResolvedValue(['/docs/notes/a.md']);
     ctx.listDirs.mockResolvedValue(['/docs/notes']);
@@ -1275,12 +1295,18 @@ describe('workspace 文件管理操作', () => {
 
     await runMenu(contextMenuAt(ctx, ctx.tree), '新建文件夹…');
     expect(ctx.createDir).not.toHaveBeenCalled();
-    expect(ctx.notify).toHaveBeenLastCalledWith('文件夹名称无效', 'error');
+    expect(ctx.notify).toHaveBeenLastCalledWith(
+      '名称不能包含路径分隔符或以下字符：\\ / : * ? " < > |',
+      'error',
+    );
 
     ctx.promptText.mockResolvedValueOnce('bad*name');
     await runMenu(contextMenuAt(ctx, dirButton(ctx, '/docs/notes')), '重命名…');
     expect(ctx.renameEntry).not.toHaveBeenCalled();
-    expect(ctx.notify).toHaveBeenLastCalledWith('文件夹名称无效', 'error');
+    expect(ctx.notify).toHaveBeenLastCalledWith(
+      '名称不能包含路径分隔符或以下字符：\\ / : * ? " < > |',
+      'error',
+    );
   });
 
   it('重命名文件：无扩展名自动补原扩展名并更新 activeFile 前缀', async () => {
@@ -1300,6 +1326,7 @@ describe('workspace 文件管理操作', () => {
       label: '新名称',
       initial: 'a.md',
       confirmLabel: '重命名',
+      validate: expect.any(Function),
     });
     expect(ctx.renameEntry).toHaveBeenCalledWith(
       '/docs',

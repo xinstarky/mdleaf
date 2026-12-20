@@ -26,6 +26,8 @@ export interface TextPromptElements {
 interface TextPromptOpenOptions {
   initial: string;
   emptyMessage: string;
+  /** 提交时的业务校验；返回错误文案时保持对话框打开并在表单内显示该错误。 */
+  validate?: ((value: string) => string | null) | undefined;
   /** 展示对话框前设置标题、标签等文案。 */
   onOpen?: () => void;
 }
@@ -39,6 +41,7 @@ export function createTextPromptDialog(elements: TextPromptElements): TextPrompt
   const { dialog, form, input, error, closeButton, cancelButton } = elements;
   let pending: ((value: string | null) => void) | null = null;
   let activeEmptyMessage = '';
+  let activeValidate: ((value: string) => string | null) | undefined;
 
   function hideError(): void {
     error.textContent = '';
@@ -62,6 +65,12 @@ export function createTextPromptDialog(elements: TextPromptElements): TextPrompt
     const value = input.value.trim();
     if (value === '') {
       showError(activeEmptyMessage);
+      input.focus();
+      return;
+    }
+    const validationError = activeValidate?.(value) ?? null;
+    if (validationError !== null) {
+      showError(validationError);
       input.focus();
       return;
     }
@@ -96,6 +105,7 @@ export function createTextPromptDialog(elements: TextPromptElements): TextPrompt
         const previous = pending;
         pending = resolve;
         activeEmptyMessage = options.emptyMessage;
+        activeValidate = options.validate;
         if (previous !== null) previous(null);
         options.onOpen?.();
         input.value = options.initial;

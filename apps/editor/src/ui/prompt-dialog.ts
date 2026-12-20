@@ -18,6 +18,8 @@ interface PromptDialogOptions {
   label: string;
   initial: string;
   confirmLabel: string;
+  /** 提交时的业务校验；返回错误文案时保持对话框打开并显示该错误。 */
+  validate?: ((value: string) => string | null) | undefined;
 }
 
 export interface PromptDialog {
@@ -32,6 +34,7 @@ export function createPromptDialog(elements: PromptDialogElements): PromptDialog
       return prompt.open({
         initial: options.initial,
         emptyMessage: t('请输入内容'),
+        validate: options.validate,
         onOpen: () => {
           elements.title.textContent = options.title;
           elements.label.textContent = options.label;

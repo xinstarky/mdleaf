@@ -97,6 +97,28 @@ describe('preview patch', () => {
     expect(root.childNodes).toHaveLength(2);
   });
 
+  it('保留关闭原始 HTML 时内核转义出的顶层文本块，并在增量更新时替换', () => {
+    const root = container();
+    const nodes = replacePreview(
+      root,
+      '<h1 id="a">T</h1>\n&lt;div&gt;hello div&lt;/div&gt;\n<p id="b">after</p>',
+    );
+    expect(nodes.map((node) => node.id)).toEqual(['a', 'b']);
+    expect(root.childNodes).toHaveLength(3);
+    expect(root.textContent).toContain('<div>hello div</div>');
+
+    const heading = root.querySelector('#a');
+    const result = patchPreview(
+      root,
+      '<h1 id="a">T</h1>\n&lt;div&gt;changed&lt;/div&gt;\n<p id="b">after</p>',
+    );
+    expect(result.reused).toBe(2);
+    expect(root.querySelector('#a')).toBe(heading);
+    expect(root.textContent).toContain('<div>changed</div>');
+    expect(root.textContent).not.toContain('hello div');
+    expect(root.childNodes).toHaveLength(3);
+  });
+
   it('阻止远程图片在插入预览 DOM 前产生请求，同时保留本地图片', () => {
     const root = container();
     replacePreview(
