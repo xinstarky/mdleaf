@@ -22,7 +22,7 @@ tooling/license-server/
 │   └── cli.ts                  # 管理 CLI（issue/list/revoke/devices/release）
 ├── web/                        # 零依赖浏览器测试页（index.html / styles.css / app.js）
 ├── admin/                      # 零依赖管理后台（index.html / styles.css / app.js）
-├── shop/                       # 自助购买与激活测试站（server.ts + public/）
+├── shop/                       # 自助购买与激活站（可接入测试或正式授权库；server.ts + public/）
 └── test/                       # vitest 测试（全部使用临时目录/临时 DB/临时密钥）
 ```
 
@@ -472,15 +472,15 @@ server {
 6. 健康检查：`curl https://<授权服务地址>/health` 应返回 `{"ok":true}`。
 7. 定期备份数据库文件；私钥离线备份，切勿放入代码仓库或公开渠道。若私钥泄露，立即用 `generate-keys.mjs --force` 轮换密钥并重新发布携带新公钥的客户端。
 
-## 9. 自助购买与激活测试站（shop）
+## 9. 自助购买与激活站（shop）
 
-`tooling/license-server/shop/` 提供一个零第三方依赖、零构建的独立测试站，用于完整验证「邮箱注册/登录 → 下单 → 模拟支付 → 自动发码 → 网页激活 / 校验 / 解绑」自助流程：
+`tooling/license-server/shop/` 提供一个零第三方依赖、零构建的自助购买与激活站，用于「邮箱注册/登录 → 下单 → 模拟支付 → 自动发码 → 网页激活 / 校验 / 解绑」流程。站点默认可按独立测试环境联调，也可直接接入正式授权库与正式授权服务：
 
 - 仅邮箱、免密码登录：首次输入邮箱即注册并登录，再次输入即登录；会话通过 `HttpOnly; SameSite=Lax; Path=/shop` Cookie 保持 7 天。
 - 购买与模拟支付：创建 pending 订单后点击「模拟支付并获取授权码」，服务端直接调用 `LicenseStore.issueLicense(...)` 在授权库签发真实授权记录（`note` 为订单号），不会产生真实扣款。
 - 授权码安全：授权码明文仅以 AES-256-GCM 密文（密钥由 `SHOP_SECRET` 派生）存入商店库，仅在已登录且属于当前用户的订单响应中解密返回；日志与错误不输出授权码或 `SHOP_SECRET`。
 - 激活代理：网页通过服务端代理调用真实授权服务的 `/api/license/activate`、`/api/license/validate`、`/api/license/deactivate`，代理时使用当前会话邮箱，并将上游状态码与 JSON 原样透传。
-- **独立测试环境**：使用独立的 SQLite 商店库与独立授权库，并连接独立的测试授权服务实例；不修改生产授权服务代码、不影响生产授权库与生产数据库。
+- **可独立测试也可接入正式环境**：使用独立的 SQLite 商店库；联调时指向独立测试授权库与测试授权服务实例（不影响生产授权库与生产数据库），上线时通过环境变量指向正式授权库与正式授权服务（见下文「接入正式授权库 / 正式授权服务」）。
 
 目录：
 
@@ -513,7 +513,25 @@ node tooling/license-server/shop/server.ts
 # 或：pnpm --filter @mdleaf/license-server shop
 ```
 
-浏览器访问 `http://127.0.0.1:8791/shop/`。两个进程同时打开同一个测试授权库 `licenses.db`（SQLite WAL + 5 秒 busy timeout）；shop 签发后测试授权服务的激活接口可立即查到该授权。
+浏览器访问 `http://127.0.0.1:8791/shop/`。两个进程同时打开同一个测试授权库 `licenses.db`（SQLite WAL + 5 秒 busy timeout）；shop 签发后测试授权服务的激活接口可立即查到该授权。以上为独立测试环境示例，继续保留用于本地联调。
+
+### 接入正式授权库 / 正式授权服务
+
+将商店接入正式授权库与正式授权 API 时，只需把两个环境变量指向正式实例（以下为 Windows 示例，正式授权库路径与授权服务端口按实际部署填写）：
+
+```powershell
+$env:SHOP_LICENSE_DB_PATH = 'D:\mdleaf\data\licenses.db'
+$env:SHOP_LICENSE_API_URL = 'http://127.0.0.1:8787'
+$env:SHOP_SECRET = '<至少16字符随机串，例如 openssl rand -hex 24>'
+node tooling/license-server/shop/server.ts
+```
+
+Linux 等环境下等价写法为 `SHOP_LICENSE_DB_PATH=/var/lib/mdleaf/licenses.db` 与 `SHOP_LICENSE_API_URL=http://127.0.0.1:8787`（或经本机反代的正式 HTTPS 授权服务地址）。要点：
+
+- `SHOP_LICENSE_DB_PATH` 必须指向正式授权服务实例实际使用的 `LICENSE_DB_PATH`；shop 与正式授权服务应使用同一系统用户运行，确保对 SQLite WAL 文件有读写权限。
+- `SHOP_LICENSE_API_URL` 指向正式授权服务（默认 `127.0.0.1:8787`，即正式授权服务的监听地址），网页激活 / 校验 / 解绑会以当前登录邮箱代理到该服务。
+- 接入正式环境后，商店签发的是**正式授权码**，用户可在 Mdleaf 桌面端「设置 → 许可」输入购买邮箱与授权码激活；`GET /shop/api/config` 中 `testEnvironment` 为 `false`。
+- **模拟支付仅用于内测阶段**：当前支付接口不接入真实支付渠道，不会产生真实扣款，也没有支付签名校验。公开运营前必须先接入真实支付（服务端校验平台 webhook 签名后再发码），否则应增加访问控制（仅内网 / VPN / 白名单 / 反向代理认证等），避免被任意用户免费领取正式授权码。
 
 ### 环境变量
 
@@ -522,8 +540,8 @@ node tooling/license-server/shop/server.ts
 | `SHOP_HOST` | `127.0.0.1` | 商店监听地址；反向代理部署保持本机监听 |
 | `SHOP_PORT` | `8791` | 商店监听端口（0–65535 整数；0 表示随机端口） |
 | `SHOP_DB_PATH` | `license-data/shop.db` | 商店库（customers / sessions / orders）路径，相对进程 cwd 解析 |
-| `SHOP_LICENSE_DB_PATH` | `license-data/licenses.db` | 授权库路径，相对进程 cwd 解析；应与测试授权服务实例使用同一文件 |
-| `SHOP_LICENSE_API_URL` | `http://127.0.0.1:8789` | 测试授权服务地址（必须是 http/https URL） |
+| `SHOP_LICENSE_DB_PATH` | `license-data/licenses.db` | 授权库路径，相对进程 cwd 解析；应与授权服务实例的 `LICENSE_DB_PATH` 使用同一文件（测试实例或正式授权库，如 `D:\mdleaf\data\licenses.db`） |
+| `SHOP_LICENSE_API_URL` | `http://127.0.0.1:8789` | 授权服务地址（必须是 http/https URL）；测试实例用 8789，接入正式授权服务时指向正式地址如 `http://127.0.0.1:8787` |
 | `SHOP_SECRET` | 无（必填） | 加密落库授权码的密钥材料，trim 后至少 16 字符；**不得泄露或提交到仓库**。直接启动时缺失或过短会启动失败，不会打印该值 |
 | `SHOP_PRICE_CENTS` | `2990` | 商品价格（分），非负整数（默认 ¥29.90） |
 | `SHOP_SECURE_COOKIES` | 未设置 | 设为 `1` 时给会话 Cookie 追加 `Secure`；经 HTTPS 反代对外部署时必须设为 `1` |
@@ -540,7 +558,7 @@ API：
 
 | 方法与路径 | 说明 |
 | --- | --- |
-| `GET /shop/api/config` | 商品配置：`{ productName, priceCents, currency: 'CNY', mockPayment: true, testEnvironment: true }` |
+| `GET /shop/api/config` | 商品配置：`{ productName, priceCents, currency: 'CNY', mockPayment: true, testEnvironment: false }` |
 | `POST /shop/api/session` | body `{ email }`；规范化并校验邮箱；首次出现返回 `registered: true` 并注册，已存在返回 `registered: false` 并登录；创建会话并 `Set-Cookie: mdleaf_shop_session=...` |
 | `POST /shop/api/logout` | 删除当前会话并清 Cookie，返回 `{ ok: true }`（无会话也返回 ok） |
 | `GET /shop/api/me` | 返回 `{ customer: { email, createdAt } }` |
@@ -555,16 +573,16 @@ API：
 
 ### 页面功能
 
-- 顶部显示产品与价格（来自 `/shop/api/config`）、「独立测试环境」「模拟支付，不产生真实扣款」徽标与测试环境说明。
+- 顶部显示产品与价格（来自 `/shop/api/config`）、「正式授权码」「模拟支付（不产生真实扣款）」徽标，并说明购买后自动签发正式授权码、可在 Mdleaf 桌面端「设置 → 许可」输入购买邮箱与授权码激活，当前为模拟支付内测阶段。
 - 未登录显示邮箱注册/登录卡片；登录后显示账号栏与退出登录。
 - 购买区：创建订单后展示待支付订单卡片，点击「模拟支付并获取授权码」显示授权码、复制按钮与「去激活设备」。
 - 我的订单：订单号、状态（待支付/已支付）、金额、创建/支付时间、授权码与复制按钮；待支付订单可直接继续模拟支付。
 - 设备激活：只读展示当前账号邮箱、授权码、设备名称（默认 `Web 测试设备`）、设备 ID（保存在本机 `localStorage`，可一键生成新 ID 模拟多设备）；支持激活、校验、解除本设备绑定，展示令牌（截断显示 + 复制完整令牌）、解码后的 payload（本地时间）与设备列表；常见错误码给出中文提示。
 - 刷新页面通过 `/shop/api/me` 恢复会话；401 时回到登录区。
 
-### 生产 / 测试服务器部署示例
+### 生产 / 测试服务器部署示例（独立测试环境）
 
-新增独立的测试授权服务实例（8789）与商店实例（8791），二者仅监听 `127.0.0.1`，使用独立数据目录与测试签名密钥，互不影响生产授权服务（8787）。`SHOP_LICENSE_DB_PATH` 必须指向测试授权服务实例的 `LICENSE_DB_PATH`，两个服务使用同一系统用户运行以便并发访问 SQLite WAL 文件。
+以下保留独立的测试授权服务实例（8789）与商店实例（8791）部署示例：二者仅监听 `127.0.0.1`，使用独立数据目录与测试签名密钥，互不影响正式授权服务（8787）。`SHOP_LICENSE_DB_PATH` 必须指向测试授权服务实例的 `LICENSE_DB_PATH`，两个服务使用同一系统用户运行以便并发访问 SQLite WAL 文件。若部署为接入正式授权库 / 正式授权服务的站点，参照上文「接入正式授权库 / 正式授权服务」替换 `SHOP_LICENSE_DB_PATH` 与 `SHOP_LICENSE_API_URL`，并先落实真实支付或访问控制。
 
 ```ini
 # /etc/systemd/system/mdleaf-license-test.service

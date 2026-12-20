@@ -88,7 +88,7 @@ export interface ShopServerOptions {
   shopDbPath: string;
   /** 授权库路径（直接使用 LicenseStore 签发授权）。 */
   licenseDbPath: string;
-  /** 测试授权服务地址，如 http://127.0.0.1:8789。 */
+  /** 授权服务地址（测试或正式授权服务实例），如 http://127.0.0.1:8789 或 http://127.0.0.1:8787。 */
   licenseApiUrl: string;
   /** 加密落库授权码的密钥材料（至少 16 字符），不得写入日志/响应。 */
   secret: string;
@@ -344,7 +344,7 @@ function validatePriceCents(value: number, source: string): number {
 }
 
 /**
- * 创建并启动自助购买测试站服务。
+ * 创建并启动自助购买与激活站服务（可连接测试或正式授权库/授权服务）。
  * - 仅使用 Node 内置模块与现有 LicenseStore，零第三方依赖；
  * - 商店库与授权库为独立 SQLite 文件，授权码明文仅以 AES-256-GCM 密文落库。
  */
@@ -694,7 +694,7 @@ export async function createShopServer(options: ShopServerOptions): Promise<Shop
         priceCents,
         currency: CURRENCY,
         mockPayment: true,
-        testEnvironment: true,
+        testEnvironment: false,
       });
       return;
     }
@@ -937,7 +937,7 @@ export async function createShopServer(options: ShopServerOptions): Promise<Shop
   return { server, host, port: actualPort, url, close };
 }
 
-/** 从环境变量解析测试站配置。 */
+/** 从环境变量解析商店配置。 */
 export function resolveShopConfig(
   env: NodeJS.ProcessEnv = process.env,
   cwd: string = process.cwd(),

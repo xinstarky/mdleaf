@@ -195,7 +195,7 @@ describe('配置、静态页面与安全头', () => {
       priceCents: 2990,
       currency: 'CNY',
       mockPayment: true,
-      testEnvironment: true,
+      testEnvironment: false,
     });
   });
 
