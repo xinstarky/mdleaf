@@ -20,6 +20,7 @@ tooling/license-server/
 │   ├── store.ts                # SQLite 存储层（授权、设备名额）
 │   ├── server.ts               # HTTP 服务（createServer / 环境变量启动）
 │   └── cli.ts                  # 管理 CLI（issue/list/revoke/devices/release）
+├── web/                        # 零依赖浏览器测试页（index.html / styles.css / app.js）
 └── test/                       # vitest 测试（全部使用临时目录/临时 DB/临时密钥）
 ```
 
@@ -210,14 +211,69 @@ const ok = await crypto.subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, key, s
 
 > 注：Node `crypto.sign`/`crypto.verify` 与 WebCrypto 对 ECDSA 签名编码（DER vs IEEE P1363）的处理可能不同；令牌按契约使用 DER 编码，客户端验签前如使用 WebCrypto，需要按运行环境确认是否需将 DER 转换为 raw r||s（契约约定签名格式为 DER）。
 
-## 5. 客户端配置
+## 5. 浏览器测试页（本地联调）
+
+仓库内置一个零依赖、零构建的静态测试页 `tooling/license-server/web/`，由 `tooling/serve.mjs` 托管，可在浏览器中手工验证 `GET /health`、`POST /api/license/activate`、`POST /api/license/validate`、`POST /api/license/deactivate` 与“邮箱 + 授权码 + 设备绑定”流程。页面不提供发码或管理接口，发码仍通过 CLI 完成；用户无需注册账号，只需填写购买邮箱与授权码激活。
+
+### 启动
+
+```bash
+# 终端 1：启动本地授权服务（使用临时数据库与开发密钥，避免污染生产数据）
+LICENSE_DEV_KEY=1 LICENSE_DB_PATH=/tmp/mdleaf-license-test.db node tooling/license-server/src/server.ts
+
+# 终端 2：启动静态测试页（等价于在 tooling/license-server 包目录运行 `pnpm web`）
+pnpm --filter @mdleaf/license-server web
+# → http://127.0.0.1:8790/
+```
+
+也可以直接在仓库根目录运行 `node tooling/serve.mjs tooling/license-server/web 8790`。页面默认 Base URL 为 `http://127.0.0.1:8787`，可在页面中修改，去掉末尾 `/` 后保存到本机 `localStorage`。
+
+### CLI 发码示例
+
+在仓库根目录执行（使用临时数据库时追加 `--db /tmp/mdleaf-license-test.db`）：
+
+```bash
+node tooling/license-server/src/cli.ts issue --email user@example.com --note "订单号 #123"
+```
+
+把输出的明文授权码（只输出一次）与购买邮箱填入页面“授权激活”即可。页面也可实时生成并复制这条命令。
+
+### CORS 注意
+
+- 授权服务默认 `LICENSE_CORS_ORIGINS=*`，`http://127.0.0.1:8790` 可直接跨源调用。
+- 若服务端配置了 `LICENSE_CORS_ORIGINS` 白名单，必须把测试页来源加入，例如：
+  `LICENSE_CORS_ORIGINS=http://127.0.0.1:8790,http://tauri.localhost`
+  否则浏览器会拦截响应，页面会提示网络错误（请求日志中也会记录）。
+- 页面由 `tooling/serve.mjs` 托管，默认 CSP 为 `script-src 'self'; base-uri 'none'; form-action 'none'`：脚本只能来自同源外部 `app.js`，页面不使用内联脚本、内联事件处理器或原生表单提交，也不加载任何外部资源/CDN/字体。
+
+### 页面功能
+
+- 服务器连接与健康检查（`GET /health`，10 秒超时，显示 HTTP 状态与响应 JSON）。
+- 发码 CLI 命令生成/复制与常用 CLI 命令速查（`list`、`devices`、`release`、`revoke`）。
+- 授权激活（`POST /api/license/activate`）：设备 ID 自动生成并持久化，可一键生成新设备 ID 模拟换设备/多设备；错误码给出中文提示，`device_limit` 显示 `maxDevices` 与现有设备列表。
+- 令牌展示与解析：截断显示 + 可复制完整令牌；对 `mdlf.<payload>.<sig>` 做 base64url 解码展示 payload（`v`、`licenseId`、`email`、`deviceId`、`iat`、`exp`、本地时间与剩余天数），不验签。
+- 授权校验（`POST /api/license/validate`）与二次确认解绑（`POST /api/license/deactivate`，3 秒内再次点击确认）；解绑后保留表单信息并标记令牌已解绑。
+- 本地状态展示与「清除本地状态」、请求日志面板（时间、方法、路径、耗时、HTTP 状态、请求/响应体，最多最近 50 条，含网络错误）。
+
+测试页使用独立 `localStorage` 键 `mdleaf.license-test.v1`，不会读写编辑器真实使用的本地存储键；授权码仅用于本机测试，请勿填入生产授权码。
+
+### 可测试场景
+
+1. 正常激活 → 校验续期 → 解绑 → 再次激活；
+2. 同一设备重复激活不占新名额；
+3. 生成两个新设备 ID 分别激活后，第三个设备激活触发 `device_limit`；
+4. 输入错误邮箱或错误授权码触发 `invalid_license`；
+5. 连续快速请求触发限速 `rate_limited`（默认 30 次/窗口，可用 `LICENSE_RATE_LIMIT_MAX` 调整）；
+6. 执行 CLI `revoke` 后再校验/激活触发 `license_revoked`。
+
+## 6. 客户端配置
 
 客户端配置位于 `apps/editor/src/license/license-config.ts`：
 
 - `LICENSE_API_URL`：正式 HTTPS 授权服务地址。**必须使用自有域名**（如 `https://license.example.com`），不得使用裸 IP：受信任证书通常签发给域名，裸 IP 证书有效期极短，且更换服务器 IP 会让已发布客户端全部无法校验。客户端源码不再内置任何默认地址，构建时通过环境变量 `MDLEAF_LICENSE_API_URL=https://你的域名` 注入（`apps/editor/tsdown.config.ts` 会拒绝裸 IP 与非 HTTPS 地址）；未设置时仍可做本地/CI 测试构建，但产物不包含授权地址、无法激活。`pnpm ship` 在构建前强制要求已设置该变量。更换地址后旧客户端仍需联网迁移或发新版。
 - `LICENSE_PUBLIC_KEY`：由 `generate-keys.mjs --sync-client` 自动写入。
 
-## 6. 部署建议（Nginx + HTTPS）
+## 7. 部署建议（Nginx + HTTPS）
 
 1. 服务器安装 Node 22.18+（或 24/26），把私钥文件放到仅服务用户可读的位置（权限 0600），数据库放到如 `/var/lib/mdleaf/licenses.db`。
 2. 服务仅监听 `127.0.0.1:8787`（默认），由 Nginx 终止 TLS 并反向代理。
@@ -275,7 +331,7 @@ server {
 6. 健康检查：`curl https://<授权服务地址>/health` 应返回 `{"ok":true}`。
 7. 定期备份数据库文件；私钥离线备份，切勿放入代码仓库或公开渠道。若私钥泄露，立即用 `generate-keys.mjs --force` 轮换密钥并重新发布携带新公钥的客户端。
 
-## 7. 测试
+## 8. 测试
 
 ```bash
 # 仓库根目录

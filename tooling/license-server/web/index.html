@@ -1,0 +1,282 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Mdleaf 授权服务 · 浏览器测试页</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="./styles.css" />
+    <script src="./app.js" defer></script>
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="topbar-inner">
+        <div>
+          <h1>Mdleaf 授权服务 · 浏览器测试页</h1>
+          <p class="subtitle">
+            本地联调 <code>/health</code>、<code>activate</code>、<code>validate</code>、<code>deactivate</code>
+            接口
+          </p>
+        </div>
+        <span class="pill">仅本机测试 · 不加载任何外部资源</span>
+      </div>
+    </header>
+
+    <main class="shell">
+      <div class="notice">
+        <strong>使用方式：</strong>无需注册账号。授权码由运营者在仓库根目录通过 CLI 发放（见下方“发码准备”），用户只需填写<strong>购买邮箱</strong>与<strong>授权码</strong>即可激活。本页不提供任何发码或管理接口，也不会访问 Base URL 以外的地址。
+      </div>
+
+      <div class="grid">
+        <div class="column">
+          <section class="card" aria-labelledby="server-title">
+            <div class="card-head">
+              <h2 id="server-title">1. 服务器连接与健康检查</h2>
+              <p class="card-desc">默认连接本地授权服务；Base URL 会规范化后保存到本机 localStorage。</p>
+            </div>
+            <div class="field">
+              <label for="base-url">Base URL</label>
+              <div class="inline-row">
+                <input
+                  id="base-url"
+                  type="url"
+                  inputmode="url"
+                  autocomplete="off"
+                  spellcheck="false"
+                  placeholder="http://127.0.0.1:8787"
+                />
+                <button id="health-btn" class="btn btn-primary" type="button">健康检查</button>
+              </div>
+              <p class="hint">末尾的 <code>/</code> 会自动去掉；请求超时 10 秒。</p>
+            </div>
+            <div id="health-result" class="result-box" aria-live="polite">
+              <p class="placeholder">尚未检查。启动授权服务后点击“健康检查”。</p>
+            </div>
+          </section>
+
+          <section class="card" aria-labelledby="cli-title">
+            <div class="card-head">
+              <h2 id="cli-title">2. 发码准备（CLI 命令）</h2>
+              <p class="card-desc">
+                发码、吊销、解绑均通过命令行完成；本页不暴露任何管理接口。明文授权码只在发码时输出一次。
+              </p>
+            </div>
+            <div class="field-grid">
+              <div class="field">
+                <label for="cli-email">购买邮箱</label>
+                <input
+                  id="cli-email"
+                  type="email"
+                  autocomplete="off"
+                  spellcheck="false"
+                  placeholder="user@example.com"
+                />
+              </div>
+              <div class="field">
+                <label for="cli-note">备注（note）</label>
+                <input id="cli-note" type="text" autocomplete="off" placeholder="订单号 #123" />
+              </div>
+            </div>
+            <div class="field">
+              <label for="cli-command">在仓库根目录执行</label>
+              <div class="command-box">
+                <pre class="command" id="cli-command" tabindex="0"></pre>
+                <button id="copy-cli-btn" class="btn btn-secondary" type="button">复制命令</button>
+              </div>
+              <p class="hint">
+                本地/生产可用 <code>--db &lt;path&gt;</code> 或环境变量 <code>LICENSE_DB_PATH</code>
+                指定数据库；明文授权码只输出一次，请复制并填写到下方“授权激活”。
+              </p>
+            </div>
+            <details class="details">
+              <summary>常用 CLI 命令速查</summary>
+              <pre class="code-block"># 列出授权（可按邮箱过滤）
+node tooling/license-server/src/cli.ts list --email user@example.com
+
+# 查看设备（含已释放）
+node tooling/license-server/src/cli.ts devices --email user@example.com
+
+# 释放设备名额（--all 释放全部）
+node tooling/license-server/src/cli.ts release --email user@example.com --device &lt;deviceId&gt;
+node tooling/license-server/src/cli.ts release --email user@example.com --all
+
+# 吊销授权（退款/撤销后使用）
+node tooling/license-server/src/cli.ts revoke --email user@example.com
+node tooling/license-server/src/cli.ts revoke --email user@example.com --key MDLF-XXXX-XXXX-XXXX-XXXX</pre>
+              <p class="hint">发码、吊销、解绑都通过 CLI 完成；本页面只调用公开的 activate / validate / deactivate 接口。</p>
+            </details>
+          </section>
+
+          <section class="card" aria-labelledby="activate-title">
+            <div class="card-head">
+              <h2 id="activate-title">3. 授权激活（activate）</h2>
+              <p class="card-desc">
+                用户填写购买邮箱与授权码即可激活；同一授权最多绑定 2 台设备，同一设备重复激活不占新名额。
+              </p>
+            </div>
+            <div class="field-grid">
+              <div class="field">
+                <label for="activate-email">邮箱</label>
+                <input
+                  id="activate-email"
+                  type="email"
+                  autocomplete="off"
+                  spellcheck="false"
+                  placeholder="user@example.com"
+                />
+              </div>
+              <div class="field">
+                <label for="activate-key">授权码</label>
+                <input
+                  id="activate-key"
+                  type="text"
+                  class="mono"
+                  autocomplete="off"
+                  spellcheck="false"
+                  placeholder="MDLF-XXXX-XXXX-XXXX-XXXX"
+                />
+              </div>
+            </div>
+            <div class="field">
+              <label for="activate-device-id">设备 ID</label>
+              <div class="inline-row">
+                <input
+                  id="activate-device-id"
+                  type="text"
+                  class="mono"
+                  autocomplete="off"
+                  spellcheck="false"
+                />
+                <button id="generate-device-btn" class="btn btn-secondary" type="button">
+                  生成新设备 ID
+                </button>
+              </div>
+              <p class="hint">初始自动生成并保存在本机；点击按钮可模拟换设备/多设备。</p>
+            </div>
+            <div class="field">
+              <label for="activate-device-name">设备名称</label>
+              <input
+                id="activate-device-name"
+                type="text"
+                autocomplete="off"
+                placeholder="Windows · Mdleaf"
+              />
+            </div>
+            <div class="actions">
+              <button id="activate-btn" class="btn btn-primary" type="button">激活</button>
+            </div>
+            <div id="activate-result" class="result-box" aria-live="polite">
+              <p class="placeholder">尚未激活。</p>
+            </div>
+          </section>
+
+          <section class="card" aria-labelledby="lifecycle-title">
+            <div class="card-head">
+              <h2 id="lifecycle-title">4. 授权校验与解除绑定</h2>
+              <p class="card-desc">
+                使用上方表单当前的邮箱、授权码与设备 ID。校验成功会换发新令牌；解绑会释放本设备名额。
+              </p>
+            </div>
+            <div class="actions">
+              <button id="validate-btn" class="btn btn-primary" type="button">校验 / 刷新令牌</button>
+              <button id="deactivate-btn" class="btn btn-danger-outline" type="button">
+                解除本设备绑定
+              </button>
+            </div>
+            <p class="hint">解绑按钮需连续点击两次确认（3 秒内有效），避免误操作。</p>
+            <div id="action-result" class="result-box" aria-live="polite">
+              <p class="placeholder">尚未执行校验或解绑。</p>
+            </div>
+          </section>
+        </div>
+
+        <div class="column">
+          <section class="card" aria-labelledby="token-title">
+            <div class="card-head">
+              <h2 id="token-title">令牌展示与解析</h2>
+              <p class="card-desc">
+                仅本地 base64url 解码展示 payload，不做验签（验签由客户端完成）。
+              </p>
+            </div>
+            <div class="token-line">
+              <span id="token-status" class="badge badge-muted">未获取</span>
+              <code id="token-display" class="token-text">—</code>
+              <button id="copy-token-btn" class="btn btn-secondary btn-small" type="button" disabled>
+                复制完整令牌
+              </button>
+            </div>
+            <div id="token-decoded" class="decoded-box">
+              <p class="placeholder">尚无令牌，请先激活。</p>
+            </div>
+          </section>
+
+          <section class="card" aria-labelledby="state-title">
+            <div class="card-head">
+              <h2 id="state-title">本地状态</h2>
+              <p class="card-desc">
+                仅保存在本机浏览器 localStorage（键 <code>mdleaf.license-test.v1</code>），不会同步到任何地方；授权码仅用于本机测试，请勿使用生产授权码。
+              </p>
+            </div>
+            <dl class="kv-list">
+              <div class="kv">
+                <dt>当前设备 ID</dt>
+                <dd><code id="state-device-id">—</code></dd>
+              </div>
+              <div class="kv">
+                <dt>已保存邮箱</dt>
+                <dd><code id="state-email">—</code></dd>
+              </div>
+              <div class="kv">
+                <dt>已保存授权码</dt>
+                <dd><code id="state-key">—</code></dd>
+              </div>
+              <div class="kv">
+                <dt>令牌状态</dt>
+                <dd><span id="state-token-status" class="badge badge-muted">未获取</span></dd>
+              </div>
+            </dl>
+            <div class="actions">
+              <button id="clear-state-btn" class="btn btn-secondary" type="button">
+                清除本地状态
+              </button>
+            </div>
+          </section>
+
+          <section class="card" aria-labelledby="log-title">
+            <div class="card-head card-head-row">
+              <div>
+                <h2 id="log-title">请求日志</h2>
+                <p class="card-desc">最新请求在最上方，最多保留最近 50 条（网络错误也会记录）。</p>
+              </div>
+              <button id="clear-logs-btn" class="btn btn-secondary btn-small" type="button">
+                清空日志
+              </button>
+            </div>
+            <div id="log-list" class="log-list" aria-live="polite">
+              <p class="placeholder">暂无请求记录。</p>
+            </div>
+          </section>
+        </div>
+      </div>
+
+      <section class="card scenarios-card" aria-labelledby="scenarios-title">
+        <div class="card-head">
+          <h2 id="scenarios-title">可测试场景清单</h2>
+          <p class="card-desc">建议使用临时数据库与开发密钥按顺序验证。</p>
+        </div>
+        <ol class="scenarios">
+          <li>正常激活 → 校验续期 → 解绑 → 再次激活。</li>
+          <li>同一设备重复激活不占新名额。</li>
+          <li>
+            生成两个新设备 ID 分别激活后，第三个设备激活触发 <code>device_limit</code>。
+          </li>
+          <li>输入错误邮箱或错误授权码触发 <code>invalid_license</code>。</li>
+          <li>
+            连续快速请求触发限速 <code>rate_limited</code>（默认 30 次/窗口）。
+          </li>
+          <li>执行 CLI <code>revoke</code> 后再校验/激活触发 <code>license_revoked</code>。</li>
+        </ol>
+      </section>
+    </main>
+  </body>
+</html>

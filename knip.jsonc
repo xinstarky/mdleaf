@@ -3,5 +3,11 @@
   // copy-assets.mjs 通过 createRequire 从 apps/editor 读取这两个运行时资源
   "ignoreDependencies": ["mermaid", "katex"],
   // Windows 签名/证书工具在发布机系统环境中提供
-  "ignoreBinaries": ["openssl", "where"]
+  "ignoreBinaries": ["openssl", "where"],
+  "workspaces": {
+    "tooling/license-server": {
+      // 浏览器测试页的脚本由 index.html 引用，knip 不解析 HTML，显式作为入口
+      "entry": ["web/app.js"]
+    }
+  }
 }
