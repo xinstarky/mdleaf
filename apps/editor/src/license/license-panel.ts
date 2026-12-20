@@ -63,13 +63,15 @@ export interface LicensePanel {
   applyState(state: LicenseState): void;
   syncUI(): void;
   revalidate(options?: { force?: boolean }): Promise<void>;
+  /** 清除临时操作提示（错误/成功），保留并重新同步状态类提示，用于离开许可设置页时调用 */
+  dismissMessage(): void;
 }
 
 /** 后台复核间隔：活跃用户定期换取新令牌，过期或吊销能在运行期间被发现 */
 export const LICENSE_RECHECK_INTERVAL_MS: number = 6 * 60 * 60 * 1000;
 /** 自动触发复核（启动 / 聚焦 / 联网）之间的最小间隔，避免频繁切换焦点把服务端限速打满 */
 const MIN_RECHECK_GAP_MS: number = 60 * 1000;
-/** 激活成功/失败等临时操作提示的自动隐藏时间 */
+/** 激活成功等成功提示的自动隐藏时间；错误提示保持显示直到新的操作或离开许可页 */
 const MESSAGE_AUTO_HIDE_MS: number = 4000;
 
 function isLockedStatus(status: LicenseState['status']): boolean {
@@ -157,7 +159,8 @@ export function createLicensePanel(options: LicensePanelOptions): LicensePanel {
     elements.licenseMessage.dataset.tone = tone;
     elements.licenseMessage.hidden = text === '';
     delete elements.licenseMessage.dataset.fromState;
-    if (text !== '') {
+    // 只有成功提示自动隐藏；错误提示需要用户看到并修正，直到再次操作或离开许可页才清除
+    if (text !== '' && tone === 'success') {
       messageTimer = window.setTimeout(() => {
         messageTimer = 0;
         clearLicenseMessage();
@@ -171,6 +174,12 @@ export function createLicensePanel(options: LicensePanelOptions): LicensePanel {
     delete elements.licenseMessage.dataset.tone;
     elements.licenseMessage.hidden = true;
     delete elements.licenseMessage.dataset.fromState;
+  }
+
+  function dismissMessage(): void {
+    clearLicenseMessage();
+    // syncUI 会在 invalid_token / license_expired 等状态下重新显示状态类警告
+    syncUI();
   }
 
   function resetDeactivateConfirm(): void {
@@ -443,5 +452,6 @@ export function createLicensePanel(options: LicensePanelOptions): LicensePanel {
     applyState,
     syncUI,
     revalidate,
+    dismissMessage,
   };
 }

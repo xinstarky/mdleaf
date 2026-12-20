@@ -139,6 +139,8 @@ export interface EventBindingsDeps {
   requestQuit(): Promise<void> | void;
   exportDocument(): Promise<void> | void;
   bindUpdateEvents(): void;
+  /** 设置对话框关闭后触发（如清除许可页残留的临时错误提示） */
+  onSettingsClosed?(): void;
 }
 
 export function bindMainEvents(deps: EventBindingsDeps): void {
@@ -350,7 +352,10 @@ export function bindMainEvents(deps: EventBindingsDeps): void {
 
   outlineFilter.addEventListener('input', () => deps.outlineView.render(deps.getOutlineResult()));
 
-  settingsDialog.addEventListener('close', () => settingsButton.focus());
+  settingsDialog.addEventListener('close', () => {
+    deps.onSettingsClosed?.();
+    settingsButton.focus();
+  });
   shortcutsDialog.addEventListener('close', () => deps.editor.focus());
 
   for (const button of document.querySelectorAll<HTMLButtonElement>('[data-close]')) {

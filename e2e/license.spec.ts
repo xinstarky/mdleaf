@@ -130,6 +130,13 @@ test('许可表单校验授权码格式，并显示服务端返回的错误码�
   await expect(dialog.locator('#license-message')).toHaveText('授权码或邮箱不正确');
   await expect(dialog.locator('#license-activate')).toBeEnabled();
   await expect(dialog.locator('#license-status-text')).toHaveText('试用中 · 剩余 13 天');
+
+  // 红色错误提示不自动消失，但切换设置分类再切回许可页后应已清除
+  await dialog.locator('[data-settings-tab="general"]').click();
+  await expect(dialog.locator('[data-settings-panel="general"]')).toBeVisible();
+  await dialog.locator('[data-settings-tab="license"]').click();
+  await expect(dialog.locator('[data-settings-panel="license"]')).toBeVisible();
+  await expect(dialog.locator('#license-message')).toBeHidden();
 });
 
 test('全新环境首次打开显示试用对话框，拒绝 Esc 关闭，同意后开始 14 天试用', async ({ page }) => {

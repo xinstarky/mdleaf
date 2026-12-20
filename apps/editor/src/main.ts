@@ -1918,6 +1918,7 @@ const settingsUi = createSettingsUi({
   activateSettingsTab: (tab) => settingsNav?.activate(tab),
   onSettingsOpened: () => {
     if (settingsNav?.activeId === 'license') void licensePanel?.revalidate({ force: true });
+    else licensePanel?.dismissMessage();
   },
   syncLicensePanelUI: () => licensePanel?.syncUI(),
   getTranslateSettingsController: () => translateSettingsController,
@@ -2680,6 +2681,7 @@ settingsNav = createSettingsNav({
   panels: [...settingsDialog.querySelectorAll<HTMLElement>('[data-settings-panel]')],
   onActivate: (id) => {
     if (id === 'license') void licensePanel?.revalidate({ force: true });
+    else licensePanel?.dismissMessage();
   },
 });
 initLanguagePickers();
@@ -2793,6 +2795,7 @@ bindMainEvents({
   requestQuit: () => requestQuit(),
   exportDocument: () => exportFlows.exportDocument(),
   bindUpdateEvents: () => updatePanel.bindEvents(),
+  onSettingsClosed: () => licensePanel?.dismissMessage(),
 });
 
 const menuRoutes = createMenuRoutes({

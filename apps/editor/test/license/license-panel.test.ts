@@ -263,9 +263,36 @@ describe('license-panel', () => {
     vi.advanceTimersByTime(10_000);
     expect(elements.licenseMessage!.hidden).toBe(false);
     expect(elements.licenseMessage!.textContent).toBe(t('授权离线校验已过期，请联网后重新校验'));
+
+    // dismissMessage 保留状态类警告
+    panel.dismissMessage();
+    expect(elements.licenseMessage!.hidden).toBe(false);
+    expect(elements.licenseMessage!.dataset.fromState).toBe('true');
+    expect(elements.licenseMessage!.textContent).toBe(t('授权离线校验已过期，请联网后重新校验'));
   });
 
-  it('激活失败等临时消息约 4 秒后自动隐藏', async () => {
+  it('激活成功提示约 4 秒后自动隐藏', async () => {
+    vi.useFakeTimers();
+    const { panel, elements, state } = makePanel(TRIAL_STATE);
+    panel.applyState(TRIAL_STATE);
+    state.current = BASE_STATE;
+    elements.licenseEmail!.value = 'user@example.com';
+    elements.licenseKey!.value = 'MDLF-AAAA-BBBB-CCCC-DDDD';
+    elements.licenseActivate!.click();
+    await flush();
+
+    expect(elements.licenseMessage!.hidden).toBe(false);
+    expect(elements.licenseMessage!.dataset.tone).toBe('success');
+    expect(elements.licenseMessage!.textContent).toBe(t('激活成功'));
+
+    vi.advanceTimersByTime(3999);
+    expect(elements.licenseMessage!.hidden).toBe(false);
+    vi.advanceTimersByTime(1);
+    expect(elements.licenseMessage!.hidden).toBe(true);
+    expect(elements.licenseMessage!.textContent).toBe('');
+  });
+
+  it('激活失败等错误提示不自动隐藏，dismissMessage 清除临时提示', async () => {
     vi.useFakeTimers();
     const { panel, elements, activate } = makePanel(TRIAL_STATE);
     panel.applyState(TRIAL_STATE);
@@ -283,44 +310,77 @@ describe('license-panel', () => {
     expect(elements.licenseMessage!.dataset.tone).toBe('error');
     expect(elements.licenseMessage!.textContent).toBe(t('授权码或邮箱不正确'));
 
-    vi.advanceTimersByTime(3999);
+    vi.advanceTimersByTime(10_000);
     expect(elements.licenseMessage!.hidden).toBe(false);
-    vi.advanceTimersByTime(1);
+    expect(elements.licenseMessage!.textContent).toBe(t('授权码或邮箱不正确'));
+
+    panel.dismissMessage();
     expect(elements.licenseMessage!.hidden).toBe(true);
     expect(elements.licenseMessage!.textContent).toBe('');
+    expect(elements.licenseMessage!.dataset.tone).toBeUndefined();
+    expect(elements.licenseMessage!.dataset.fromState).toBeUndefined();
   });
 
-  it('新临时消息会重置自动隐藏计时，状态变化也会清除旧计时', async () => {
+  it('再次激活失败替换旧错误，且新错误会取消之前的成功提示计时', async () => {
     vi.useFakeTimers();
-    const { panel, elements, activate } = makePanel(TRIAL_STATE);
+    const { panel, elements, activate, state } = makePanel(TRIAL_STATE);
     panel.applyState(TRIAL_STATE);
-    activate.mockResolvedValue({
-      ok: false,
-      code: 'invalid_license',
-      state: TRIAL_STATE,
-    });
     elements.licenseEmail!.value = 'user@example.com';
     elements.licenseKey!.value = 'MDLF-AAAA-BBBB-CCCC-DDDD';
     const activateButton = elements.licenseActivate as HTMLButtonElement;
 
+    activate.mockResolvedValueOnce({
+      ok: false,
+      code: 'invalid_license',
+      state: TRIAL_STATE,
+    });
     activateButton.click();
     await flush();
     expect(elements.licenseMessage!.textContent).toBe(t('授权码或邮箱不正确'));
+    vi.advanceTimersByTime(5000);
+    expect(elements.licenseMessage!.textContent).toBe(t('授权码或邮箱不正确'));
 
-    vi.advanceTimersByTime(3000);
+    activate.mockResolvedValueOnce({
+      ok: false,
+      code: 'invalid_email',
+      state: TRIAL_STATE,
+    });
+    activateButton.click();
+    await flush();
+    expect(elements.licenseMessage!.textContent).toBe(t('请输入正确的邮箱'));
+
+    // 先成功（启动 4 秒计时），再被新的错误替换，旧计时器不能误清新错误
+    state.current = BASE_STATE;
+    activateButton.click();
+    await flush();
+    expect(elements.licenseMessage!.textContent).toBe(t('激活成功'));
+    vi.advanceTimersByTime(2000);
+    state.current = TRIAL_STATE;
+    activate.mockResolvedValueOnce({
+      ok: false,
+      code: 'invalid_license',
+      state: TRIAL_STATE,
+    });
     activateButton.click();
     await flush();
     expect(elements.licenseMessage!.textContent).toBe(t('授权码或邮箱不正确'));
-
-    vi.advanceTimersByTime(3000);
+    vi.advanceTimersByTime(10_000);
     expect(elements.licenseMessage!.hidden).toBe(false);
-    vi.advanceTimersByTime(1000);
-    expect(elements.licenseMessage!.hidden).toBe(true);
+    expect(elements.licenseMessage!.textContent).toBe(t('授权码或邮箱不正确'));
+  });
 
-    // 状态切换后，即使之前有计时器也不会误清后续状态提示
-    activateButton.click();
+  it('状态切换会清除旧的成功提示计时并保留新的状态类提示', async () => {
+    vi.useFakeTimers();
+    const { panel, elements, state } = makePanel(TRIAL_STATE);
+    panel.applyState(TRIAL_STATE);
+    state.current = BASE_STATE;
+    elements.licenseEmail!.value = 'user@example.com';
+    elements.licenseKey!.value = 'MDLF-AAAA-BBBB-CCCC-DDDD';
+    elements.licenseActivate!.click();
     await flush();
-    expect(elements.licenseMessage!.hidden).toBe(false);
+    expect(elements.licenseMessage!.textContent).toBe(t('激活成功'));
+
+    vi.advanceTimersByTime(2000);
     panel.applyState({
       status: 'expired',
       daysLeft: 0,
@@ -328,6 +388,9 @@ describe('license-panel', () => {
       deviceId: 'device-1',
       error: 'license_expired',
     });
+    expect(elements.licenseMessage!.dataset.fromState).toBe('true');
+    expect(elements.licenseMessage!.textContent).toBe(t('授权离线校验已过期，请联网后重新校验'));
+
     vi.advanceTimersByTime(5000);
     expect(elements.licenseMessage!.hidden).toBe(false);
     expect(elements.licenseMessage!.dataset.fromState).toBe('true');

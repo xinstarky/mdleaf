@@ -118,6 +118,7 @@ function makeDeps() {
     requestQuit: vi.fn(),
     exportDocument: vi.fn(),
     bindUpdateEvents: vi.fn(),
+    onSettingsClosed: vi.fn(),
   };
   return deps;
 }
@@ -181,5 +182,16 @@ describe('event-bindings', () => {
     if (settingsButton === null) throw new Error('settings button missing');
     settingsButton.click();
     expect(deps.settingsUi.openSettings).toHaveBeenCalledTimes(1);
+  });
+
+  it('设置对话框关闭时触发 onSettingsClosed 并把焦点还给设置按钮', () => {
+    const settingsButton = document.getElementById('settings-button');
+    const dialog = document.getElementById('settings-dialog');
+    if (settingsButton === null || dialog === null) throw new Error('settings elements missing');
+    const focusSpy = vi.spyOn(settingsButton, 'focus');
+    dialog.dispatchEvent(new Event('close'));
+    expect(deps.onSettingsClosed).toHaveBeenCalledTimes(1);
+    expect(focusSpy).toHaveBeenCalledTimes(1);
+    focusSpy.mockRestore();
   });
 });
