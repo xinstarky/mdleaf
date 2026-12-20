@@ -7,7 +7,7 @@ import {
 } from 'node:http';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { isDirectRun } from './direct-run.ts';
 import {
   exportPublicKeyPem,
   hashLicenseKey,
@@ -661,16 +661,6 @@ async function main(): Promise<void> {
   process.once('SIGTERM', shutdown);
 }
 
-function isDirectRun(): boolean {
-  const entry = process.argv[1];
-  if (!entry) return false;
-  try {
-    return resolve(entry) === fileURLToPath(import.meta.url);
-  } catch {
-    return false;
-  }
-}
-
-if (isDirectRun()) {
+if (isDirectRun(import.meta.url)) {
   void main();
 }

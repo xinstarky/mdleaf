@@ -55,7 +55,7 @@ export MDLEAF_LICENSE_API_URL=https://license.你的域名   # 必须是域名 +
 
 `pnpm ship` 在 Release 之后调用 `node tooling/publish-updates.mjs --tag vX.Y.Z`，把 `Mdleaf_X.Y.Z_x64-setup.exe`、便携版 `mdleaf-X.Y.Z.exe` 与 `latest.json` 上传到授权服务器（默认 `root@mdleaf.xinstarky.cn:/var/www/mdleaf-updates`，由 Nginx 以 `https://mdleaf.xinstarky.cn/updates/` 静态提供）：
 
-- 清单包含版本号、发布时间、`CHANGELOG.md` 对应版本段落的更新说明、安装包 / 便携版的 HTTPS 下载地址与大小 / SHA-256，以及顶层 `signature` 字段；签名算法为 ECDSA P-256 + SHA-256（IEEE P1363 原始 `r||s` 64 字节，Base64 编码），签名对象是按固定字段顺序、带 UTF-8 字节长度前缀拼接的规范化载荷（详见 `apps/editor/src/update-signing.ts` 与 `apps/desktop/src-tauri/src/update.rs`），因此清单重新格式化或字段顺序调整不影响验签，但任意字段被改动都会导致验签失败；
+- 清单包含版本号、发布时间、`CHANGELOG.md` 对应版本段落的更新说明、安装包 / 便携版的 HTTPS 下载地址与大小 / SHA-256，以及顶层 `signature` 字段；签名算法为 ECDSA P-256 + SHA-256（IEEE P1363 原始 `r||s` 64 字节，Base64 编码），签名对象是按固定字段顺序、带 UTF-8 字节长度前缀拼接的规范化载荷（详见 `apps/editor/src/update/update-signing.ts` 与 `apps/desktop/src-tauri/src/update.rs`），因此清单重新格式化或字段顺序调整不影响验签，但任意字段被改动都会导致验签失败；
 - 更新签名私钥默认保存在 `%USERPROFILE%\.config\mdleaf\update-signing-key.pem`（可用 `MDLEAF_UPDATE_SIGNING_KEY` 指定），绝不提交到仓库；对应的公钥 `apps/desktop/src-tauri/update-public-key.pem` 提交到仓库，并在构建时内嵌进桌面端与前端；发布脚本签名后会用仓库公钥自检，防止私钥与客户端公钥不匹配；
 - 首次部署或轮换密钥时运行 `node tooling/generate-update-keys.mjs`（`pnpm update:keys`）；该脚本默认不覆盖已有私钥，私钥只能由项目所有者离线备份；丢失私钥后无法再为现有客户端签发更新，只能先由旧私钥签发包含新公钥的过渡版本。私钥绝不要放进仓库、聊天记录或网盘；
 - 客户端 Rust（下载/安装路径）与前端（检查路径）都强制验签，缺失签名、签名格式错误、被篡改或与内嵌公钥不匹配的清单会被拒绝；E2E 测试通过 `MDLEAF_E2E=1` 与 `MDLEAF_UPDATE_PUBLIC_KEY` 构建期环境变量注入测试公钥，正式构建拒绝使用该覆盖值（仍以仓库公钥为准）；

@@ -21,8 +21,8 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { isLoopbackHost } from '../apps/editor/src/net.ts';
-import { updateManifestSigningPayload } from '../apps/editor/src/update-signing.ts';
+import { isLoopbackHost } from '../apps/editor/src/shared/net.ts';
+import { updateManifestSigningPayload } from '../apps/editor/src/update/update-signing.ts';
 import { extractReleaseNotes } from './lib/release-notes.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');

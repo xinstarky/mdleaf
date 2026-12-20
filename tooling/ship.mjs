@@ -16,7 +16,7 @@ import { closeSync, existsSync, openSync, readdirSync, readFileSync } from 'node
 import { isIP } from 'node:net';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { isLoopbackHost } from '../apps/editor/src/net.ts';
+import { isLoopbackHost } from '../apps/editor/src/shared/net.ts';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const pnpm = process.platform === 'win32' ? 'pnpm.cmd' : 'pnpm';

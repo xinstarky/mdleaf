@@ -9,7 +9,7 @@
  * 默认:
  *   - 私钥写入 ~/.config/mdleaf/license-keys/private.pem（权限 0600），公钥写入同目录 public.pem；
  *   - 拒绝把密钥写进仓库目录内（与更新签名私钥保持一致），避免随仓库/备份外泄；
- *   - --sync-client 将公钥写入 apps/editor/src/license-config.ts 的 LICENSE_PUBLIC_KEY 常量。
+ *   - --sync-client 将公钥写入 apps/editor/src/license/license-config.ts 的 LICENSE_PUBLIC_KEY 常量。
  *   - 若私钥已存在且未传 --force：单独运行时拒绝覆盖；带 --sync-client 时使用现有私钥同步公钥。
  */
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
@@ -23,7 +23,7 @@ const scriptDir = dirname(fileURLToPath(import.meta.url));
 const packageDir = resolve(scriptDir, '..');
 const repoRoot = resolve(packageDir, '../..');
 const defaultKeysDir = join(homedir(), '.config', 'mdleaf', 'license-keys');
-const defaultConfigPath = resolve(repoRoot, 'apps/editor/src/license-config.ts');
+const defaultConfigPath = resolve(repoRoot, 'apps/editor/src/license/license-config.ts');
 
 function isInsideRepo(target) {
   const rel = relative(repoRoot, resolve(target));
@@ -39,7 +39,7 @@ const USAGE = `Mdleaf 授权签名密钥生成工具
   --force              私钥已存在时覆盖重新生成（会令旧公钥签发的令牌全部失效）
   --sync-client        将公钥写入客户端配置文件的 LICENSE_PUBLIC_KEY 常量
   --keys-dir <dir>     密钥输出目录（默认 ~/.config/mdleaf/license-keys，禁止位于仓库内）
-  --config <path>      客户端配置文件路径（默认 apps/editor/src/license-config.ts）
+  --config <path>      客户端配置文件路径（默认 apps/editor/src/license/license-config.ts）
   -h, --help           显示本帮助
 `;
 

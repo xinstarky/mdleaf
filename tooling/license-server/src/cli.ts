@@ -1,6 +1,6 @@
 import { resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
+import { isDirectRun } from './direct-run.ts';
 import {
   generateLicenseKey,
   hashLicenseKey,
@@ -323,16 +323,6 @@ function cmdRelease(store: LicenseStore, values: CliValues, json: boolean, io: C
   return 0;
 }
 
-function isDirectRun(): boolean {
-  const entry = process.argv[1];
-  if (!entry) return false;
-  try {
-    return resolve(entry) === fileURLToPath(import.meta.url);
-  } catch {
-    return false;
-  }
-}
-
-if (isDirectRun()) {
+if (isDirectRun(import.meta.url)) {
   process.exitCode = runCli(process.argv.slice(2));
 }

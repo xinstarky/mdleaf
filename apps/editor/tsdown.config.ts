@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { isIP } from 'node:net';
 import { defineConfig } from 'tsdown';
-import { isLoopbackHost } from './src/net.ts';
+import { isLoopbackHost } from './src/shared/net.ts';
 
 /**
  * 构建期校验授权服务地址：

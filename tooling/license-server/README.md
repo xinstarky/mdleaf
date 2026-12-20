@@ -35,8 +35,8 @@ node tooling/license-server/scripts/generate-keys.mjs
 - 终端会打印 SPKI 公钥 PEM。
 - 私钥已存在且未加 `--force` 时拒绝覆盖。
 - `--force`：覆盖重新生成（**旧公钥签发的令牌将全部失效**）。
-- `--sync-client`：把公钥写入客户端 `apps/editor/src/license-config.ts` 的 `LICENSE_PUBLIC_KEY` 常量（若文件暂不存在则只提示、不报错；若已存在私钥则使用现有私钥导出公钥，不会重新生成）。
-- 可选 `--keys-dir <dir>`、`--config <path>`（默认分别为 `~/.config/mdleaf/license-keys` 与 `apps/editor/src/license-config.ts`）。
+- `--sync-client`：把公钥写入客户端 `apps/editor/src/license/license-config.ts` 的 `LICENSE_PUBLIC_KEY` 常量（若文件暂不存在则只提示、不报错；若已存在私钥则使用现有私钥导出公钥，不会重新生成）。
+- 可选 `--keys-dir <dir>`、`--config <path>`（默认分别为 `~/.config/mdleaf/license-keys` 与 `apps/editor/src/license/license-config.ts`）。
 
 示例：
 
@@ -212,7 +212,7 @@ const ok = await crypto.subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, key, s
 
 ## 5. 客户端配置
 
-客户端配置位于 `apps/editor/src/license-config.ts`：
+客户端配置位于 `apps/editor/src/license/license-config.ts`：
 
 - `LICENSE_API_URL`：正式 HTTPS 授权服务地址。**必须使用自有域名**（如 `https://license.example.com`），不得使用裸 IP：受信任证书通常签发给域名，裸 IP 证书有效期极短，且更换服务器 IP 会让已发布客户端全部无法校验。客户端源码不再内置任何默认地址，构建时通过环境变量 `MDLEAF_LICENSE_API_URL=https://你的域名` 注入（`apps/editor/tsdown.config.ts` 会拒绝裸 IP 与非 HTTPS 地址）；未设置时仍可做本地/CI 测试构建，但产物不包含授权地址、无法激活。`pnpm ship` 在构建前强制要求已设置该变量。更换地址后旧客户端仍需联网迁移或发新版。
 - `LICENSE_PUBLIC_KEY`：由 `generate-keys.mjs --sync-client` 自动写入。

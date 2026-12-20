@@ -191,7 +191,7 @@ fn validate_manifest_asset(
     })
 }
 
-/// 更新清单规范化待签名载荷；与 apps/editor/src/update-signing.ts 的字段顺序、
+/// 更新清单规范化待签名载荷；与 apps/editor/src/update/update-signing.ts 的字段顺序、
 /// 长度前缀算法完全一致，任一字段被改动都会导致验签失败。
 fn manifest_signing_payload(manifest: &ParsedManifest) -> Vec<u8> {
     fn push_field(out: &mut Vec<u8>, key: &str, value: &str) {

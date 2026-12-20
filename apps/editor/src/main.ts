@@ -22,21 +22,15 @@ import {
   toc,
   wikilink,
 } from '@mdleaf/plugins';
-import { createAiChat } from './ai-chat.js';
-import { type AiApplyMode, type AiScopeLabel, createAiDialog } from './ai-dialog.js';
+import { createAiChat } from './ai/ai-chat.js';
+import { type AiApplyMode, type AiScopeLabel, createAiDialog } from './ai/ai-dialog.js';
 import {
   AI_WRITING_ACTIONS,
   type AiWritingAction,
   aiWritingActionLabel,
   listPromptTemplates,
-} from './ai-writing.js';
-import { type BlockAnchor, blockAnchors, blockAnchorsOf } from './anchors.js';
-import { createSerialQueue } from './async-queue.js';
-import { createAutosaveController } from './autosave-controller.js';
-import { type BatchExportFormat, exportBatchWorkspace } from './batch-export.js';
-import { createBatchExportDialog } from './batch-export-dialog.js';
-import { createBatchTranslateDialog } from './batch-translate-dialog.js';
-import { bilingualFileName, buildBilingualHtml } from './bilingual-export.js';
+} from './ai/ai-writing.js';
+import { createPromptTemplateDialog } from './ai/prompt-template-dialog.js';
 import {
   type DesktopUpdateKind,
   desktopCreateShareTempDir,
@@ -86,22 +80,109 @@ import {
   nameOf,
   openExternal,
   quitApp,
-} from './bridge.js';
-import { createClipboardActions, writeClipboard } from './clipboard.js';
-import { createCommandPalette, type PaletteCommand } from './command-palette.js';
-import { createConfirmDialog } from './confirm-dialog.js';
-import { type ContextMenuEntry, createContextMenu } from './context-menu.js';
-import { createCsvDialog } from './csv-dialog.js';
-import { csvToMarkdownTable } from './csv-table.js';
-import { CUSTOM_THEME_MAX_LENGTH, sanitizeCustomCss } from './custom-theme.js';
+} from './app/bridge.js';
+import { createClipboardActions, writeClipboard } from './app/clipboard.js';
+import { createMenuRouter, TOGGLE_IDS, type ToggleId } from './app/menu.js';
+import {
+  addRecent,
+  clearRecent,
+  loadRecent,
+  type RecentFile,
+  removeRecent,
+  renameRecent,
+  sampleDocument,
+} from './app/state.js';
+import { type BlockAnchor, blockAnchors, blockAnchorsOf } from './editor/anchors.js';
+import { createCsvDialog } from './editor/csv-dialog.js';
+import { csvToMarkdownTable } from './editor/csv-table.js';
+import { editRange } from './editor/diff.js';
+import { createDocTemplateDialog } from './editor/doc-template-dialog.js';
+import { type DocTemplate, listDocTemplates } from './editor/doc-templates.js';
+import { createEditor, type EditorCommand, type EditorHandle } from './editor/editor.js';
+import { createFrontmatterForm } from './editor/frontmatter-form.js';
+import { minimalEdit } from './editor/frontmatter-model.js';
+import { createImageRenameDialog } from './editor/image-rename-dialog.js';
+import { createImageTools } from './editor/image-tools.js';
+import { createLinkDialog } from './editor/link-dialog.js';
+import { createLintDialog } from './editor/lint-dialog.js';
+import { lintMarkdown } from './editor/markdown-lint.js';
+import { buildOutline, type OutlineResult } from './editor/outline.js';
+import { createOutlineView } from './editor/outline-view.js';
+import { createPresentation } from './editor/presentation.js';
+import {
+  decoratePresentationSlide,
+  decoratePreviewNodes,
+  isExternalHref,
+  type PreviewOptions,
+  renderAllMermaid,
+} from './editor/preview.js';
+import { patchPreview, replacePreview } from './editor/preview-patch.js';
+import { createPrintPreview } from './editor/print-preview.js';
+import { blockRemoteContentInHtml } from './editor/remote-content.js';
+import { createSpeechController, markdownToSpeech, type SpeechState } from './editor/speech.js';
+import { createStatusBar } from './editor/status-bar.js';
+import { createTableEditor } from './editor/table-dialog.js';
+import { enhanceTaskCheckboxes, taskSourceLines } from './editor/task-list.js';
+import { type BatchExportFormat, exportBatchWorkspace } from './export/batch-export.js';
+import { createBatchExportDialog } from './export/batch-export-dialog.js';
+import { bilingualFileName, buildBilingualHtml } from './export/bilingual-export.js';
+import { buildDocx } from './export/docx.js';
+import { buildEpub } from './export/epub.js';
+import {
+  buildExportDocument,
+  downloadBinaryFile,
+  downloadFile,
+  escapeHtml,
+  exportFileName,
+  renderExportFragment,
+  standaloneHtml,
+} from './export/export.js';
+import { findExportTemplate } from './export/export-templates.js';
+import { createExportThemeDialog, type ExportDialogConfig } from './export/export-theme-dialog.js';
+import { createLanShareDialog } from './export/lan-share-dialog.js';
+import {
+  buildStaticSite,
+  relativeSiteLink,
+  rewriteWikiLinkHref,
+  type StaticSiteConfig,
+  type StaticSiteEntry,
+  type StaticSitePagesResult,
+  staticPageHtmlRelative,
+} from './export/static-site.js';
+import { createStaticSiteDialog } from './export/static-site-dialog.js';
+import { createKnowledgeIndex, type WorkspaceKnowledge } from './knowledge/knowledge.js';
+import { createKnowledgeGraphDialog } from './knowledge/knowledge-graph-dialog.js';
+import { createKnowledgePanel } from './knowledge/knowledge-panel.js';
+import { createLicenseController, type LicenseState } from './license/license.js';
+import {
+  createLicensePanel,
+  LICENSE_RECHECK_INTERVAL_MS,
+  type LicensePanel,
+} from './license/license-panel.js';
+import { CUSTOM_THEME_MAX_LENGTH, sanitizeCustomCss } from './settings/custom-theme.js';
 import {
   hydrateDesktopSecrets as restoreDesktopSecrets,
   SECRET_SETTINGS_KEY,
-} from './desktop-secrets.js';
-import { editRange } from './diff.js';
-import { createDocTemplateDialog } from './doc-template-dialog.js';
-import { type DocTemplate, listDocTemplates } from './doc-templates.js';
-import { buildDocx } from './docx.js';
+} from './settings/desktop-secrets.js';
+import {
+  applyAppearance,
+  applyTheme,
+  applyTone,
+  DEFAULT_SETTINGS,
+  type LanguagePreference,
+  loadSettings,
+  normalizeWritingGoal,
+  resolvedTheme,
+  type Settings,
+  saveSettings,
+  type ThemeMode,
+  type ThemeTone,
+  type ViewMode,
+  watchSystemTheme,
+} from './settings/settings.js';
+import { createSettingsNav, type SettingsNavController } from './settings/settings-nav.js';
+import { bindEditorShortcuts } from './settings/shortcuts.js';
+import { createSerialQueue } from './shared/async-queue.js';
 import {
   aiApply,
   aiCancel,
@@ -438,133 +519,26 @@ import {
   workspaceTitle,
   workspaceTree,
   workspaceWholeWordToggle,
-} from './dom.js';
-import { loadSession, loadSessionHandles, saveSession } from './draft.js';
-import { createEditor, type EditorCommand, type EditorHandle } from './editor.js';
-import { buildEpub } from './epub.js';
-import { errorMessage } from './errors.js';
+} from './shared/dom.js';
+import { errorMessage } from './shared/errors.js';
 import {
-  buildExportDocument,
-  downloadBinaryFile,
-  downloadFile,
-  escapeHtml,
-  exportFileName,
-  renderExportFragment,
-  standaloneHtml,
-} from './export.js';
-import { findExportTemplate } from './export-templates.js';
-import { createExportThemeDialog, type ExportDialogConfig } from './export-theme-dialog.js';
-import { createExternalFileWatch, type ExternalFileWatch } from './external-file-watch.js';
-import { minimalEdit } from './frontmatter-editor.js';
-import { createFrontmatterForm } from './frontmatter-form.js';
-import {
-  addHistorySnapshot,
-  clearHistorySnapshots,
-  getHistorySnapshot,
-  type HistoryKind,
-  historyKeyForTab,
-  listHistorySnapshots,
-  renameHistoryKeys,
-} from './history.js';
-import { createHistoryDialog } from './history-dialog.js';
-import { resolveUiLanguage, setUiLanguage, t, translateStaticDom, uiLanguage } from './i18n.js';
-import { hydrateIcons, icon } from './icons.js';
-import { createImageRenameDialog } from './image-rename-dialog.js';
-import { createImageTools } from './image-tools.js';
-import { createKnowledgeIndex, type WorkspaceKnowledge } from './knowledge.js';
-import { createKnowledgeGraphDialog } from './knowledge-graph-dialog.js';
-import { createKnowledgePanel } from './knowledge-panel.js';
-import { createLanShareDialog } from './lan-share-dialog.js';
-import { createLanguageCombobox, type LanguageCombobox } from './language-combobox.js';
-import { createLicenseController, type LicenseState } from './license.js';
-import {
-  createLicensePanel,
-  LICENSE_RECHECK_INTERVAL_MS,
-  type LicensePanel,
-} from './license-panel.js';
-import { createLinkDialog } from './link-dialog.js';
-import { createLintDialog } from './lint-dialog.js';
-import { lintMarkdown } from './markdown-lint.js';
-import { createMenuRouter, TOGGLE_IDS, type ToggleId } from './menu.js';
-import { createMenuController } from './menu-controller.js';
-import { buildOutline, type OutlineResult } from './outline.js';
-import { createOutlineView } from './outline-view.js';
-import { isPathSameOrInside, renamePathPrefix, sameFsPath } from './paths.js';
-import { createPresentation } from './presentation.js';
-import {
-  decoratePresentationSlide,
-  decoratePreviewNodes,
-  isExternalHref,
-  type PreviewOptions,
-  renderAllMermaid,
-} from './preview.js';
-import { patchPreview, replacePreview } from './preview-patch.js';
-import { createPreviewTranslation } from './preview-translation.js';
-import { createPrintPreview } from './print-preview.js';
-import { createPromptDialog } from './prompt-dialog.js';
-import { createPromptTemplateDialog } from './prompt-template-dialog.js';
-import { renderRecentList } from './recent-view.js';
-import { blockRemoteContentInHtml } from './remote-content.js';
-import {
-  applyAppearance,
-  applyTheme,
-  applyTone,
-  DEFAULT_SETTINGS,
-  type LanguagePreference,
-  loadSettings,
-  normalizeWritingGoal,
-  resolvedTheme,
-  type Settings,
-  saveSettings,
-  type ThemeMode,
-  type ThemeTone,
-  type ViewMode,
-  watchSystemTheme,
-} from './settings.js';
-import { createSettingsNav, type SettingsNavController } from './settings-nav.js';
-import { bindEditorShortcuts } from './shortcuts.js';
-import { createSidebarResize } from './sidebar-resize.js';
-import { createSpeechController, markdownToSpeech, type SpeechState } from './speech.js';
-import { createSplitDrag } from './split-drag.js';
-import {
-  addRecent,
-  clearRecent,
-  loadRecent,
-  type RecentFile,
-  removeRecent,
-  renameRecent,
-  sampleDocument,
-} from './state.js';
-import {
-  buildStaticSite,
-  relativeSiteLink,
-  rewriteWikiLinkHref,
-  type StaticSiteConfig,
-  type StaticSiteEntry,
-  type StaticSitePagesResult,
-  staticPageHtmlRelative,
-} from './static-site.js';
-import { createStaticSiteDialog } from './static-site-dialog.js';
-import { createStatusBar } from './status-bar.js';
-import { readLocal, removeLocal, writeLocal } from './storage.js';
-import { createSync, REFERENCE_FRACTION, type SyncHandle } from './sync.js';
-import {
-  syncActiveTabMeta as applyActiveTabMeta,
-  buildWorkspaceSession,
-  collectSessionHandles,
-  findActiveTab,
-  type TabState,
-} from './tab-session.js';
-import { createTabsView } from './tab-view.js';
-import { createTableEditor } from './table-editor.js';
-import { enhanceTaskCheckboxes, taskSourceLines } from './task-list.js';
-import { toast } from './toast.js';
+  resolveUiLanguage,
+  setUiLanguage,
+  t,
+  translateStaticDom,
+  uiLanguage,
+} from './shared/i18n.js';
+import { hydrateIcons, icon } from './shared/icons.js';
+import { isPathSameOrInside, renamePathPrefix, sameFsPath } from './shared/paths.js';
+import { readLocal, removeLocal, writeLocal } from './shared/storage.js';
+import { createBatchTranslateDialog } from './translation/batch-translate-dialog.js';
+import { createPreviewTranslation } from './translation/preview-translation.js';
 import {
   createTranslateDialog,
   type TranslateDialogOpenPreset,
   type TranslateScope,
-} from './translate-dialog.js';
-import { createTranslateSettings } from './translate-settings.js';
+} from './translation/translate-dialog.js';
+import { createTranslateSettings } from './translation/translate-settings.js';
 import {
   COMMON_LANGUAGES,
   CUSTOM_PROVIDER_ID,
@@ -573,12 +547,22 @@ import {
   type TranslationProvider,
   translateMarkdown,
   translationConfigured,
-} from './translation.js';
+} from './translation/translation.js';
 import {
   getCachedTranslation,
   setCachedTranslation,
   translationCacheSignature,
-} from './translation-cache.js';
+} from './translation/translation-cache.js';
+import { createCommandPalette, type PaletteCommand } from './ui/command-palette.js';
+import { createConfirmDialog } from './ui/confirm-dialog.js';
+import { type ContextMenuEntry, createContextMenu } from './ui/context-menu.js';
+import { createLanguageCombobox, type LanguageCombobox } from './ui/language-combobox.js';
+import { createMenuController } from './ui/menu-controller.js';
+import { createPromptDialog } from './ui/prompt-dialog.js';
+import { createSidebarResize } from './ui/sidebar-resize.js';
+import { createSplitDrag } from './ui/split-drag.js';
+import { toast } from './ui/toast.js';
+import { createWindowControls } from './ui/window-controls.js';
 import {
   APP_VERSION,
   createUpdateManager,
@@ -587,13 +571,38 @@ import {
   type UpdateAsset,
   type UpdateCheckResult,
   type UpdateManifest,
-} from './update.js';
-import { createWindowControls } from './window-controls.js';
+} from './update/update.js';
+import { createAutosaveController } from './workspace/autosave-controller.js';
+import { loadSession, loadSessionHandles, saveSession } from './workspace/draft.js';
+import {
+  createExternalFileWatch,
+  type ExternalFileWatch,
+} from './workspace/external-file-watch.js';
+import {
+  addHistorySnapshot,
+  clearHistorySnapshots,
+  getHistorySnapshot,
+  type HistoryKind,
+  historyKeyForTab,
+  listHistorySnapshots,
+  renameHistoryKeys,
+} from './workspace/history.js';
+import { createHistoryDialog } from './workspace/history-dialog.js';
+import { renderRecentList } from './workspace/recent-view.js';
+import { createSync, REFERENCE_FRACTION, type SyncHandle } from './workspace/sync.js';
+import {
+  syncActiveTabMeta as applyActiveTabMeta,
+  buildWorkspaceSession,
+  collectSessionHandles,
+  findActiveTab,
+  type TabState,
+} from './workspace/tab-session.js';
+import { createTabsView } from './workspace/tab-view.js';
 import {
   createWorkspaceController,
   relativeToRoot,
   type WorkspaceController,
-} from './workspace.js';
+} from './workspace/workspace.js';
 
 function isAbort(error: unknown): boolean {
   return error instanceof Error && error.name === 'AbortError';

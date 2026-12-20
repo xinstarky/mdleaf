@@ -2,7 +2,7 @@ import { createPrivateKey, sign } from 'node:crypto';
 import {
   type SignableUpdateManifest,
   updateManifestSigningPayload,
-} from '../apps/editor/src/update-signing.ts';
+} from '../apps/editor/src/update/update-signing.ts';
 
 /** 仅用于 E2E 测试构建的更新验签公钥；生产公钥见 apps/desktop/src-tauri/update-public-key.pem。 */
 export const TEST_UPDATE_PUBLIC_KEY_PEM =

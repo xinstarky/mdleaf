@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { describe, expect, it } from 'vitest';
 import indexHtml from '../index.html?raw';
-import domSource from '../src/dom.ts?raw';
+import domSource from '../src/shared/dom.ts?raw';
 
 function referencedIds(source: string): string[] {
   return [...source.matchAll(/byId(?:<[^>]+>)?\('([^']+)'\)/gu)]
