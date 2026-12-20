@@ -4,7 +4,12 @@ import { join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createShopServer, resolveShopConfig, type ShopServerHandle } from '../shop/server.ts';
-import { hashLicenseKey, isValidLicenseKey, writeKeyPair } from '../src/keys.ts';
+import {
+  generateLicenseKey,
+  hashLicenseKey,
+  isValidLicenseKey,
+  writeKeyPair,
+} from '../src/keys.ts';
 import { createServer, type LicenseServerHandle } from '../src/server.ts';
 import { LicenseStore } from '../src/store.ts';
 
@@ -30,6 +35,29 @@ interface OrderDetail {
 interface ApiErrorBody {
   code: string;
   message?: string;
+}
+
+interface UserDevice {
+  deviceId: string;
+  deviceName: string | null;
+  activatedAt: string;
+  lastSeenAt: string;
+  releasedAt: string | null;
+}
+
+interface UserLicenseDevices {
+  licenseId: string;
+  email: string;
+  licenseStatus: 'active' | 'revoked';
+  orderNo: string | null;
+  activeDevices: number;
+  totalDevices: number;
+  devices: UserDevice[];
+}
+
+interface UserDevicesBody {
+  maxDevices: number;
+  licenses: UserLicenseDevices[];
 }
 
 let tempDir: string;
@@ -102,6 +130,38 @@ async function createOrderAndPay(
   expect(paid.status).toBe(200);
   const paidBody = (await paid.json()) as { order: OrderDetail };
   return paidBody.order;
+}
+
+async function activateDirectDevice(
+  email: string,
+  key: string,
+  deviceId: string,
+  deviceName?: string,
+): Promise<Response> {
+  return fetch(`${licenseServer.url}/api/license/activate`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      email,
+      key,
+      deviceId,
+      ...(deviceName === undefined ? {} : { deviceName }),
+    }),
+  });
+}
+
+async function getUserDevices(client: ShopClient): Promise<{
+  response: Response;
+  raw: string;
+  body: UserDevicesBody;
+}> {
+  const response = await client.request('/shop/api/devices');
+  const raw = await response.text();
+  return {
+    response,
+    raw,
+    body: raw === '' ? ({} as UserDevicesBody) : (JSON.parse(raw) as UserDevicesBody),
+  };
 }
 
 async function createShop(
@@ -688,6 +748,323 @@ describe('公开网页激活代理已移除', () => {
     const list = await client.getJson<{ orders: OrderDetail[] }>('/shop/api/orders');
     expect(list.body.orders[0]!.activeDevices).toBe(1);
     expect(list.body.orders[0]!.maxDevices).toBe(2);
+  });
+});
+
+describe('我的设备：查看与自助解绑', () => {
+  it('未登录访问 GET /shop/api/devices 与 POST /shop/api/devices/unbind 均返回 401', async () => {
+    const anonymous = new ShopClient(shop.url);
+    const devices = await anonymous.request('/shop/api/devices');
+    expect(devices.status).toBe(401);
+    expect(await devices.json()).toEqual({ code: 'unauthorized', message: '请先登录' });
+
+    const unbind = await anonymous.postJson('/shop/api/devices/unbind', {
+      licenseId: 'lic_x',
+      deviceId: 'dev-1',
+    });
+    expect(unbind.status).toBe(401);
+    expect(await unbind.json()).toEqual({ code: 'unauthorized', message: '请先登录' });
+  });
+
+  it('只返回当前用户自己的授权与设备，字段完整且不泄露敏感字段', async () => {
+    const clientA = new ShopClient(shop.url);
+    const order = await createOrderAndPay(clientA, 'owner-a@example.com');
+    const key = order.licenseKey!;
+
+    clock += 1000;
+    const firstAt = new Date(clock).toISOString();
+    const first = await activateDirectDevice('owner-a@example.com', key, 'dev-1', 'A Laptop');
+    expect(first.status).toBe(200);
+    await first.text();
+    clock += 1000;
+    const secondAt = new Date(clock).toISOString();
+    const second = await activateDirectDevice('owner-a@example.com', key, 'dev-2', 'A Phone');
+    expect(second.status).toBe(200);
+    await second.text();
+
+    const got = await getUserDevices(clientA);
+    expect(got.response.status).toBe(200);
+    expect(got.response.headers.get('content-security-policy')).toBe(EXPECTED_CSP);
+    expect(got.response.headers.get('cache-control')).toBe('no-store');
+    expect(got.body).toEqual({
+      maxDevices: 2,
+      licenses: [
+        {
+          licenseId: order.licenseId,
+          email: 'owner-a@example.com',
+          licenseStatus: 'active',
+          orderNo: order.orderNo,
+          activeDevices: 2,
+          totalDevices: 2,
+          devices: [
+            {
+              deviceId: 'dev-1',
+              deviceName: 'A Laptop',
+              activatedAt: firstAt,
+              lastSeenAt: firstAt,
+              releasedAt: null,
+            },
+            {
+              deviceId: 'dev-2',
+              deviceName: 'A Phone',
+              activatedAt: secondAt,
+              lastSeenAt: secondAt,
+              releasedAt: null,
+            },
+          ],
+        },
+      ],
+    });
+    expect(Object.keys(got.body).sort()).toEqual(['licenses', 'maxDevices']);
+    expect(Object.keys(got.body.licenses[0]!).sort()).toEqual([
+      'activeDevices',
+      'devices',
+      'email',
+      'licenseId',
+      'licenseStatus',
+      'orderNo',
+      'totalDevices',
+    ]);
+    for (const device of got.body.licenses[0]!.devices) {
+      expect(Object.keys(device).sort()).toEqual([
+        'activatedAt',
+        'deviceId',
+        'deviceName',
+        'lastSeenAt',
+        'releasedAt',
+      ]);
+    }
+    expect(got.raw).not.toContain(key);
+    expect(got.raw).not.toContain(SECRET);
+    expect(got.raw).not.toContain('keyHash');
+    expect(got.raw).not.toContain('key_hash');
+    expect(got.raw).not.toContain('licenseKey');
+
+    // 用户 B 看不到 A 的授权与设备，解绑 A 的设备返回 404 且不泄露授权信息
+    const clientB = new ShopClient(shop.url);
+    await (await clientB.login('owner-b@example.com')).text();
+    const bDevices = await getUserDevices(clientB);
+    expect(bDevices.response.status).toBe(200);
+    expect(bDevices.body).toEqual({ maxDevices: 2, licenses: [] });
+
+    const bUnbindA = await clientB.postJson('/shop/api/devices/unbind', {
+      licenseId: order.licenseId,
+      deviceId: 'dev-1',
+    });
+    expect(bUnbindA.status).toBe(404);
+    expect(await bUnbindA.json()).toEqual({
+      code: 'not_found',
+      message: '设备不存在或不属于当前账号',
+    });
+
+    // A 的设备仍未受影响
+    const aAfter = await getUserDevices(clientA);
+    expect(aAfter.body.licenses[0]!.activeDevices).toBe(2);
+    expect(aAfter.body.licenses[0]!.devices[0]!.releasedAt).toBeNull();
+  });
+
+  it('用户解绑自己的设备后 releasedAt 非空、名额释放可激活第 3 台，重复解绑幂等', async () => {
+    const client = new ShopClient(shop.url);
+    const order = await createOrderAndPay(client, 'release-me@example.com');
+    const key = order.licenseKey!;
+    for (const deviceId of ['dev-1', 'dev-2']) {
+      clock += 1000;
+      const activated = await activateDirectDevice('release-me@example.com', key, deviceId);
+      expect(activated.status).toBe(200);
+      await activated.text();
+    }
+
+    clock += 1000;
+    const releasedAt = new Date(clock).toISOString();
+    const unbind = await client.postJson('/shop/api/devices/unbind', {
+      licenseId: `  ${order.licenseId}  `,
+      deviceId: '  dev-1  ',
+    });
+    expect(unbind.status).toBe(200);
+    expect(await unbind.json()).toEqual({
+      released: true,
+      licenseId: order.licenseId,
+      deviceId: 'dev-1',
+    });
+
+    const after = await getUserDevices(client);
+    expect(after.response.status).toBe(200);
+    expect(after.body.licenses[0]!.activeDevices).toBe(1);
+    expect(after.body.licenses[0]!.totalDevices).toBe(2);
+    expect(after.body.licenses[0]!.devices.map((device) => device.deviceId)).toEqual([
+      'dev-1',
+      'dev-2',
+    ]);
+    expect(after.body.licenses[0]!.devices[0]!.releasedAt).toBe(releasedAt);
+    expect(after.body.licenses[0]!.devices[1]!.releasedAt).toBeNull();
+
+    // 释放名额后可激活第 3 台设备
+    clock += 1000;
+    const third = await activateDirectDevice('release-me@example.com', key, 'dev-3', 'New Device');
+    expect(third.status).toBe(200);
+    await third.text();
+    const afterThird = await getUserDevices(client);
+    expect(afterThird.body.licenses[0]!.activeDevices).toBe(2);
+    expect(afterThird.body.licenses[0]!.totalDevices).toBe(3);
+    expect(afterThird.body.licenses[0]!.devices.map((device) => device.deviceId)).toEqual([
+      'dev-1',
+      'dev-2',
+      'dev-3',
+    ]);
+
+    // 重复解绑幂等，不影响其他有效设备
+    const repeat = await client.postJson('/shop/api/devices/unbind', {
+      licenseId: order.licenseId,
+      deviceId: 'dev-1',
+    });
+    expect(repeat.status).toBe(200);
+    expect(await repeat.json()).toEqual({
+      released: false,
+      licenseId: order.licenseId,
+      deviceId: 'dev-1',
+    });
+    const missingDevice = await client.postJson('/shop/api/devices/unbind', {
+      licenseId: order.licenseId,
+      deviceId: 'dev-not-exist',
+    });
+    expect(missingDevice.status).toBe(200);
+    expect(await missingDevice.json()).toEqual({
+      released: false,
+      licenseId: order.licenseId,
+      deviceId: 'dev-not-exist',
+    });
+    const finalState = await getUserDevices(client);
+    expect(finalState.body.licenses[0]!.activeDevices).toBe(2);
+  });
+
+  it('同一邮箱多个授权时只解绑指定授权的设备；支持吊销状态与无订单授权', async () => {
+    const client = new ShopClient(shop.url);
+    const order1 = await createOrderAndPay(client, 'multi@example.com');
+    clock += 1000;
+    const order2 = await createOrderAndPay(client, 'multi@example.com');
+    expect(order1.licenseId).not.toBe(order2.licenseId);
+    expect(order1.orderNo).not.toBe(order2.orderNo);
+
+    clock += 1000;
+    const activate1 = await activateDirectDevice('multi@example.com', order1.licenseKey!, 'dev-1');
+    expect(activate1.status).toBe(200);
+    await activate1.text();
+    clock += 1000;
+    const activate2 = await activateDirectDevice('multi@example.com', order2.licenseKey!, 'dev-2');
+    expect(activate2.status).toBe(200);
+    await activate2.text();
+
+    const before = await getUserDevices(client);
+    expect(before.body.licenses.map((license) => license.licenseId)).toEqual([
+      order2.licenseId,
+      order1.licenseId,
+    ]);
+    expect(before.body.licenses[0]!.orderNo).toBe(order2.orderNo);
+    expect(before.body.licenses[1]!.orderNo).toBe(order1.orderNo);
+
+    const unbind1 = await client.postJson('/shop/api/devices/unbind', {
+      licenseId: order1.licenseId,
+      deviceId: 'dev-1',
+    });
+    expect(unbind1.status).toBe(200);
+    expect((await unbind1.json()) as { released: boolean }).toEqual({
+      released: true,
+      licenseId: order1.licenseId,
+      deviceId: 'dev-1',
+    });
+
+    const after = await getUserDevices(client);
+    const license1 = after.body.licenses.find((license) => license.licenseId === order1.licenseId)!;
+    const license2 = after.body.licenses.find((license) => license.licenseId === order2.licenseId)!;
+    expect(license1.activeDevices).toBe(0);
+    expect(license1.devices[0]!.releasedAt).not.toBeNull();
+    expect(license2.activeDevices).toBe(1);
+    expect(license2.devices[0]!.releasedAt).toBeNull();
+
+    // 吊销其中一个授权后 licenseStatus 为 revoked，有效设备数按 0 返回
+    licenseServer.store.revokeLicenses({ email: 'multi@example.com', now: clock });
+    const revoked = await getUserDevices(client);
+    expect(revoked.body.licenses.every((license) => license.licenseStatus === 'revoked')).toBe(
+      true,
+    );
+    expect(revoked.body.licenses.every((license) => license.activeDevices === 0)).toBe(true);
+    const revokedLicense2 = revoked.body.licenses.find(
+      (license) => license.licenseId === order2.licenseId,
+    )!;
+    expect(revokedLicense2.totalDevices).toBe(1);
+    expect(revokedLicense2.devices[0]!.releasedAt).toBeNull();
+
+    // 没有对应订单的授权 orderNo 为 null
+    const directLicense = licenseServer.store.issueLicense({
+      email: 'direct-license@example.com',
+      keyHash: hashLicenseKey(generateLicenseKey()),
+      now: clock,
+    });
+    const directClient = new ShopClient(shop.url);
+    await (await directClient.login('direct-license@example.com')).text();
+    const direct = await getUserDevices(directClient);
+    expect(direct.response.status).toBe(200);
+    expect(direct.body.licenses).toHaveLength(1);
+    expect(direct.body.licenses[0]).toEqual({
+      licenseId: directLicense.id,
+      email: 'direct-license@example.com',
+      licenseStatus: 'active',
+      orderNo: null,
+      activeDevices: 0,
+      totalDevices: 0,
+      devices: [],
+    });
+  });
+
+  it('参数校验失败 400、畸形/超大 JSON 400、方法不匹配 405', async () => {
+    const client = new ShopClient(shop.url);
+    const order = await createOrderAndPay(client, 'validate-device@example.com');
+
+    const badBodies: unknown[] = [
+      '',
+      '{',
+      '[]',
+      'null',
+      '{}',
+      JSON.stringify({ licenseId: order.licenseId }),
+      JSON.stringify({ deviceId: 'dev-1' }),
+      JSON.stringify({ licenseId: '', deviceId: 'dev-1' }),
+      JSON.stringify({ licenseId: '   ', deviceId: 'dev-1' }),
+      JSON.stringify({ licenseId: 123, deviceId: 'dev-1' }),
+      JSON.stringify({ licenseId: order.licenseId, deviceId: '' }),
+      JSON.stringify({ licenseId: order.licenseId, deviceId: '   ' }),
+      JSON.stringify({ licenseId: order.licenseId, deviceId: 456 }),
+      JSON.stringify({ licenseId: 'a'.repeat(129), deviceId: 'dev-1' }),
+      JSON.stringify({ licenseId: order.licenseId, deviceId: 'd'.repeat(129) }),
+      JSON.stringify({ licenseId: order.licenseId, deviceId: 'dev-1', pad: 'x'.repeat(70 * 1024) }),
+    ];
+    for (const body of badBodies) {
+      const response = await client.postJson('/shop/api/devices/unbind', body);
+      expect(response.status).toBe(400);
+      const errorBody = (await response.json()) as ApiErrorBody;
+      expect(errorBody.code).toBe('invalid_request');
+      expect(JSON.stringify(errorBody)).not.toContain(SECRET);
+    }
+
+    // 128 字符边界可通过参数校验（之后因授权不存在返回 404）
+    const boundary = await client.postJson('/shop/api/devices/unbind', {
+      licenseId: 'a'.repeat(128),
+      deviceId: 'b'.repeat(128),
+    });
+    expect(boundary.status).toBe(404);
+    expect(((await boundary.json()) as ApiErrorBody).code).toBe('not_found');
+
+    for (const [method, path] of [
+      ['POST', '/shop/api/devices'],
+      ['PUT', '/shop/api/devices'],
+      ['GET', '/shop/api/devices/unbind'],
+      ['PUT', '/shop/api/devices/unbind'],
+      ['DELETE', '/shop/api/devices/unbind'],
+    ] as const) {
+      const response = await client.request(path, { method });
+      expect(response.status).toBe(405);
+      expect(((await response.json()) as ApiErrorBody).code).toBe('method_not_allowed');
+    }
   });
 });
 

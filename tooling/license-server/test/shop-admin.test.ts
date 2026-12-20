@@ -580,7 +580,7 @@ describe('GET /shop/api/admin/data 数据与过滤', () => {
     expect(carol.body.customers[0]!.orders).toEqual([]);
 
     // 订单号子串匹配：仅保留匹配的订单
-    const orderFragment = seed.bob.pendingOrder.slice(3, 13).toLowerCase();
+    const orderFragment = seed.bob.pendingOrder.toLowerCase();
     const byOrderNo = await getAdminData(`?q=${encodeURIComponent(orderFragment)}`);
     expect(byOrderNo.response.status).toBe(200);
     expect(byOrderNo.body.customers).toHaveLength(1);

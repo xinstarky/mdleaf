@@ -6,16 +6,18 @@ const API = {
   logout: '/shop/api/logout',
   me: '/shop/api/me',
   orders: '/shop/api/orders',
+  devices: '/shop/api/devices',
+  unbind: '/shop/api/devices/unbind',
 };
 
 const ACTIVATION_HINT =
   '授权码已签发，请在 Mdleaf 桌面端 设置 → 许可 输入购买邮箱与授权码完成激活。';
+const UNBIND_CONFIRM_MS = 4000;
 
 const ERROR_MESSAGES = {
   rate_limited: '请求过于频繁，请稍后重试。',
   invalid_request: '请求参数有误，请检查输入内容。',
   unauthorized: '请先登录。',
-  not_found: '请求的内容不存在。',
   method_not_allowed: '请求方法不支持。',
 };
 
@@ -44,10 +46,20 @@ const ordersLoading = document.getElementById('orders-loading');
 const ordersEmpty = document.getElementById('orders-empty');
 const ordersList = document.getElementById('orders-list');
 
+const devicesLoading = document.getElementById('devices-loading');
+const devicesError = document.getElementById('devices-error');
+const devicesSuccess = document.getElementById('devices-success');
+const devicesEmpty = document.getElementById('devices-empty');
+const devicesList = document.getElementById('devices-list');
+
 const state = {
   customer: null,
   orders: [],
   currentOrder: null,
+  maxDevices: 2,
+  licenses: [],
+  unbindConfirmButton: null,
+  unbindConfirmTimer: null,
 };
 
 // ---------- 基础工具 ----------
@@ -94,6 +106,14 @@ function setGlobalSuccess(message) {
 
 function setAuthError(message) {
   setAlert(authError, message);
+}
+
+function setDevicesError(message) {
+  setAlert(devicesError, message);
+}
+
+function setDevicesSuccess(message) {
+  setAlert(devicesSuccess, message);
 }
 
 function describeError(err, fallback) {
@@ -203,12 +223,35 @@ function clearOrdersUi() {
   ordersLoading.hidden = true;
 }
 
+function resetUnbindConfirm() {
+  if (state.unbindConfirmTimer !== null) {
+    clearTimeout(state.unbindConfirmTimer);
+    state.unbindConfirmTimer = null;
+  }
+  if (state.unbindConfirmButton) {
+    state.unbindConfirmButton.textContent = '解除绑定';
+    state.unbindConfirmButton.classList.remove('btn-confirm');
+    state.unbindConfirmButton = null;
+  }
+}
+
+function clearDevicesUi() {
+  resetUnbindConfirm();
+  devicesList.replaceChildren();
+  devicesEmpty.hidden = true;
+  devicesLoading.hidden = true;
+  setDevicesError('');
+  setDevicesSuccess('');
+}
+
 function handleSessionExpired(message) {
   state.customer = null;
   state.orders = [];
   state.currentOrder = null;
+  state.licenses = [];
   accountEmail.textContent = '—';
   clearOrdersUi();
+  clearDevicesUi();
   renderPurchaseOrder(null);
   showAuthView();
   if (typeof message === 'string' && message.length > 0) setGlobalError(message);
@@ -219,6 +262,7 @@ function enterApp(customer) {
   accountEmail.textContent = customer.email;
   showAppView();
   void loadOrders();
+  void loadDevices();
 }
 
 async function restoreSession() {
@@ -455,6 +499,188 @@ async function payOrder(orderNo, triggerButton) {
   } finally {
     if (triggerButton) triggerButton.disabled = false;
   }
+}
+
+// ---------- 我的设备 ----------
+function buildDeviceItem(license, device) {
+  const item = createEl('article', 'device-item');
+  const released = device.releasedAt !== null && device.releasedAt !== undefined;
+  const deviceName =
+    typeof device.deviceName === 'string' && device.deviceName.length > 0
+      ? device.deviceName
+      : '未命名设备';
+  const rawDeviceId = typeof device.deviceId === 'string' ? device.deviceId : '';
+  const licenseId = typeof license.licenseId === 'string' ? license.licenseId : '';
+
+  const head = createEl('div', 'device-item-head');
+  head.appendChild(createEl('span', 'device-name', deviceName));
+  head.appendChild(
+    createEl('span', `badge ${released ? 'badge-released' : 'badge-active'}`, released ? '已释放' : '有效'),
+  );
+  item.appendChild(head);
+
+  const idRow = createEl('div', 'device-id-row');
+  idRow.appendChild(createEl('span', 'device-id-label', '设备 ID'));
+  idRow.appendChild(createEl('code', 'device-id-value', rawDeviceId || '—'));
+  if (rawDeviceId.length > 0) {
+    const copyBtn = createEl('button', 'btn btn-small device-copy-btn', '复制');
+    copyBtn.type = 'button';
+    bindCopyButton(copyBtn, () => rawDeviceId);
+    idRow.appendChild(copyBtn);
+  }
+  item.appendChild(idRow);
+
+  const meta = createEl('div', 'device-meta-grid');
+  meta.appendChild(
+    createEl('span', 'device-meta-item', `激活时间：${formatTime(device.activatedAt)}`),
+  );
+  meta.appendChild(
+    createEl('span', 'device-meta-item', `最近活跃：${formatTime(device.lastSeenAt)}`),
+  );
+  meta.appendChild(
+    createEl(
+      'span',
+      'device-meta-item',
+      `释放时间：${released ? formatTime(device.releasedAt) : '—'}`,
+    ),
+  );
+  item.appendChild(meta);
+
+  if (!released && rawDeviceId.length > 0 && licenseId.length > 0) {
+    const actions = createEl('div', 'device-actions');
+    const unbindBtn = createEl('button', 'btn btn-small btn-danger unbind-btn', '解除绑定');
+    unbindBtn.type = 'button';
+    unbindBtn.addEventListener('click', () => {
+      handleUnbindClick(licenseId, rawDeviceId, unbindBtn);
+    });
+    actions.appendChild(unbindBtn);
+    item.appendChild(actions);
+  }
+  return item;
+}
+
+function buildDeviceLicenseCard(license) {
+  const card = createEl('article', 'device-license-card');
+  const orderNo = typeof license.orderNo === 'string' && license.orderNo.length > 0 ? license.orderNo : null;
+  const licenseId = typeof license.licenseId === 'string' ? license.licenseId : '';
+  const identifier = orderNo !== null ? orderNo : licenseId || '—';
+
+  const head = createEl('div', 'device-license-head');
+  head.appendChild(createEl('strong', 'license-title', identifier));
+  let statusText = '—';
+  let statusClass = 'badge-muted';
+  if (license.licenseStatus === 'active') {
+    statusText = '有效';
+    statusClass = 'badge-active';
+  } else if (license.licenseStatus === 'revoked') {
+    statusText = '已吊销';
+    statusClass = 'badge-revoked';
+  }
+  head.appendChild(createEl('span', `badge ${statusClass}`, statusText));
+  const maxDevices =
+    typeof state.maxDevices === 'number' && state.maxDevices > 0 ? state.maxDevices : 2;
+  const activeDevices = typeof license.activeDevices === 'number' ? license.activeDevices : 0;
+  head.appendChild(
+    createEl('span', 'license-device-count', `有效设备 ${activeDevices} / ${maxDevices}`),
+  );
+  card.appendChild(head);
+
+  if (orderNo !== null && licenseId.length > 0) {
+    card.appendChild(createEl('p', 'license-meta', `授权 ID：${licenseId}`));
+  }
+
+  const devices = Array.isArray(license.devices) ? license.devices : [];
+  if (devices.length === 0) {
+    card.appendChild(createEl('p', 'state-box', '该授权暂无设备记录'));
+    return card;
+  }
+  const devicesBox = createEl('div', 'device-items');
+  for (const device of devices) {
+    devicesBox.appendChild(buildDeviceItem(license, device));
+  }
+  card.appendChild(devicesBox);
+  return card;
+}
+
+function renderDevices() {
+  resetUnbindConfirm();
+  devicesList.replaceChildren();
+  const licenses = Array.isArray(state.licenses) ? state.licenses : [];
+  const totalDevices = licenses.reduce(
+    (sum, license) => sum + (Array.isArray(license.devices) ? license.devices.length : 0),
+    0,
+  );
+  if (totalDevices === 0) {
+    devicesEmpty.hidden = false;
+    devicesList.hidden = true;
+    return;
+  }
+  devicesEmpty.hidden = true;
+  devicesList.hidden = false;
+  for (const license of licenses) {
+    devicesList.appendChild(buildDeviceLicenseCard(license));
+  }
+}
+
+async function loadDevices() {
+  if (!state.customer) return;
+  devicesLoading.hidden = false;
+  setDevicesError('');
+  try {
+    const data = await api(API.devices);
+    state.maxDevices =
+      data && typeof data.maxDevices === 'number' && data.maxDevices > 0 ? data.maxDevices : 2;
+    state.licenses = data && Array.isArray(data.licenses) ? data.licenses : [];
+    renderDevices();
+  } catch (err) {
+    if (err && err.status === 401) {
+      handleSessionExpired('登录已过期，请重新登录。');
+      return;
+    }
+    setDevicesError(describeError(err, '加载设备失败，请稍后重试。'));
+  } finally {
+    devicesLoading.hidden = true;
+  }
+}
+
+async function submitUnbind(licenseId, deviceId, button) {
+  if (button) button.disabled = true;
+  setDevicesError('');
+  setDevicesSuccess('');
+  try {
+    const data = await api(API.unbind, { method: 'POST', body: { licenseId, deviceId } });
+    const released = data && data.released === true;
+    await loadDevices();
+    await loadOrders();
+    if (state.customer) {
+      setDevicesSuccess(released ? '已解除设备绑定，名额已释放' : '该设备已处于解绑状态');
+    }
+  } catch (err) {
+    if (err && err.status === 401) {
+      handleSessionExpired('登录已过期，请重新登录。');
+      return;
+    }
+    setDevicesError(describeError(err, '解除设备绑定失败，请稍后重试。'));
+  } finally {
+    if (button) button.disabled = false;
+    resetUnbindConfirm();
+  }
+}
+
+function handleUnbindClick(licenseId, deviceId, button) {
+  if (button.disabled) return;
+  if (state.unbindConfirmButton === button) {
+    resetUnbindConfirm();
+    void submitUnbind(licenseId, deviceId, button);
+    return;
+  }
+  resetUnbindConfirm();
+  state.unbindConfirmButton = button;
+  button.textContent = '确认解除绑定';
+  button.classList.add('btn-confirm');
+  state.unbindConfirmTimer = setTimeout(() => {
+    resetUnbindConfirm();
+  }, UNBIND_CONFIRM_MS);
 }
 
 // ---------- 配置与初始化 ----------

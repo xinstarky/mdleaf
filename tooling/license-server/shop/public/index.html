@@ -110,6 +110,23 @@
           </div>
           <div id="orders-list" class="orders-list"></div>
         </section>
+
+        <section class="card devices-card" aria-labelledby="devices-title">
+          <div class="card-head">
+            <h2 id="devices-title">我的设备</h2>
+            <p class="card-desc">
+              查看当前账号授权下已绑定的设备；同一授权最多 2 台设备，换机可先解绑旧设备。新设备请在
+              Mdleaf 桌面端「设置 → 许可」输入购买邮箱与授权码完成激活。
+            </p>
+          </div>
+          <div id="devices-loading" class="state-box" role="status" hidden>正在加载设备…</div>
+          <div id="devices-error" class="alert alert-error" role="alert" hidden></div>
+          <div id="devices-success" class="alert alert-success" role="status" hidden></div>
+          <div id="devices-empty" class="state-box" hidden>
+            暂无已绑定设备，请在 Mdleaf 桌面端激活授权
+          </div>
+          <div id="devices-list" class="devices-list"></div>
+        </section>
       </section>
     </main>
   </body>

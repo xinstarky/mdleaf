@@ -30,6 +30,7 @@ const SESSION_COOKIE_NAME: string = 'mdleaf_shop_session';
 const SESSION_TTL_MS: number = 7 * 24 * 60 * 60 * 1000;
 const SESSION_MAX_AGE_SECONDS: number = 7 * 24 * 60 * 60;
 const MAX_BODY_BYTES: number = 64 * 1024;
+const MAX_DEVICE_FIELD_LENGTH: number = 128;
 const MIN_SECRET_LENGTH: number = 16;
 const DEFAULT_ADMIN_RATE_LIMIT_MAX: number = 60;
 const DEFAULT_ADMIN_RATE_LIMIT_WINDOW_MS: number = 60_000;
@@ -796,6 +797,85 @@ export async function createShopServer(options: ShopServerOptions): Promise<Shop
     });
   };
 
+  const handleDevicesList = (res: ServerResponse, session: SessionContext): void => {
+    const email = session.customer.email;
+    const licenses = licenseStore.listLicenses({ email });
+    const findOrderNo = shopDb.prepare(
+      'SELECT order_no FROM shop_orders WHERE email = ? AND license_id = ? ORDER BY created_at DESC, id DESC LIMIT 1',
+    );
+    const result = licenses.map((license) => {
+      const devices = licenseStore.listDevices(license.id).map((device) => ({
+        deviceId: device.deviceId,
+        deviceName: device.deviceName,
+        activatedAt: device.activatedAt,
+        lastSeenAt: device.lastSeenAt,
+        releasedAt: device.releasedAt,
+      }));
+      const activeDevices =
+        license.status === 'active'
+          ? devices.filter((device) => device.releasedAt === null).length
+          : 0;
+      const orderRow = findOrderNo.get(email, license.id) as { order_no: string } | undefined;
+      return {
+        licenseId: license.id,
+        email: license.email,
+        licenseStatus: license.status,
+        orderNo: orderRow ? orderRow.order_no : null,
+        activeDevices,
+        totalDevices: devices.length,
+        devices,
+      };
+    });
+    sendJson(res, 200, { maxDevices: MAX_DEVICES, licenses: result });
+  };
+
+  const handleDevicesUnbind = async (
+    req: IncomingMessage,
+    res: ServerResponse,
+    session: SessionContext,
+  ): Promise<void> => {
+    const parsedBody = await readJsonBody(req);
+    if (!parsedBody.ok) {
+      sendError(res, 400, parsedBody.code, parsedBody.message);
+      return;
+    }
+    if (!isNonEmptyString(parsedBody.body.licenseId)) {
+      sendError(res, 400, 'invalid_request', '缺少或无效的 licenseId');
+      return;
+    }
+    if (!isNonEmptyString(parsedBody.body.deviceId)) {
+      sendError(res, 400, 'invalid_request', '缺少或无效的 deviceId');
+      return;
+    }
+    const licenseId = parsedBody.body.licenseId.trim();
+    const deviceId = parsedBody.body.deviceId.trim();
+    if (licenseId.length > MAX_DEVICE_FIELD_LENGTH) {
+      sendError(
+        res,
+        400,
+        'invalid_request',
+        `licenseId 过长（最多 ${MAX_DEVICE_FIELD_LENGTH} 字符）`,
+      );
+      return;
+    }
+    if (deviceId.length > MAX_DEVICE_FIELD_LENGTH) {
+      sendError(
+        res,
+        400,
+        'invalid_request',
+        `deviceId 过长（最多 ${MAX_DEVICE_FIELD_LENGTH} 字符）`,
+      );
+      return;
+    }
+    const license = licenseStore.findLicenseById(licenseId);
+    if (!license || license.email !== session.customer.email) {
+      sendError(res, 404, 'not_found', '设备不存在或不属于当前账号');
+      return;
+    }
+    const released = licenseStore.releaseDevice(licenseId, deviceId, now());
+    sendJson(res, 200, { released, licenseId, deviceId });
+  };
+
   const handleAdminApi = async (
     req: IncomingMessage,
     res: ServerResponse,
@@ -891,6 +971,28 @@ export async function createShopServer(options: ShopServerOptions): Promise<Shop
       sendJson(res, 200, {
         customer: { email: session.customer.email, createdAt: session.customer.createdAt },
       });
+      return;
+    }
+
+    if (pathname === '/shop/api/devices') {
+      if (method !== 'GET') {
+        sendError(res, 405, 'method_not_allowed', '请求方法不支持');
+        return;
+      }
+      const session = requireSession(req, res);
+      if (!session) return;
+      handleDevicesList(res, session);
+      return;
+    }
+
+    if (pathname === '/shop/api/devices/unbind') {
+      if (method !== 'POST') {
+        sendError(res, 405, 'method_not_allowed', '请求方法不支持');
+        return;
+      }
+      const session = requireSession(req, res);
+      if (!session) return;
+      await handleDevicesUnbind(req, res, session);
       return;
     }
 

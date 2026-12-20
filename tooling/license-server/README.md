@@ -479,7 +479,7 @@ server {
 - 仅邮箱、免密码登录：首次输入邮箱即注册并登录，再次输入即登录；会话通过 `HttpOnly; SameSite=Lax; Path=/shop` Cookie 保持 7 天。
 - 购买与模拟支付：创建 pending 订单后点击「模拟支付并获取授权码」，服务端直接调用 `LicenseStore.issueLicense(...)` 在授权库签发真实授权记录（`note` 为订单号），不会产生真实扣款。
 - 授权码安全：授权码明文仅以 AES-256-GCM 密文（密钥由 `SHOP_SECRET` 派生）存入商店库，仅在已登录且属于当前用户的订单响应、以及带管理员令牌的后台接口中解密返回；日志与错误不输出授权码或 `SHOP_SECRET`。
-- 网页端不提供设备激活：普通用户在前台页面只能查看与复制授权码，随后在 Mdleaf 桌面端「设置 → 许可」输入购买邮箱与授权码完成激活；设备激活信息仅管理员后台可见 / 可管理，公开激活代理接口 `/shop/api/license/*` 已移除（统一返回 404）。
+- 网页端不提供设备激活：普通用户在前台页面查看与复制授权码，并在「我的设备」中查看自己邮箱下的授权设备、复制完整设备 ID 与自助解绑；激活需在 Mdleaf 桌面端「设置 → 许可」输入购买邮箱与授权码完成，设备激活记录也可在管理员后台查看 / 管理，公开激活代理接口 `/shop/api/license/*` 已移除（统一返回 404）。
 - **可独立测试也可接入正式环境**：使用独立的 SQLite 商店库；联调时指向独立测试授权库与测试授权服务实例（不影响生产授权库与生产数据库），上线时通过环境变量指向正式授权库与正式授权服务（见下文「接入正式授权库 / 正式授权服务」）。
 
 目录：
@@ -490,7 +490,7 @@ tooling/license-server/shop/
 ├── public/
 │   ├── index.html     # 商店单页（中文界面，无内联脚本/样式）
 │   ├── styles.css
-│   └── app.js         # 注册/订单/模拟支付/授权码复制交互（全部使用 DOM API）
+│   └── app.js         # 注册/订单/模拟支付/授权码复制/我的设备查看与自助解绑（全部使用 DOM API）
 └── admin/
     ├── index.html     # 商店管理后台单页（中文界面，无内联脚本/样式）
     ├── styles.css
@@ -573,17 +573,22 @@ API：
 | `POST /shop/api/orders` | 创建 pending 订单，返回 `{ order: OrderDetail }`；订单号格式 `MD-YYYYMMDD-XXXXXX`，金额取 `SHOP_PRICE_CENTS`，产品名 `Mdleaf 永久授权` |
 | `GET /shop/api/orders` | 返回当前用户订单 `{ orders: OrderDetail[] }`（按创建时间倒序）；`licenseKey` 仅对已支付订单解密返回 |
 | `POST /shop/api/orders/:orderNo/pay` | 模拟支付：pending → 生成授权码、计算哈希、写入授权库并加密保存明文，更新订单为 `paid`，返回 `{ order: OrderDetail }`；已支付订单重复调用幂等返回同一订单与授权码，不重复签发。订单不属于当前用户或不存在返回 404 |
+| `GET /shop/api/devices` | 需有效会话；返回当前会话邮箱的授权与设备：`{ maxDevices: 2, licenses: [{ licenseId, email, licenseStatus: 'active' \| 'revoked', orderNo, activeDevices, totalDevices, devices: [{ deviceId, deviceName, activatedAt, lastSeenAt, releasedAt }] }] }`。数据来自 `LicenseStore.listLicenses({ email })` 与 `listDevices(licenseId)`：授权按创建时间倒序，设备包含已释放记录（`releasedAt` 非空）且按 `id ASC`；`orderNo` 通过商店库订单的 `license_id` 关联（无订单为 `null`）；不返回 `keyHash`、密钥或管理字段 |
+| `POST /shop/api/devices/unbind` | 需有效会话；body `{ licenseId, deviceId }`（均 trim 后非空且 ≤128 字符）。仅可解绑当前会话邮箱授权下的设备：成功返回 `200 { released: boolean, licenseId, deviceId }`（设备不存在或已释放时 `released: false`，幂等，不改变授权状态，不影响其他授权）；授权不存在或不属于当前账号返回 `404 { code: 'not_found', message: '设备不存在或不属于当前账号' }`；参数非法 / 畸形 JSON / 超 64KB 返回 `400 invalid_request`；非 `POST` 返回 `405 method_not_allowed`；未登录返回 `401 unauthorized` |
 | `GET /shop/api/admin/data` | 管理后台数据（需 `Authorization: Bearer <SHOP_ADMIN_TOKEN>`），详见下文「商店管理后台」 |
 | `POST /shop/api/admin/release` | 管理后台按邮箱解除设备绑定（需 `Authorization: Bearer <SHOP_ADMIN_TOKEN>`），详见下文「商店管理后台」 |
 
 `OrderDetail`：`{ orderNo, product, amountCents, currency, status: 'pending' | 'paid', createdAt, paidAt, licenseId, licenseKey, maxDevices: 2, activeDevices }`；`activeDevices` 按授权库当前有效设备数计算。公开激活代理接口 `/shop/api/license/activate`、`/shop/api/license/validate`、`/shop/api/license/deactivate` 已移除，访问统一返回 `404 { code: 'not_found', message: '接口不存在' }`。
+
+用户设备接口说明：`GET /shop/api/devices` 与 `POST /shop/api/devices/unbind` 仅要求普通商店会话（`/shop/api/session` 登录后的 Cookie），不使用管理员令牌；服务端始终按当前会话邮箱限定，用户只能查看与解绑自己邮箱下的授权设备，无法访问或解绑其他用户的授权（越权按 `404 not_found` 处理，不泄露授权是否存在）。解绑仅释放设备名额、不吊销或改变授权状态；解绑后设备 `releasedAt` 置为当前时间，客户端使用该设备联网校验将返回 `403 device_inactive`，释放名额后可重新激活其他设备（同一授权最多 2 台）。
 
 ### 页面功能
 
 - 顶部显示产品与价格（来自 `/shop/api/config`）、「正式授权码」「模拟支付（不产生真实扣款）」徽标，并说明购买后自动签发正式授权码、可在 Mdleaf 桌面端「设置 → 许可」输入购买邮箱与授权码激活，当前为模拟支付内测阶段。
 - 未登录显示邮箱注册/登录卡片；登录后显示账号栏与退出登录。
 - 购买区：创建订单后展示待支付订单卡片，点击「模拟支付并获取授权码」显示授权码与复制按钮，并提示「授权码已签发，请在 Mdleaf 桌面端 设置 → 许可 输入购买邮箱与授权码完成激活」。
-- 我的订单：订单号、状态（待支付/已支付）、金额、创建/支付时间、授权 ID、授权码与复制按钮；待支付订单可直接继续模拟支付。前台不提供网页设备激活、设备 ID 或令牌展示，设备激活信息仅管理员后台可见 / 可管理。
+- 我的订单：订单号、状态（待支付/已支付）、金额、创建/支付时间、授权 ID、授权码与复制按钮；待支付订单可直接继续模拟支付。前台不提供网页设备激活表单或令牌展示；用户可在「我的设备」查看已绑定设备并自助解绑，设备激活记录也可在管理员后台查看 / 管理。
+- 我的设备（查看与自助解绑）：登录 / 刷新后自动调用 `GET /shop/api/devices`；按授权展示（有 `orderNo` 显示订单号，否则授权 ID）、授权状态（有效 / 已吊销 / —）、有效设备数 / 上限（如 `1 / 2`）；每台设备显示完整 `deviceId`（不截断，带复制按钮）、设备名称、激活时间、最近活跃、状态徽标（有效 / 已释放）与释放时间。仅 `releasedAt === null` 的有效设备显示「解除绑定」按钮，点击进入二次确认（文本变为「确认解除绑定」，约 4 秒自动恢复），确认后调用 `POST /shop/api/devices/unbind` 并刷新设备列表与订单，成功提示「已解除设备绑定，名额已释放」；`released: false` 提示「该设备已处于解绑状态」并刷新；错误显示独立提示，401 回到登录区。空状态显示「暂无已绑定设备，请在 Mdleaf 桌面端激活授权」，卡片文案说明同一授权最多 2 台设备、换机可先解绑旧设备、新设备需在 Mdleaf 桌面端激活。
 - 刷新页面通过 `/shop/api/me` 恢复会话；401 时回到登录区。
 
 ### 商店管理后台（`/shop/admin`）
@@ -761,6 +766,7 @@ location /shop/ {
 
 - `SHOP_SECRET` 用于派生 AES-256-GCM 密钥加密落库授权码；泄露后可解密商店库内的全部授权码。请使用长随机串、限制文件权限、勿写入日志/截图/仓库；轮换后旧密文将无法解密，测试环境可直接清空商店库重新开始。
 - `SHOP_ADMIN_TOKEN` 是商店管理后台唯一凭据，泄露后他人可查看全部注册用户、订单、授权码与设备记录，并可按邮箱解除设备绑定。请使用长随机令牌（建议 `openssl rand -hex 32`）、仅通过 HTTPS 访问 `/shop/admin`、放入权限 0600 的 `EnvironmentFile`，不要提交或打印；疑似泄露时立即轮换。
+- 普通用户设备接口严格按会话邮箱隔离：只能查看 / 解绑本人邮箱授权下的设备，解绑仅释放设备名额、不吊销或改变授权状态；该能力不提供网页激活，新设备仍需在 Mdleaf 桌面端激活。
 - 仅邮箱免密登录是为测试与低摩擦演示设计，任何人都能用任意邮箱登录并查看该邮箱的订单与授权码；**正式对外提供服务前**必须增加邮箱验证码 / 魔法链接或密码认证，并补充限速、CSRF/Origin 防护与审计日志。
 - 模拟支付不接入真实支付渠道，支付接口无签名校验；正式接入支付平台时应由服务端校验平台 webhook 签名后再执行发码（可复用同一 `issueLicense` + 订单幂等逻辑）。
 - 生产 HTTPS 部署务必设置 `SHOP_SECURE_COOKIES=1`，并确保商店只监听 `127.0.0.1`、由 Nginx 终止 TLS。
