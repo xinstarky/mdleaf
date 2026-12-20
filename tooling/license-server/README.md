@@ -21,7 +21,7 @@ tooling/license-server/
 │   ├── server.ts               # HTTP 服务（createServer / 环境变量启动）
 │   └── cli.ts                  # 管理 CLI（issue/list/revoke/devices/release）
 ├── web/                        # 零依赖浏览器测试页（index.html / styles.css / app.js）
-├── admin/                      # 零依赖只读管理后台（index.html / styles.css / app.js）
+├── admin/                      # 零依赖管理后台（index.html / styles.css / app.js）
 └── test/                       # vitest 测试（全部使用临时目录/临时 DB/临时密钥）
 ```
 
@@ -78,7 +78,7 @@ LICENSE_DEV_KEY=1 node tooling/license-server/src/server.ts
 | `LICENSE_RATE_LIMIT_WINDOW_MS` | `60000` | 限速窗口（毫秒） |
 | `LICENSE_TRUST_PROXY` | 未设置 | 设为 `1` 时取 `X-Forwarded-For` **最后一个**地址作为客户端 IP（Nginx 的 `$proxy_add_x_forwarded_for` 会把真实地址追加在末尾；不要取首项，否则客户端可伪造） |
 | `LICENSE_CORS_ORIGINS` | `*` | 允许跨源访问的来源白名单（逗号分隔，如 `http://tauri.localhost,https://license.example.com`；Tauri 桌面端 Origin 通常为 `http://tauri.localhost` 或 `tauri://localhost`，请按实际 WebView 请求头确认）。未设置或设为 `*` 时允许所有来源；配置白名单后仅对匹配的 `Origin` 回显 `Access-Control-Allow-Origin` 与 `Vary: Origin`。仅对公开 API（`/health`、`/api/license/*`）生效，后台与管理接口不返回跨域头 |
-| `LICENSE_ADMIN_TOKEN` | 未设置 | 只读管理后台（`/admin` 与 `/api/admin/*`）的管理员令牌。未设置或去空白后为空时后台接口禁用（返回 `503 admin_disabled`）；设置后请求必须携带 `Authorization: Bearer <token>`。生产环境必须配置长随机令牌（建议 ≥ 32 字符，如 `openssl rand -hex 32` 生成），勿提交到仓库、勿打印到日志或截图；令牌短于 16 字符时启动日志仅打印一次警告，不阻止启动 |
+| `LICENSE_ADMIN_TOKEN` | 未设置 | 管理后台（`/admin` 与 `/api/admin/*`）的管理员令牌。未设置或去空白后为空时后台接口禁用（返回 `503 admin_disabled`）；设置后请求必须携带 `Authorization: Bearer <token>`。生产环境必须配置长随机令牌（建议 ≥ 32 字符，如 `openssl rand -hex 32` 生成），勿提交到仓库、勿打印到日志或截图；令牌短于 16 字符时启动日志仅打印一次警告，不阻止启动 |
 
 私钥文件缺失且未设置 `LICENSE_DEV_KEY=1` 时，服务启动失败并打印清晰错误后退出。
 
@@ -213,9 +213,9 @@ const ok = await crypto.subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, key, s
 
 > 注：Node `crypto.sign`/`crypto.verify` 与 WebCrypto 对 ECDSA 签名编码（DER vs IEEE P1363）的处理可能不同；令牌按契约使用 DER 编码，客户端验签前如使用 WebCrypto，需要按运行环境确认是否需将 DER 转换为 raw r||s（契约约定签名格式为 DER）。
 
-## 5. 后台管理（只读，查看用户激活）
+## 5. 后台管理（查看用户激活与解除设备绑定）
 
-授权服务内置一个零依赖、零构建、同源托管的只读管理后台，用于在浏览器查看全部授权（邮箱、状态、备注、时间）、每台设备的激活/最近活跃/释放历史以及概览统计。**后台不提供任何写操作**：解绑、吊销、发码仍通过 CLI（第 3 节）完成。
+授权服务内置一个零依赖、零构建、同源托管的管理后台，用于在浏览器查看全部授权（邮箱、状态、备注、时间）、每台设备的激活/最近活跃/释放历史以及概览统计，并支持**按邮箱解除设备绑定**（释放设备名额）。**发码、吊销仍通过 CLI（第 3 节）完成，后台仅提供解除设备绑定的写操作**。
 
 ### 启动示例
 
@@ -293,14 +293,62 @@ node tooling/license-server/src/server.ts
 - `400 invalid_request`：`q` 超长或 `status` 非 `active` / `revoked`。
 - `405 method_not_allowed`：非 `GET` 请求。
 
+#### `POST /api/admin/release`
+
+按邮箱解除该邮箱下全部授权（包含多个关联授权及已吊销授权）的当前有效设备名额，**不改变授权状态**。
+
+需要请求头 `Authorization: Bearer <LICENSE_ADMIN_TOKEN>` 与 `Content-Type: application/json`；鉴权、独立限速与无通配 CORS 规则与 `GET /api/admin/licenses` 一致（限速先于鉴权判定）。
+
+- 仅支持 `POST`，其它方法返回 `405 method_not_allowed`。
+- 请求体为 JSON 对象，仅接受 `email` 字段：
+
+```json
+{ "email": "user@example.com" }
+```
+
+- `email` 必填字符串，会做 `trim().toLowerCase()` 规范化后校验邮箱格式；缺失或格式非法返回 `400 invalid_request`。
+- 若该邮箱在 `licenses` 表中没有任何授权记录，返回 `404 { "code": "not_found", "message": "该邮箱没有授权记录" }`。
+- 否则调用存储层释放该邮箱下所有当前未释放（`released_at IS NULL`）的设备记录（同一写事务内查询与更新），返回 `200`：
+
+```json
+{
+  "email": "user@example.com",
+  "released": 2,
+  "deviceIds": ["uuid-1", "uuid-2"]
+}
+```
+
+- 没有有效设备时返回 `{ "email": "user@example.com", "released": 0, "deviceIds": [] }`。
+- **幂等**：重复调用不会报错；`released` 只统计本次实际释放的设备，响应不包含 `keyHash` 等敏感字段。
+- 被吊销（`status = 'revoked'`）的授权同样会释放其未释放设备，便于清理记录（吊销授权在后台统计中 `activeDevices` 始终为 0）。
+
+curl 示例：
+
+```bash
+curl -X POST https://<授权服务地址>/api/admin/release \
+  -H "Authorization: Bearer $LICENSE_ADMIN_TOKEN" \
+  -H "Content-Type: application/json" \
+  --data '{"email":"user@example.com"}'
+```
+
+错误码：
+
+- `401 unauthorized`：缺少或错误的 Bearer 令牌（附 `WWW-Authenticate: Bearer`）。
+- `503 admin_disabled`：服务端未配置 `LICENSE_ADMIN_TOKEN`。
+- `429 rate_limited`：按 IP 限速超限（与后台查询共用独立管理限速桶）。
+- `400 invalid_request`：请求体非 JSON 对象、缺少/非法 `email` 或请求体超过 64KB。
+- `404 not_found`：该邮箱没有授权记录。
+- `405 method_not_allowed`：非 `POST` 请求。
+
 ### 页面与安全
 
 - 静态页面由授权服务同源托管：`GET /admin`、`GET /admin/`（`index.html`），`GET /admin/app.js`，`GET /admin/styles.css`；白名单之外的文件名返回 `404`，非 `GET` 返回 `405`。静态页面不要求管理员令牌（只是页面壳，数据接口才校验令牌）。
 - 后台响应带严格 CSP：`default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'`，以及 `Cache-Control: no-store`、`X-Content-Type-Options: nosniff`、`Referrer-Policy: no-referrer`。
 - 页面所有动态数据通过 DOM API / `textContent` 渲染，不使用内联脚本、内联事件处理器或外部资源/CDN/字体。
 - 后台路径不返回通配 `Access-Control-Allow-Origin: *`，与公开 API 的跨域策略隔离；请在生产环境经 HTTPS 反向代理访问，避免令牌明文传输。
-- 功能：令牌登录与退出、刷新、数据生成时间、概览卡片（授权总数/有效/已吊销/当前有效设备/历史设备总数）、搜索与状态筛选（约 250ms 防抖，回车立即触发，过期请求自动取消）、授权表格与「查看设备」展开设备明细（有效/已释放、时间本地格式化）。
-- 只读限制：解绑设备用 `cli.ts release`，吊销用 `cli.ts revoke`，发码用 `cli.ts issue`。
+- 功能：令牌登录与退出、刷新、数据生成时间、概览卡片（授权总数/有效/已吊销/当前有效设备/历史设备总数）、搜索与状态筛选（约 250ms 防抖，回车立即触发，过期请求自动取消）、授权表格与「查看设备/收起」展开设备明细（有效/已释放、时间本地格式化）。
+- 按邮箱解除设备绑定：页面提供「按邮箱解除设备绑定」表单（邮箱输入框 + 「解除绑定」按钮），点击后进入二次确认（按钮变为「确认解除绑定」，约 4 秒未确认自动恢复），确认后调用 `POST /api/admin/release`（请求体 `{ email }`）；写请求期间按钮禁用防重复提交，并处理 401（回到登录区并清除令牌）、503、404/400 等错误。成功后自动按当前搜索/状态筛选条件刷新列表与统计（保持已展开行展开状态），并显示成功提示（如「已解除该邮箱下 N 台设备的绑定」）；错误与成功提示分别显示在独立的提示条中。
+- 限制：发码与吊销仍通过 CLI（`cli.ts issue` / `cli.ts revoke`）完成；后台不提供单设备选择解绑。
 
 ## 6. 浏览器测试页（本地联调）
 

@@ -412,6 +412,255 @@ describe('GET /api/admin/licenses 数据与筛选', () => {
   });
 });
 
+describe('POST /api/admin/release 按邮箱解除设备绑定', () => {
+  async function postRelease(
+    body: string,
+    options: {
+      headers?: Record<string, string>;
+      baseUrl?: string;
+      method?: string;
+    } = {},
+  ): Promise<Response> {
+    const method = options.method ?? 'POST';
+    return fetch(`${options.baseUrl ?? handle.url}/api/admin/release`, {
+      method,
+      headers: options.headers ?? {
+        'Content-Type': 'application/json',
+        ...authHeaders(),
+      },
+      ...(method === 'GET' ? {} : { body }),
+    });
+  }
+
+  it('按邮箱释放一个授权下多台设备，展示释放时间并恢复名额可再激活新设备', async () => {
+    const { key, licenseId } = seedLicense('user@example.com');
+    handle.store.activateDevice(licenseId, 'd1', 'PC', clock - 3000);
+    handle.store.activateDevice(licenseId, 'd2', 'Laptop', clock - 2000);
+
+    const response = await postRelease(JSON.stringify({ email: '  User@Example.com  ' }), {
+      headers: {
+        Origin: 'https://evil.example',
+        'Content-Type': 'application/json',
+        ...authHeaders(),
+      },
+    });
+    expect(response.status).toBe(200);
+    expect(response.headers.get('access-control-allow-origin')).toBeNull();
+    const raw = await response.text();
+    expect(raw).not.toContain(key);
+    expect(raw).not.toContain('keyHash');
+    expect(raw).not.toContain('key_hash');
+    const body = JSON.parse(raw) as { email: string; released: number; deviceIds: string[] };
+    expect(body).toEqual({ email: 'user@example.com', released: 2, deviceIds: ['d1', 'd2'] });
+
+    const admin = await getAdmin('/api/admin/licenses', { headers: authHeaders() });
+    expect(admin.status).toBe(200);
+    const adminBody = (await admin.json()) as AdminLicensesBody;
+    const entry = adminBody.licenses.find((item) => item.id === licenseId)!;
+    expect(entry.activeDevices).toBe(0);
+    expect(entry.totalDevices).toBe(2);
+    expect(entry.devices.map((device) => device.releasedAt)).toEqual([
+      new Date(clock).toISOString(),
+      new Date(clock).toISOString(),
+    ]);
+    expect(adminBody.stats.activeDevices).toBe(0);
+
+    // 名额已恢复：可以再激活新设备
+    clock += 1000;
+    for (const deviceId of ['d3', 'd4']) {
+      const activate = await fetch(`${handle.url}/api/license/activate`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: 'user@example.com', key, deviceId }),
+      });
+      expect(activate.status).toBe(200);
+      await activate.text();
+    }
+    expect(handle.store.countActiveDevices(licenseId)).toBe(2);
+  });
+
+  it('同一邮箱有多个授权时释放全部关联授权的有效设备（含已吊销授权）', async () => {
+    const first = seedLicense('multi@example.com', { now: clock - 3000 });
+    const second = seedLicense('multi@example.com', { now: clock - 2000 });
+    handle.store.activateDevice(first.licenseId, 'd1', 'PC', clock - 2900);
+    handle.store.activateDevice(first.licenseId, 'd2', 'Laptop', clock - 2800);
+    handle.store.activateDevice(second.licenseId, 'd3', 'Other', clock - 1900);
+    handle.store.releaseDevice(first.licenseId, 'd2', clock - 2500);
+    handle.store.revokeLicenses({
+      email: 'multi@example.com',
+      keyHash: handle.store.findLicenseById(second.licenseId)!.keyHash,
+      now: clock - 1000,
+    });
+
+    const response = await postRelease(JSON.stringify({ email: 'multi@example.com' }));
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({
+      email: 'multi@example.com',
+      released: 2,
+      deviceIds: ['d1', 'd3'],
+    });
+    expect(handle.store.countActiveDevices(first.licenseId)).toBe(0);
+    expect(handle.store.countActiveDevices(second.licenseId)).toBe(0);
+
+    // 幂等：已无有效设备时返回 0 与空数组
+    const again = await postRelease(JSON.stringify({ email: 'multi@example.com' }));
+    expect(again.status).toBe(200);
+    expect(await again.json()).toEqual({
+      email: 'multi@example.com',
+      released: 0,
+      deviceIds: [],
+    });
+  });
+
+  it('没有有效设备时返回 released: 0 与空数组，重复调用幂等', async () => {
+    seedLicense('empty@example.com');
+    for (let i = 0; i < 2; i += 1) {
+      const response = await postRelease(JSON.stringify({ email: 'empty@example.com' }));
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual({
+        email: 'empty@example.com',
+        released: 0,
+        deviceIds: [],
+      });
+    }
+  });
+
+  it('未知邮箱返回 404 not_found，不泄露令牌', async () => {
+    const response = await postRelease(JSON.stringify({ email: 'nobody@example.com' }), {
+      headers: {
+        Origin: 'https://evil.example',
+        'Content-Type': 'application/json',
+        ...authHeaders(),
+      },
+    });
+    expect(response.status).toBe(404);
+    expect(response.headers.get('access-control-allow-origin')).toBeNull();
+    const raw = await response.text();
+    expect(raw).not.toContain(ADMIN_TOKEN);
+    const body = JSON.parse(raw) as ApiErrorBody;
+    expect(body.code).toBe('not_found');
+    expect(body.message).toBe('该邮箱没有授权记录');
+  });
+
+  it('缺少/非法 email、畸形 JSON、空请求体、非对象 JSON 均返回 400 invalid_request', async () => {
+    const badBodies = [
+      '{}',
+      JSON.stringify({ email: '' }),
+      JSON.stringify({ email: '   ' }),
+      JSON.stringify({ email: 123 }),
+      JSON.stringify({ email: null }),
+      JSON.stringify({ email: 'not-an-email' }),
+      JSON.stringify({ email: ['a@example.com'] }),
+      '[]',
+      '"a@example.com"',
+      '{',
+      '',
+    ];
+    for (const body of badBodies) {
+      const response = await postRelease(body);
+      expect(response.status).toBe(400);
+      expect(response.headers.get('access-control-allow-origin')).toBeNull();
+      const errorBody = (await response.json()) as ApiErrorBody;
+      expect(errorBody.code).toBe('invalid_request');
+      expect(typeof errorBody.message).toBe('string');
+    }
+    // 仅传 licenseId/deviceId/all 不再被接受
+    for (const payload of [
+      { licenseId: 'lic_x', deviceId: 'd1' },
+      { licenseId: 'lic_x', all: true },
+      { deviceId: 'd1' },
+      { all: true },
+    ]) {
+      const response = await postRelease(JSON.stringify(payload));
+      expect(response.status).toBe(400);
+      expect(((await response.json()) as ApiErrorBody).code).toBe('invalid_request');
+    }
+  });
+
+  it('仅允许 POST，其它方法返回 405 method_not_allowed', async () => {
+    for (const method of ['GET', 'PUT', 'PATCH', 'DELETE']) {
+      const response = await postRelease(JSON.stringify({ email: 'user@example.com' }), {
+        method,
+      });
+      expect(response.status).toBe(405);
+      expect(response.headers.get('access-control-allow-origin')).toBeNull();
+      expect(((await response.json()) as ApiErrorBody).code).toBe('method_not_allowed');
+    }
+  });
+
+  it('无令牌/错误令牌返回 401，未配置令牌返回 503，后台响应无 ACAO', async () => {
+    const body = JSON.stringify({ email: 'user@example.com' });
+    const missing = await postRelease(body, {
+      headers: { Origin: 'https://evil.example', 'Content-Type': 'application/json' },
+    });
+    expect(missing.status).toBe(401);
+    expect(missing.headers.get('www-authenticate')).toBe('Bearer');
+    expect(missing.headers.get('access-control-allow-origin')).toBeNull();
+    expect(((await missing.json()) as ApiErrorBody).code).toBe('unauthorized');
+
+    const wrong = await postRelease(body, {
+      headers: {
+        Origin: 'https://evil.example',
+        'Content-Type': 'application/json',
+        ...authHeaders('wrong-token'),
+      },
+    });
+    expect(wrong.status).toBe(401);
+    expect(wrong.headers.get('www-authenticate')).toBe('Bearer');
+    expect(wrong.headers.get('access-control-allow-origin')).toBeNull();
+    expect(((await wrong.json()) as ApiErrorBody).code).toBe('unauthorized');
+
+    const disabled = await startTempServer({
+      adminToken: undefined,
+      dbName: 'release-disabled.db',
+    });
+    try {
+      const response = await fetch(`${disabled.url}/api/admin/release`, {
+        method: 'POST',
+        headers: {
+          Origin: 'https://evil.example',
+          'Content-Type': 'application/json',
+          ...authHeaders(),
+        },
+        body,
+      });
+      expect(response.status).toBe(503);
+      expect(response.headers.get('access-control-allow-origin')).toBeNull();
+      expect(((await response.json()) as ApiErrorBody).code).toBe('admin_disabled');
+    } finally {
+      await disabled.close();
+    }
+  });
+
+  it('解除绑定请求与管理接口共用独立限速桶，限速先于鉴权', async () => {
+    const limited = await startTempServer({
+      dbName: 'release-limit.db',
+      adminToken: ADMIN_TOKEN,
+      rateLimitMax: 1,
+      rateLimitWindowMs: 60_000,
+    });
+    try {
+      const first = await fetch(`${limited.url}/api/admin/release`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...authHeaders() },
+        body: JSON.stringify({ email: 'nobody@example.com' }),
+      });
+      expect(first.status).toBe(404);
+      await first.text();
+      const blocked = await fetch(`${limited.url}/api/admin/release`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...authHeaders() },
+        body: JSON.stringify({ email: 'nobody@example.com' }),
+      });
+      expect(blocked.status).toBe(429);
+      expect(blocked.headers.get('access-control-allow-origin')).toBeNull();
+      expect(((await blocked.json()) as ApiErrorBody).code).toBe('rate_limited');
+    } finally {
+      await limited.close();
+    }
+  });
+});
+
 describe('管理后台静态页面与安全头', () => {
   it('/admin、app.js、styles.css 返回正确内容类型与安全头', async () => {
     const expectations: Array<[string, string, string]> = [

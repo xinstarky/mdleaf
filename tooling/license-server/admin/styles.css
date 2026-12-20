@@ -211,6 +211,13 @@ button:focus-visible {
   background: var(--err-soft);
 }
 
+.btn-danger.btn-confirm,
+.btn-danger.btn-confirm:hover:not(:disabled) {
+  background: var(--err);
+  border-color: var(--err);
+  color: #ffffff;
+}
+
 .hint {
   margin: 0;
   color: var(--text-muted);
@@ -228,6 +235,28 @@ button:focus-visible {
   background: var(--err-soft);
   border: 1px solid var(--err);
   color: var(--err);
+}
+
+.alert-success {
+  background: var(--ok-soft);
+  border: 1px solid var(--ok);
+  color: var(--ok);
+}
+
+.release-card {
+  border-color: var(--border-strong);
+}
+
+.release-form {
+  display: flex;
+  gap: 12px;
+  align-items: flex-end;
+  flex-wrap: wrap;
+}
+
+.release-email-field {
+  flex: 1 1 280px;
+  max-width: 460px;
 }
 
 .toolbar {

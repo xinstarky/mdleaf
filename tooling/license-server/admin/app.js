@@ -2,7 +2,9 @@
 
 const TOKEN_STORAGE_KEY = 'mdleaf.license-admin-token';
 const API_URL = '/api/admin/licenses';
+const RELEASE_URL = '/api/admin/release';
 const SEARCH_DEBOUNCE_MS = 250;
+const RELEASE_CONFIRM_MS = 4000;
 
 const loginView = document.getElementById('login-view');
 const appView = document.getElementById('app-view');
@@ -14,6 +16,9 @@ const refreshBtn = document.getElementById('refresh-btn');
 const logoutBtn = document.getElementById('logout-btn');
 const generatedAtEl = document.getElementById('generated-at');
 const appError = document.getElementById('app-error');
+const appNotice = document.getElementById('app-notice');
+const releaseEmail = document.getElementById('release-email');
+const releaseBtn = document.getElementById('release-btn');
 
 const statTotal = document.getElementById('stat-total');
 const statActive = document.getElementById('stat-active');
@@ -35,6 +40,7 @@ const state = {
   expanded: new Set(),
   controller: null,
   debounceTimer: null,
+  releaseConfirmTimer: null,
 };
 
 function pad2(value) {
@@ -72,6 +78,25 @@ function setAppError(message) {
   }
 }
 
+function setAppNotice(message) {
+  if (typeof message === 'string' && message.length > 0) {
+    appNotice.textContent = message;
+    appNotice.hidden = false;
+  } else {
+    appNotice.textContent = '';
+    appNotice.hidden = true;
+  }
+}
+
+function resetReleaseConfirm() {
+  if (state.releaseConfirmTimer !== null) {
+    clearTimeout(state.releaseConfirmTimer);
+    state.releaseConfirmTimer = null;
+  }
+  releaseBtn.textContent = '解除绑定';
+  releaseBtn.classList.remove('btn-confirm');
+}
+
 function setLoading(loading) {
   loadingState.hidden = !loading;
   refreshBtn.disabled = loading;
@@ -100,6 +125,7 @@ function clearData() {
   tableWrap.hidden = false;
   setLoading(false);
   setAppError('');
+  setAppNotice('');
 }
 
 function makeCell(text, className) {
@@ -253,6 +279,8 @@ function handleAuthError(message) {
     state.controller.abort();
     state.controller = null;
   }
+  resetReleaseConfirm();
+  releaseEmail.value = '';
   state.token = '';
   state.data = null;
   state.expanded.clear();
@@ -276,6 +304,7 @@ async function loadData() {
   state.controller = controller;
   setLoading(true);
   setAppError('');
+  setAppNotice('');
 
   const params = new URLSearchParams();
   const q = searchInput.value.trim();
@@ -322,6 +351,53 @@ async function loadData() {
   }
 }
 
+async function submitRelease(email) {
+  releaseBtn.disabled = true;
+  setAppError('');
+  setAppNotice('');
+  try {
+    const response = await fetch(RELEASE_URL, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${state.token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ email }),
+      cache: 'no-store',
+    });
+    if (!response.ok) {
+      if (response.status === 401) {
+        handleAuthError('管理员令牌无效');
+        return;
+      }
+      if (response.status === 503) {
+        handleAuthError('后台未启用，请在服务端设置 LICENSE_ADMIN_TOKEN');
+        return;
+      }
+      const detail = await readErrorMessage(response);
+      setAppError(`操作失败（HTTP ${response.status}）：${detail}`);
+      return;
+    }
+    const result = await response.json();
+    const released =
+      result && typeof result.released === 'number' && Number.isFinite(result.released)
+        ? result.released
+        : 0;
+    const notice = `已解除该邮箱下 ${released} 台设备的绑定`;
+    await loadData();
+    if (state.token !== '') {
+      setAppNotice(notice);
+      releaseEmail.value = '';
+    }
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    setAppError(`操作失败：${message}`);
+  } finally {
+    releaseBtn.disabled = false;
+    resetReleaseConfirm();
+  }
+}
+
 function attemptLogin() {
   const value = tokenInput.value.trim();
   if (value === '') {
@@ -352,6 +428,8 @@ function logout() {
     clearTimeout(state.debounceTimer);
     state.debounceTimer = null;
   }
+  resetReleaseConfirm();
+  releaseEmail.value = '';
   state.token = '';
   state.data = null;
   state.expanded.clear();
@@ -400,6 +478,32 @@ searchInput.addEventListener('keydown', (event) => {
 });
 statusFilter.addEventListener('change', () => {
   void loadData();
+});
+
+releaseBtn.addEventListener('click', () => {
+  if (releaseBtn.disabled) return;
+  const email = releaseEmail.value.trim();
+  if (email === '') {
+    setAppError('请输入要解除设备绑定的邮箱');
+    releaseEmail.focus();
+    return;
+  }
+  if (state.releaseConfirmTimer === null) {
+    releaseBtn.textContent = '确认解除绑定';
+    releaseBtn.classList.add('btn-confirm');
+    state.releaseConfirmTimer = setTimeout(() => {
+      resetReleaseConfirm();
+    }, RELEASE_CONFIRM_MS);
+    return;
+  }
+  resetReleaseConfirm();
+  void submitRelease(email);
+});
+releaseEmail.addEventListener('keydown', (event) => {
+  if (event.key === 'Enter') {
+    event.preventDefault();
+    releaseBtn.click();
+  }
 });
 
 function init() {

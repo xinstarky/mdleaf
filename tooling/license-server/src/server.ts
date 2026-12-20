@@ -39,6 +39,7 @@ const MAX_BODY_BYTES: number = 64 * 1024;
 const MAX_DEVICE_ID_LENGTH: number = 128;
 const MAX_DEVICE_NAME_LENGTH: number = 128;
 const MAX_ADMIN_QUERY_LENGTH: number = 200;
+const ADMIN_RELEASE_PATH: string = '/api/admin/release';
 
 const CORS_METHODS: string = 'GET, POST, OPTIONS';
 const CORS_ALLOW_HEADERS: string = 'Content-Type';
@@ -169,7 +170,7 @@ export interface LicenseServerOptions {
   tokenTtlMs?: number | undefined;
   /** 允许跨源访问的来源白名单；省略或包含 `*` 表示允许全部来源（默认）。 */
   corsOrigins?: readonly string[] | undefined;
-  /** 管理后台只读接口的管理员令牌；省略或去空白后为空时后台接口禁用。 */
+  /** 管理后台接口（查询与解除设备绑定）的管理员令牌；省略或去空白后为空时后台接口禁用。 */
   adminToken?: string | undefined;
 }
 
@@ -345,6 +346,23 @@ function parseSimpleRequest(body: Record<string, unknown>): ParseResult<ParsedSi
 type LicenseLookup =
   | { ok: true; license: LicenseRecord }
   | { ok: false; status: number; code: string; message: string };
+
+interface ParsedAdminReleaseRequest {
+  email: string;
+}
+
+function parseAdminReleaseRequest(
+  body: Record<string, unknown>,
+): ParseResult<ParsedAdminReleaseRequest> {
+  if (!isNonEmptyString(body.email)) {
+    return { ok: false, message: '缺少或无效的 email' };
+  }
+  const email = normalizeEmail(body.email);
+  if (!isValidEmail(email)) {
+    return { ok: false, message: 'email 格式不正确' };
+  }
+  return { ok: true, value: { email } };
+}
 
 function lookupLicense(store: LicenseStore, email: string, normalizedKey: string): LicenseLookup {
   const license = store.findLicenseByKeyHash(hashLicenseKey(normalizedKey));
@@ -542,12 +560,12 @@ export async function createServer(options: LicenseServerOptions): Promise<Licen
     sendJson(res, 200, { released: true });
   };
 
-  const handleAdminApi = (
+  const handleAdminApi = async (
     req: IncomingMessage,
     res: ServerResponse,
     requestUrl: URL,
     method: string,
-  ): void => {
+  ): Promise<void> => {
     const timestamp = now();
     // 限速先于鉴权判定：即使令牌错误或缺失也会消耗配额，防止暴力猜测
     if (!adminLimiter.allow(clientIp(req, trustProxy), timestamp)) {
@@ -562,6 +580,30 @@ export async function createServer(options: LicenseServerOptions): Promise<Licen
     if (provided === null || !safeTokenEqual(provided, adminToken)) {
       res.setHeader('WWW-Authenticate', 'Bearer');
       sendError(res, 401, 'unauthorized', '缺少或无效的管理员令牌');
+      return;
+    }
+    if (requestUrl.pathname === ADMIN_RELEASE_PATH) {
+      if (method !== 'POST') {
+        sendError(res, 405, 'method_not_allowed', '请求方法不支持');
+        return;
+      }
+      const parsedBody = await readJsonBody(req);
+      if (!parsedBody.ok) {
+        sendError(res, 400, parsedBody.code, parsedBody.message);
+        return;
+      }
+      const parsed = parseAdminReleaseRequest(parsedBody.body);
+      if (!parsed.ok) {
+        sendError(res, 400, 'invalid_request', parsed.message);
+        return;
+      }
+      const { email } = parsed.value;
+      if (store.listLicenses({ email }).length === 0) {
+        sendError(res, 404, 'not_found', '该邮箱没有授权记录');
+        return;
+      }
+      const deviceIds = store.releaseDevices({ email, all: true, now: timestamp });
+      sendJson(res, 200, { email, released: deviceIds.length, deviceIds });
       return;
     }
     if (requestUrl.pathname !== '/api/admin/licenses') {
@@ -699,7 +741,7 @@ export async function createServer(options: LicenseServerOptions): Promise<Licen
 
     const run = async (): Promise<void> => {
       if (pathname === '/api/admin' || pathname.startsWith('/api/admin/')) {
-        handleAdminApi(req, res, requestUrl, method);
+        await handleAdminApi(req, res, requestUrl, method);
         return;
       }
       if (pathname === '/admin' || pathname.startsWith('/admin/')) {
