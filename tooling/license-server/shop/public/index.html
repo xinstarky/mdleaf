@@ -14,11 +14,11 @@
       <div class="topbar-inner">
         <div>
           <h1>Mdleaf 授权商店</h1>
-          <p class="subtitle">邮箱 + 密码注册 / 登录 · 购买（模拟支付）· 自动发码 · 复制授权码</p>
+          <p class="subtitle">邮箱验证码注册 / 登录 · 购买 · 自动发码 · 复制授权码</p>
         </div>
         <div class="badges">
           <span class="pill">正式授权码</span>
-          <span class="pill pill-warn">模拟支付（不产生真实扣款）</span>
+          <span id="payment-pill" class="pill pill-warn">模拟支付（不产生真实扣款）</span>
         </div>
       </div>
     </header>
@@ -42,7 +42,7 @@
             <li>在 Mdleaf 桌面端激活后签发 30 天有效授权令牌，联网校验自动续期</li>
           </ul>
         </div>
-        <p class="hero-note">
+        <p id="hero-note" class="hero-note">
           购买后自动签发正式授权码，请在 Mdleaf 桌面端「设置 → 许可」输入购买邮箱与授权码完成激活；当前为模拟支付内测阶段，不产生真实扣款。
         </p>
       </section>
@@ -77,6 +77,17 @@
           >
             登录
           </button>
+          <button
+            id="tab-reset"
+            class="auth-tab"
+            type="button"
+            role="tab"
+            aria-selected="false"
+            aria-controls="auth-form"
+            tabindex="-1"
+          >
+            找回密码
+          </button>
         </div>
         <form id="auth-form" class="auth-form" novalidate>
           <div class="field">
@@ -101,8 +112,24 @@
               placeholder="再次输入邮箱"
             />
           </div>
+          <div id="code-field" class="field" hidden>
+            <label for="code-input">邮箱验证码</label>
+            <div class="inline-row">
+              <input
+                id="code-input"
+                type="text"
+                inputmode="numeric"
+                autocomplete="one-time-code"
+                maxlength="6"
+                spellcheck="false"
+                placeholder="6 位数字验证码"
+              />
+              <button id="send-code-btn" class="btn" type="button">发送验证码</button>
+            </div>
+            <p id="code-hint" class="hint" hidden>验证码已发送，请查收邮箱（含垃圾邮件），10 分钟内有效。</p>
+          </div>
           <div class="field">
-            <label for="password-input">密码</label>
+            <label id="password-label" for="password-input">密码</label>
             <input
               id="password-input"
               type="password"
@@ -123,9 +150,14 @@
               placeholder="再次输入密码"
             />
           </div>
-          <p id="auth-hint-register" class="hint">密码 8–128 位；请输入两次确保一致</p>
+          <p id="auth-hint-register" class="hint">
+            请输入邮箱验证码并设置 8–128 位密码（两次输入需一致）
+          </p>
           <p id="auth-hint-login" class="hint" hidden>
-            已有账号请输入邮箱和密码；老账号首次登录时会以此密码作为账号密码
+            已有账号请输入邮箱和密码；忘记密码请切换到「找回密码」
+          </p>
+          <p id="auth-hint-reset" class="hint" hidden>
+            通过邮箱验证码验证身份后设置新密码；重置成功后请重新登录
           </p>
           <button id="auth-submit-btn" class="btn btn-primary auth-submit" type="submit">
             注册并登录
@@ -148,7 +180,7 @@
             <section class="card" aria-labelledby="purchase-title">
               <div class="card-head">
                 <h2 id="purchase-title">购买授权</h2>
-                <p class="card-desc">
+                <p id="purchase-desc" class="card-desc">
                   创建订单后点击「模拟支付并获取授权码」，授权码会自动签发到正式授权库，随后在 Mdleaf
                   桌面端「设置 → 许可」完成激活。
                 </p>
@@ -168,7 +200,7 @@
             <section class="card" aria-labelledby="orders-title">
               <div class="card-head">
                 <h2 id="orders-title">我的订单</h2>
-                <p class="card-desc">按创建时间倒序显示；待支付订单可继续模拟支付。</p>
+                <p id="orders-desc" class="card-desc">按创建时间倒序显示；待支付订单可继续模拟支付。</p>
               </div>
               <div id="orders-loading" class="state-box" role="status" hidden>正在加载订单…</div>
               <div id="orders-empty" class="state-box" hidden>

@@ -2,6 +2,7 @@ import {
   createCipheriv,
   createDecipheriv,
   createHash,
+  createHmac,
   randomBytes,
   randomInt,
   timingSafeEqual,
@@ -20,6 +21,7 @@ import { fileURLToPath } from 'node:url';
 import { isDirectRun } from '../src/direct-run.ts';
 import { generateLicenseKey, hashLicenseKey, isValidEmail, normalizeEmail } from '../src/keys.ts';
 import { type DeviceRecord, LicenseStore, MAX_DEVICES } from '../src/store.ts';
+import { createSmtpMailer, type SendMail, type SmtpConfig } from './mail.ts';
 import { hashPasswordAsync, isValidPassword, verifyPasswordAsync } from './password.ts';
 
 const DEFAULT_HOST: string = '127.0.0.1';
@@ -40,6 +42,19 @@ const MAX_ADMIN_QUERY_LENGTH: number = 200;
 const DEFAULT_SESSION_RATE_LIMIT_MAX: number = 20;
 const DEFAULT_API_RATE_LIMIT_MAX: number = 120;
 const DEFAULT_RATE_LIMIT_WINDOW_MS: number = 60_000;
+const DEFAULT_EMAIL_CODE_TTL_MS: number = 10 * 60_000;
+const DEFAULT_EMAIL_CODE_COOLDOWN_MS: number = 60_000;
+const DEFAULT_EMAIL_CODE_HOURLY_MAX: number = 5;
+const MAX_EMAIL_CODE_ATTEMPTS: number = 5;
+const DEFAULT_PAYMENT_WEBHOOK_TOLERANCE_MS: number = 5 * 60_000;
+const DEFAULT_AUDIT_RETENTION_DAYS: number = 90;
+const MIN_PAYMENT_WEBHOOK_SECRET_LENGTH: number = 16;
+const EMAIL_CODE_PATTERN: RegExp = /^\d{6}$/u;
+const AUTH_PATHS: ReadonlySet<string> = new Set([
+  '/shop/api/session',
+  '/shop/api/email/send-code',
+  '/shop/api/password/reset',
+]);
 
 const SHOP_CSP: string =
   "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
@@ -88,8 +103,35 @@ CREATE TABLE IF NOT EXISTS shop_orders (
   license_id TEXT,
   license_key_cipher TEXT
 );
+CREATE TABLE IF NOT EXISTS shop_email_codes (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  email TEXT NOT NULL,
+  purpose TEXT NOT NULL,
+  code_hash TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  expires_at TEXT NOT NULL,
+  attempts INTEGER NOT NULL DEFAULT 0,
+  consumed_at TEXT
+);
+CREATE TABLE IF NOT EXISTS shop_payment_events (
+  event_id TEXT PRIMARY KEY,
+  order_no TEXT NOT NULL,
+  transaction_id TEXT,
+  amount_cents INTEGER NOT NULL,
+  processed_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS shop_audit_logs (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  created_at TEXT NOT NULL,
+  action TEXT NOT NULL,
+  email TEXT,
+  ip TEXT,
+  detail TEXT
+);
 CREATE INDEX IF NOT EXISTS idx_shop_orders_customer ON shop_orders(customer_id);
 CREATE INDEX IF NOT EXISTS idx_shop_sessions_expires ON shop_sessions(expires_at);
+CREATE INDEX IF NOT EXISTS idx_shop_email_codes_lookup ON shop_email_codes(email, purpose, id);
+CREATE INDEX IF NOT EXISTS idx_shop_audit_created ON shop_audit_logs(created_at);
 `;
 
 const ORDER_NO_ALPHABET: string = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
@@ -129,6 +171,24 @@ export interface ShopServerOptions {
   apiRateLimitMax?: number;
   /** 其他公开 API 限速窗口（毫秒，默认 60000）。 */
   apiRateLimitWindowMs?: number;
+  /** 发送验证码/通知邮件的函数；未提供时发送验证码接口返回 503 email_not_configured。 */
+  sendMail?: SendMail;
+  /** 注册是否必须邮箱验证码，默认 true。 */
+  emailVerificationRequired?: boolean;
+  /** 验证码有效期（毫秒，默认 600000）。 */
+  emailCodeTtlMs?: number;
+  /** 同一邮箱同一用途重发验证码冷却（毫秒，默认 60000；0 表示不限制）。 */
+  emailCodeCooldownMs?: number;
+  /** 同一邮箱每小时最多发送验证码次数（默认 5；0 表示不限制）。 */
+  emailCodeHourlyMax?: number;
+  /** 支付模式：mock（模拟支付）或 webhook（真实支付回调，另需 paymentWebhookSecret）。 */
+  paymentMode?: 'mock' | 'webhook';
+  /** 支付回调 HMAC 密钥（至少 16 字符）；未配置时支付回调接口禁用。 */
+  paymentWebhookSecret?: string;
+  /** 支付回调时间戳容忍窗口（毫秒，默认 300000）。 */
+  paymentWebhookToleranceMs?: number;
+  /** 审计日志保留天数（默认 90；0 表示不自动清理）。 */
+  auditRetentionDays?: number;
 }
 
 export interface ShopServerHandle {
@@ -154,6 +214,15 @@ export interface ShopEnvConfig {
   sessionRateLimitWindowMs: number;
   apiRateLimitMax: number;
   apiRateLimitWindowMs: number;
+  emailVerificationRequired: boolean;
+  emailCodeTtlMs: number;
+  emailCodeCooldownMs: number;
+  emailCodeHourlyMax: number;
+  smtp: SmtpConfig | null;
+  paymentMode: 'mock' | 'webhook';
+  paymentWebhookSecret: string;
+  paymentWebhookToleranceMs: number;
+  auditRetentionDays: number;
 }
 
 interface ShopCustomerRow {
@@ -230,7 +299,9 @@ function applySecurityHeaders(res: ServerResponse): void {
   res.setHeader('Content-Security-Policy', SHOP_CSP);
 }
 
-async function readJsonBody(req: IncomingMessage): Promise<JsonBodyResult> {
+type RawBodyResult = { ok: true; text: string } | { ok: false; code: string; message: string };
+
+async function readRawBody(req: IncomingMessage): Promise<RawBodyResult> {
   const rawContentType = req.headers['content-type'];
   const mediaType =
     typeof rawContentType === 'string'
@@ -253,13 +324,19 @@ async function readJsonBody(req: IncomingMessage): Promise<JsonBodyResult> {
   } catch {
     return { ok: false, code: 'invalid_request', message: '读取请求体失败' };
   }
-  const text = Buffer.concat(chunks).toString('utf8').trim();
-  if (text.length === 0) {
+  const text = Buffer.concat(chunks).toString('utf8');
+  if (text.trim().length === 0) {
     return { ok: false, code: 'invalid_request', message: '请求体不能为空' };
   }
+  return { ok: true, text };
+}
+
+async function readJsonBody(req: IncomingMessage): Promise<JsonBodyResult> {
+  const raw = await readRawBody(req);
+  if (!raw.ok) return raw;
   let parsed: unknown;
   try {
-    parsed = JSON.parse(text);
+    parsed = JSON.parse(raw.text);
   } catch {
     return { ok: false, code: 'invalid_request', message: '请求体不是合法的 JSON' };
   }
@@ -566,6 +643,42 @@ export async function createShopServer(options: ShopServerOptions): Promise<Shop
     options.sessionRateLimitWindowMs ?? DEFAULT_RATE_LIMIT_WINDOW_MS,
   );
   const trustProxy = options.trustProxy === true;
+  const sendMail = options.sendMail;
+  const emailVerificationRequired = options.emailVerificationRequired !== false;
+  const emailCodeTtlMs = options.emailCodeTtlMs ?? DEFAULT_EMAIL_CODE_TTL_MS;
+  const emailCodeCooldownMs = options.emailCodeCooldownMs ?? DEFAULT_EMAIL_CODE_COOLDOWN_MS;
+  const emailCodeHourlyMax = options.emailCodeHourlyMax ?? DEFAULT_EMAIL_CODE_HOURLY_MAX;
+  const paymentMode = options.paymentMode ?? 'mock';
+  if (paymentMode !== 'mock' && paymentMode !== 'webhook') {
+    throw new Error(`paymentMode 无效：${String(paymentMode)}（仅支持 mock / webhook）`);
+  }
+  const paymentWebhookSecret = (options.paymentWebhookSecret ?? '').trim();
+  if (
+    paymentMode === 'webhook' &&
+    paymentWebhookSecret.length < MIN_PAYMENT_WEBHOOK_SECRET_LENGTH
+  ) {
+    throw new Error(
+      `SHOP_PAYMENT_WEBHOOK_SECRET 无效：webhook 模式至少需要 ${MIN_PAYMENT_WEBHOOK_SECRET_LENGTH} 个字符`,
+    );
+  }
+  const paymentWebhookToleranceMs =
+    options.paymentWebhookToleranceMs ?? DEFAULT_PAYMENT_WEBHOOK_TOLERANCE_MS;
+  const auditRetentionDays = options.auditRetentionDays ?? DEFAULT_AUDIT_RETENTION_DAYS;
+  if (!Number.isInteger(emailCodeTtlMs) || emailCodeTtlMs <= 0) {
+    throw new Error('emailCodeTtlMs 无效（应为正整数）');
+  }
+  if (!Number.isInteger(emailCodeCooldownMs) || emailCodeCooldownMs < 0) {
+    throw new Error('emailCodeCooldownMs 无效（应为非负整数）');
+  }
+  if (!Number.isInteger(emailCodeHourlyMax) || emailCodeHourlyMax < 0) {
+    throw new Error('emailCodeHourlyMax 无效（应为非负整数）');
+  }
+  if (!Number.isInteger(paymentWebhookToleranceMs) || paymentWebhookToleranceMs <= 0) {
+    throw new Error('paymentWebhookToleranceMs 无效（应为正整数）');
+  }
+  if (!Number.isInteger(auditRetentionDays) || auditRetentionDays < 0) {
+    throw new Error('auditRetentionDays 无效（应为非负整数）');
+  }
   // 不存在邮箱的登录也执行一次等价 scrypt，避免用响应耗时枚举已注册邮箱
   let dummyPasswordHashPromise: Promise<string> | null = null;
   const dummyPasswordHash = (): Promise<string> => {
@@ -591,6 +704,175 @@ export async function createShopServer(options: ShopServerOptions): Promise<Shop
     shopDb.exec('ALTER TABLE shop_customers ADD COLUMN password_hash TEXT');
   }
   const licenseStore = new LicenseStore(options.licenseDbPath);
+
+  const findCustomerByEmail = (email: string): ShopCustomerRow | undefined =>
+    shopDb
+      .prepare('SELECT id, email, created_at, password_hash FROM shop_customers WHERE email = ?')
+      .get(email) as ShopCustomerRow | undefined;
+
+  const findOrderByOrderNo = (orderNo: string): ShopOrderRow | undefined =>
+    shopDb.prepare('SELECT * FROM shop_orders WHERE order_no = ?').get(orderNo) as
+      | ShopOrderRow
+      | undefined;
+
+  /** 写入审计日志（不记录密码、验证码、授权码明文与令牌）；按保留天数机会式清理旧记录。 */
+  const audit = (
+    action: string,
+    email: string | null,
+    ip: string | null,
+    detail: string | null = null,
+  ): void => {
+    try {
+      const timestamp = now();
+      const createdAt = new Date(timestamp).toISOString();
+      shopDb
+        .prepare(
+          'INSERT INTO shop_audit_logs (created_at, action, email, ip, detail) VALUES (?, ?, ?, ?, ?)',
+        )
+        .run(createdAt, action, email, ip, detail === null ? null : detail.slice(0, 500));
+      if (auditRetentionDays > 0) {
+        const cutoff = new Date(timestamp - auditRetentionDays * 86_400_000).toISOString();
+        shopDb.prepare('DELETE FROM shop_audit_logs WHERE created_at < ?').run(cutoff);
+      }
+    } catch (error) {
+      console.error(
+        '[shop] 写入审计日志失败:',
+        error instanceof Error ? error.message : String(error),
+      );
+    }
+  };
+
+  const hashEmailCode = (email: string, purpose: 'register' | 'reset', code: string): Buffer =>
+    createHash('sha256')
+      .update(`mdleaf-shop-code-v1:${secret}:${purpose}:${email}:${code}`, 'utf8')
+      .digest();
+
+  const issueEmailCode = (
+    email: string,
+    purpose: 'register' | 'reset',
+  ): { ok: true; code: string } | { ok: false } => {
+    const timestamp = now();
+    const createdAt = new Date(timestamp).toISOString();
+    const latest = shopDb
+      .prepare(
+        'SELECT created_at FROM shop_email_codes WHERE email = ? AND purpose = ? ORDER BY id DESC LIMIT 1',
+      )
+      .get(email, purpose) as { created_at: string } | undefined;
+    if (latest !== undefined && emailCodeCooldownMs > 0) {
+      const lastMs = Date.parse(latest.created_at);
+      if (Number.isFinite(lastMs) && timestamp - lastMs < emailCodeCooldownMs) {
+        return { ok: false };
+      }
+    }
+    if (emailCodeHourlyMax > 0) {
+      const windowStart = new Date(timestamp - 3_600_000).toISOString();
+      const row = shopDb
+        .prepare(
+          'SELECT COUNT(*) AS count FROM shop_email_codes WHERE email = ? AND purpose = ? AND created_at > ?',
+        )
+        .get(email, purpose, windowStart) as { count: number } | undefined;
+      if (Number(row?.count ?? 0) >= emailCodeHourlyMax) return { ok: false };
+    }
+    const code = randomInt(0, 1_000_000).toString().padStart(6, '0');
+    // 旧验证码立即作废，但保留记录用于重发冷却与每小时上限统计
+    shopDb
+      .prepare(
+        'UPDATE shop_email_codes SET consumed_at = ? WHERE email = ? AND purpose = ? AND consumed_at IS NULL',
+      )
+      .run(createdAt, email, purpose);
+    shopDb
+      .prepare(
+        'INSERT INTO shop_email_codes (email, purpose, code_hash, created_at, expires_at, attempts, consumed_at) VALUES (?, ?, ?, ?, ?, 0, NULL)',
+      )
+      .run(
+        email,
+        purpose,
+        hashEmailCode(email, purpose, code).toString('hex'),
+        createdAt,
+        new Date(timestamp + emailCodeTtlMs).toISOString(),
+      );
+    return { ok: true, code };
+  };
+
+  const verifyEmailCode = (
+    email: string,
+    purpose: 'register' | 'reset',
+    rawCode: unknown,
+  ): boolean => {
+    if (typeof rawCode !== 'string') return false;
+    const code = rawCode.trim();
+    if (!EMAIL_CODE_PATTERN.test(code)) return false;
+    const timestamp = now();
+    const nowIso = new Date(timestamp).toISOString();
+    const row = shopDb
+      .prepare(
+        'SELECT id, code_hash, expires_at, attempts FROM shop_email_codes WHERE email = ? AND purpose = ? AND consumed_at IS NULL ORDER BY id DESC LIMIT 1',
+      )
+      .get(email, purpose) as
+      | { id: number; code_hash: string; expires_at: string; attempts: number }
+      | undefined;
+    if (row === undefined) return false;
+    if (row.expires_at <= nowIso) return false;
+    if (row.attempts >= MAX_EMAIL_CODE_ATTEMPTS) {
+      shopDb
+        .prepare('UPDATE shop_email_codes SET consumed_at = ? WHERE id = ?')
+        .run(nowIso, row.id);
+      return false;
+    }
+    const expected = Buffer.from(row.code_hash, 'hex');
+    const actual = hashEmailCode(email, purpose, code);
+    const matched = expected.length === actual.length && timingSafeEqual(expected, actual);
+    if (!matched) {
+      shopDb
+        .prepare('UPDATE shop_email_codes SET attempts = attempts + 1 WHERE id = ?')
+        .run(row.id);
+      return false;
+    }
+    const consumed = shopDb
+      .prepare('UPDATE shop_email_codes SET consumed_at = ? WHERE id = ? AND consumed_at IS NULL')
+      .run(nowIso, row.id);
+    return Number(consumed.changes) > 0;
+  };
+
+  /** 将 pending 订单置为已支付并签发授权；返回最新订单行。 */
+  const markOrderPaid = (
+    order: ShopOrderRow,
+    channel: 'mock' | 'webhook',
+    ip: string | null,
+    detail: string,
+  ): ShopOrderRow => {
+    const plaintextKey = generateLicenseKey();
+    const keyHash = hashLicenseKey(plaintextKey);
+    const timestamp = now();
+    const license = licenseStore.issueLicense({
+      email: order.email,
+      keyHash,
+      note: order.order_no,
+      now: timestamp,
+    });
+    const cipher = encryptLicenseKey(encryptionKey, plaintextKey);
+    const paidAt = new Date(timestamp).toISOString();
+    const result = shopDb
+      .prepare(
+        "UPDATE shop_orders SET status = 'paid', paid_at = ?, license_id = ?, license_key_cipher = ? WHERE id = ? AND status = 'pending'",
+      )
+      .run(paidAt, license.id, cipher, order.id);
+    if (Number(result.changes) === 0) {
+      const fresh = shopDb.prepare('SELECT * FROM shop_orders WHERE id = ?').get(order.id) as
+        | ShopOrderRow
+        | undefined;
+      if (fresh?.status !== 'paid') throw new Error('更新订单状态失败');
+      return fresh;
+    }
+    audit(`order.${channel}_paid`, order.email, ip, `${order.order_no} ${detail}`);
+    return {
+      ...order,
+      status: 'paid',
+      paid_at: paidAt,
+      license_id: license.id,
+      license_key_cipher: cipher,
+    };
+  };
 
   const sessionCookie = (token: string): string => {
     const parts = [
@@ -692,7 +974,11 @@ export async function createShopServer(options: ShopServerOptions): Promise<Shop
       .get(orderNo, customerId) as ShopOrderRow | undefined;
   };
 
-  const handleSessionCreate = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
+  const handleSessionCreate = async (
+    req: IncomingMessage,
+    res: ServerResponse,
+    ip: string,
+  ): Promise<void> => {
     const parsedBody = await readJsonBody(req);
     if (!parsedBody.ok) {
       sendError(res, 400, parsedBody.code, parsedBody.message);
@@ -717,11 +1003,6 @@ export async function createShopServer(options: ShopServerOptions): Promise<Shop
     const nowMs = now();
     const nowIso = new Date(nowMs).toISOString();
 
-    const findCustomerByEmail = (): ShopCustomerRow | undefined =>
-      shopDb
-        .prepare('SELECT id, email, created_at, password_hash FROM shop_customers WHERE email = ?')
-        .get(email) as ShopCustomerRow | undefined;
-
     const createSession = (customer: { id: string; email: string; created_at: string }): void => {
       const token = randomBytes(32).toString('base64url');
       const tokenHash = hashSessionToken(token);
@@ -736,8 +1017,13 @@ export async function createShopServer(options: ShopServerOptions): Promise<Shop
     };
 
     if (mode === 'register') {
-      if (findCustomerByEmail()) {
+      if (findCustomerByEmail(email) !== undefined) {
         sendError(res, 409, 'email_taken', '该邮箱已注册，请直接登录');
+        return;
+      }
+      if (emailVerificationRequired && !verifyEmailCode(email, 'register', body.code)) {
+        audit('auth.register_code_invalid', email, ip, null);
+        sendError(res, 400, 'invalid_code', '邮箱验证码无效或已过期');
         return;
       }
       const id = `cus_${randomBytes(8).toString('hex')}`;
@@ -750,12 +1036,13 @@ export async function createShopServer(options: ShopServerOptions): Promise<Shop
           .run(id, email, nowIso, passwordHash);
       } catch {
         // 并发注册同一邮箱：不覆盖已有记录，返回已注册
-        if (findCustomerByEmail()) {
+        if (findCustomerByEmail(email) !== undefined) {
           sendError(res, 409, 'email_taken', '该邮箱已注册，请直接登录');
           return;
         }
         throw new Error('无法创建账号');
       }
+      audit('auth.register', email, ip, null);
       const customer = { id, email, created_at: nowIso };
       createSession(customer);
       sendJson(res, 200, {
@@ -767,53 +1054,161 @@ export async function createShopServer(options: ShopServerOptions): Promise<Shop
       return;
     }
 
-    const customer = findCustomerByEmail();
-    if (!customer) {
+    const customer = findCustomerByEmail(email);
+    if (customer === undefined) {
       // 不区分“邮箱不存在”与“密码错误”，避免账号枚举；同时做一次等价哈希抹平耗时差异
       await verifyPasswordAsync(password, await dummyPasswordHash());
+      audit('auth.login_failed', email, ip, 'unknown_email');
       sendError(res, 401, 'invalid_credentials', '邮箱或密码不正确');
       return;
     }
-    let passwordSet = false;
     if (customer.password_hash === null) {
-      // 旧免密账号迁移：首次登录时以本次密码作为账号密码
-      const passwordHash = await hashPasswordAsync(password);
-      const result = shopDb
-        .prepare(
-          'UPDATE shop_customers SET password_hash = ? WHERE id = ? AND password_hash IS NULL',
-        )
-        .run(passwordHash, customer.id);
-      if (Number(result.changes) > 0) {
-        passwordSet = true;
-      } else {
-        // 并发已被设置：重新校验本次密码
-        const fresh = shopDb
-          .prepare('SELECT id, email, created_at, password_hash FROM shop_customers WHERE id = ?')
-          .get(customer.id) as ShopCustomerRow | undefined;
-        if (
-          !fresh ||
-          fresh.password_hash === null ||
-          !(await verifyPasswordAsync(password, fresh.password_hash))
-        ) {
-          sendError(res, 401, 'invalid_credentials', '邮箱或密码不正确');
-          return;
-        }
-      }
-    } else if (!(await verifyPasswordAsync(password, customer.password_hash))) {
+      // 历史免密账号不再允许任意首次登录者直接设置密码，必须通过邮箱验证码重置
+      audit('auth.login_blocked_legacy', email, ip, null);
+      sendError(
+        res,
+        403,
+        'password_setup_required',
+        '该账号尚未设置密码，请使用“找回密码”通过邮箱验证码设置密码',
+      );
+      return;
+    }
+    if (!(await verifyPasswordAsync(password, customer.password_hash))) {
+      audit('auth.login_failed', email, ip, 'wrong_password');
       sendError(res, 401, 'invalid_credentials', '邮箱或密码不正确');
       return;
     }
+    audit('auth.login_ok', email, ip, null);
     createSession(customer);
     sendJson(res, 200, {
       ok: true,
       mode: 'login',
       registered: false,
-      passwordSet,
+      passwordSet: false,
       customer: { email: customer.email, createdAt: customer.created_at },
     });
   };
 
+  const handleSendCode = async (
+    req: IncomingMessage,
+    res: ServerResponse,
+    ip: string,
+  ): Promise<void> => {
+    const parsedBody = await readJsonBody(req);
+    if (!parsedBody.ok) {
+      sendError(res, 400, parsedBody.code, parsedBody.message);
+      return;
+    }
+    const purpose = parsedBody.body.purpose;
+    if (purpose !== 'register' && purpose !== 'reset') {
+      sendError(res, 400, 'invalid_request', 'purpose 必须为 register 或 reset');
+      return;
+    }
+    if (!isValidShopEmail(parsedBody.body.email)) {
+      sendError(res, 400, 'invalid_request', '邮箱格式不正确');
+      return;
+    }
+    const email = normalizeEmail(parsedBody.body.email);
+    if (sendMail === undefined) {
+      // 统一先检查邮件通道，避免未配置 SMTP 时通过 503 与 200 的差异枚举邮箱是否已注册
+      sendError(res, 503, 'email_not_configured', '邮箱服务未配置，暂时无法发送验证码');
+      return;
+    }
+    const customer = findCustomerByEmail(email);
+    if (purpose === 'register' && customer !== undefined) {
+      sendError(res, 409, 'email_taken', '该邮箱已注册，请直接登录');
+      return;
+    }
+    if (purpose === 'reset' && customer === undefined) {
+      // 不向调用方暴露邮箱是否已注册；不存在的账号不发送验证码
+      sendJson(res, 200, { ok: true, expiresInSeconds: Math.floor(emailCodeTtlMs / 1000) });
+      return;
+    }
+    const issued = issueEmailCode(email, purpose);
+    if (!issued.ok) {
+      audit('email.code_rate_limited', email, ip, purpose);
+      sendError(res, 429, 'code_rate_limited', '验证码发送过于频繁，请稍后重试');
+      return;
+    }
+    const minutes = Math.max(1, Math.round(emailCodeTtlMs / 60_000));
+    const purposeLabel = purpose === 'register' ? '注册账号' : '重置密码';
+    try {
+      await sendMail({
+        to: email,
+        subject: 'Mdleaf 商店邮箱验证码',
+        text: [
+          `你的 Mdleaf 商店验证码用于${purposeLabel}：${issued.code}`,
+          `验证码 ${minutes} 分钟内有效，只能使用一次。`,
+          '如果这不是你本人的操作，请忽略本邮件。',
+        ].join('\n'),
+      });
+    } catch (error) {
+      shopDb
+        .prepare(
+          'DELETE FROM shop_email_codes WHERE email = ? AND purpose = ? AND consumed_at IS NULL',
+        )
+        .run(email, purpose);
+      console.error(
+        '[shop] 发送验证码邮件失败:',
+        error instanceof Error ? error.message : String(error),
+      );
+      audit('email.send_failed', email, ip, purpose);
+      sendError(res, 502, 'mail_failed', '验证码邮件发送失败，请稍后重试');
+      return;
+    }
+    audit('email.code_sent', email, ip, purpose);
+    sendJson(res, 200, { ok: true, expiresInSeconds: Math.floor(emailCodeTtlMs / 1000) });
+  };
+
+  const handlePasswordReset = async (
+    req: IncomingMessage,
+    res: ServerResponse,
+    ip: string,
+  ): Promise<void> => {
+    const parsedBody = await readJsonBody(req);
+    if (!parsedBody.ok) {
+      sendError(res, 400, parsedBody.code, parsedBody.message);
+      return;
+    }
+    const body = parsedBody.body;
+    if (!isValidPassword(body.password)) {
+      sendError(res, 400, 'invalid_request', '密码长度需为 8–128 个字符');
+      return;
+    }
+    if (!isValidShopEmail(body.email)) {
+      sendError(res, 400, 'invalid_request', '邮箱格式不正确');
+      return;
+    }
+    if (typeof body.code !== 'string' || body.code.trim() === '') {
+      sendError(res, 400, 'invalid_request', '请输入邮箱验证码');
+      return;
+    }
+    const email = normalizeEmail(body.email);
+    const customer = findCustomerByEmail(email);
+    if (customer === undefined || !verifyEmailCode(email, 'reset', body.code)) {
+      audit('auth.password_reset_failed', email, ip, null);
+      sendError(res, 400, 'invalid_code', '验证码无效或已过期');
+      return;
+    }
+    const passwordHash = await hashPasswordAsync(body.password);
+    shopDb
+      .prepare('UPDATE shop_customers SET password_hash = ? WHERE id = ?')
+      .run(passwordHash, customer.id);
+    shopDb.prepare('DELETE FROM shop_sessions WHERE customer_id = ?').run(customer.id);
+    audit(
+      'auth.password_reset',
+      email,
+      ip,
+      customer.password_hash === null ? 'legacy_setup' : 'reset',
+    );
+    sendJson(res, 200, { ok: true });
+  };
+
   const handleLogout = (req: IncomingMessage, res: ServerResponse): void => {
+    const session = lookupSession(req);
+    if (session !== null) {
+      audit('auth.logout', session.customer.email, clientIp(req, trustProxy), null);
+    }
     const cookies = parseCookies(req.headers.cookie);
     const token = cookies.get(SESSION_COOKIE_NAME);
     if (typeof token === 'string' && token.length > 0) {
@@ -823,9 +1218,18 @@ export async function createShopServer(options: ShopServerOptions): Promise<Shop
     sendJson(res, 200, { ok: true });
   };
 
-  const handlePayOrder = (res: ServerResponse, session: SessionContext, orderNo: string): void => {
+  const handlePayOrder = (
+    res: ServerResponse,
+    session: SessionContext,
+    orderNo: string,
+    ip: string,
+  ): void => {
+    if (paymentMode !== 'mock') {
+      sendError(res, 403, 'mock_payment_disabled', '当前未开启模拟支付，请通过支付渠道完成支付');
+      return;
+    }
     const order = findOwnedOrder(orderNo, session.customer.id);
-    if (!order) {
+    if (order === undefined) {
       sendError(res, 404, 'not_found', '订单不存在');
       return;
     }
@@ -833,37 +1237,163 @@ export async function createShopServer(options: ShopServerOptions): Promise<Shop
       sendJson(res, 200, { order: toOrderDetail(order) });
       return;
     }
-    const plaintextKey = generateLicenseKey();
-    const keyHash = hashLicenseKey(plaintextKey);
-    const timestamp = now();
-    const license = licenseStore.issueLicense({
-      email: order.email,
-      keyHash,
-      note: order.order_no,
-      now: timestamp,
-    });
-    const cipher = encryptLicenseKey(encryptionKey, plaintextKey);
-    const paidAt = new Date(timestamp).toISOString();
-    const result = shopDb
-      .prepare(
-        "UPDATE shop_orders SET status = 'paid', paid_at = ?, license_id = ?, license_key_cipher = ? WHERE id = ? AND status = 'pending'",
-      )
-      .run(paidAt, license.id, cipher, order.id);
-    const fresh = findOwnedOrder(orderNo, session.customer.id);
-    if (!fresh) {
+    const fresh = markOrderPaid(order, 'mock', ip, 'channel=mock');
+    sendJson(res, 200, { order: toOrderDetail(fresh) });
+  };
+
+  const handlePaymentWebhook = async (
+    req: IncomingMessage,
+    res: ServerResponse,
+    ip: string,
+  ): Promise<void> => {
+    if (paymentWebhookSecret.length < MIN_PAYMENT_WEBHOOK_SECRET_LENGTH) {
+      sendError(res, 503, 'payment_not_configured', '支付回调未配置');
+      return;
+    }
+    const raw = await readRawBody(req);
+    if (!raw.ok) {
+      sendError(res, 400, raw.code, raw.message);
+      return;
+    }
+    const timestampHeader = req.headers['x-mdleaf-timestamp'];
+    const signatureHeader = req.headers['x-mdleaf-signature'];
+    if (typeof timestampHeader !== 'string' || typeof signatureHeader !== 'string') {
+      audit('payment.webhook_invalid_signature', null, ip, 'missing_headers');
+      sendError(res, 401, 'invalid_signature', '签名无效或已过期');
+      return;
+    }
+    const timestampText = timestampHeader.trim();
+    const timestampSeconds = Number(timestampText);
+    const nowMs = now();
+    if (
+      !/^\d+$/u.test(timestampText) ||
+      !Number.isSafeInteger(timestampSeconds) ||
+      timestampSeconds <= 0 ||
+      Math.abs(nowMs - timestampSeconds * 1000) > paymentWebhookToleranceMs
+    ) {
+      audit('payment.webhook_expired', null, ip, null);
+      sendError(res, 401, 'invalid_signature', '签名无效或已过期');
+      return;
+    }
+    const provided = signatureHeader
+      .trim()
+      .replace(/^sha256=/iu, '')
+      .toLowerCase();
+    if (!/^[0-9a-f]{64}$/u.test(provided)) {
+      audit('payment.webhook_invalid_signature', null, ip, 'malformed_signature');
+      sendError(res, 401, 'invalid_signature', '签名无效或已过期');
+      return;
+    }
+    const expected = createHmac('sha256', paymentWebhookSecret)
+      .update(`${timestampText}.${raw.text}`, 'utf8')
+      .digest();
+    const actual = Buffer.from(provided, 'hex');
+    if (expected.length !== actual.length || !timingSafeEqual(expected, actual)) {
+      audit('payment.webhook_invalid_signature', null, ip, 'signature_mismatch');
+      sendError(res, 401, 'invalid_signature', '签名无效或已过期');
+      return;
+    }
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(raw.text);
+    } catch {
+      sendError(res, 400, 'invalid_request', '请求体不是合法的 JSON');
+      return;
+    }
+    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+      sendError(res, 400, 'invalid_request', '请求体必须是 JSON 对象');
+      return;
+    }
+    const body = parsed as Record<string, unknown>;
+    const eventId = isNonEmptyString(body.eventId) ? body.eventId.trim() : '';
+    if (eventId === '' || eventId.length > 128) {
+      sendError(res, 400, 'invalid_request', 'eventId 无效');
+      return;
+    }
+    if (body.type !== 'payment.succeeded') {
+      sendError(res, 400, 'unsupported_event', '不支持的事件类型');
+      return;
+    }
+    const orderNo = isNonEmptyString(body.orderNo) ? body.orderNo.trim() : '';
+    if (orderNo === '' || orderNo.length > 64) {
+      sendError(res, 400, 'invalid_request', 'orderNo 无效');
+      return;
+    }
+    const amountCents = body.amountCents;
+    if (typeof amountCents !== 'number' || !Number.isInteger(amountCents) || amountCents < 0) {
+      sendError(res, 400, 'invalid_request', 'amountCents 无效');
+      return;
+    }
+    const currency = body.currency === undefined ? CURRENCY : body.currency;
+    if (currency !== CURRENCY) {
+      sendError(res, 400, 'invalid_request', '币种不支持');
+      return;
+    }
+    let transactionId: string | null = null;
+    if (body.transactionId !== undefined && body.transactionId !== null) {
+      if (
+        typeof body.transactionId !== 'string' ||
+        body.transactionId.trim() === '' ||
+        body.transactionId.trim().length > 128
+      ) {
+        sendError(res, 400, 'invalid_request', 'transactionId 无效');
+        return;
+      }
+      transactionId = body.transactionId.trim();
+    }
+    const existingEvent = shopDb
+      .prepare('SELECT event_id FROM shop_payment_events WHERE event_id = ?')
+      .get(eventId);
+    if (existingEvent !== undefined) {
+      sendJson(res, 200, { ok: true, duplicate: true });
+      return;
+    }
+    const order = findOrderByOrderNo(orderNo);
+    if (order === undefined) {
+      audit('payment.webhook_order_not_found', null, ip, `event=${eventId} order=${orderNo}`);
       sendError(res, 404, 'not_found', '订单不存在');
       return;
     }
-    if (Number(result.changes) === 0 && fresh.status !== 'paid') {
-      throw new Error('更新订单状态失败');
+    if (order.amount_cents !== amountCents) {
+      audit(
+        'payment.amount_mismatch',
+        order.email,
+        ip,
+        `order=${orderNo} expected=${order.amount_cents} got=${amountCents}`,
+      );
+      sendError(res, 400, 'amount_mismatch', '支付金额与订单不一致');
+      return;
     }
-    sendJson(res, 200, { order: toOrderDetail(fresh) });
+    const processedAt = new Date(nowMs).toISOString();
+    if (order.status === 'paid') {
+      shopDb
+        .prepare(
+          'INSERT OR IGNORE INTO shop_payment_events (event_id, order_no, transaction_id, amount_cents, processed_at) VALUES (?, ?, ?, ?, ?)',
+        )
+        .run(eventId, order.order_no, transactionId, amountCents, processedAt);
+      audit('payment.webhook_already_paid', order.email, ip, `event=${eventId} order=${orderNo}`);
+      sendJson(res, 200, { ok: true, orderNo: order.order_no, status: 'paid', alreadyPaid: true });
+      return;
+    }
+    const fresh = markOrderPaid(
+      order,
+      'webhook',
+      ip,
+      `event=${eventId}${transactionId === null ? '' : ` tx=${transactionId}`}`,
+    );
+    shopDb
+      .prepare(
+        'INSERT OR IGNORE INTO shop_payment_events (event_id, order_no, transaction_id, amount_cents, processed_at) VALUES (?, ?, ?, ?, ?)',
+      )
+      .run(eventId, fresh.order_no, transactionId, amountCents, processedAt);
+    sendJson(res, 200, { ok: true, orderNo: fresh.order_no, status: 'paid' });
   };
 
   const handleAdminRelease = async (
     req: IncomingMessage,
     res: ServerResponse,
     timestamp: number,
+    ip: string,
   ): Promise<void> => {
     const parsedBody = await readJsonBody(req);
     if (!parsedBody.ok) {
@@ -880,11 +1410,65 @@ export async function createShopServer(options: ShopServerOptions): Promise<Shop
     }
     const email = normalizeEmail(parsedBody.body.email);
     if (licenseStore.listLicenses({ email }).length === 0) {
+      audit('admin.release_not_found', email, ip, null);
       sendError(res, 404, 'not_found', '该邮箱没有授权记录');
       return;
     }
     const deviceIds = licenseStore.releaseDevices({ email, all: true, now: timestamp });
+    audit('admin.release_devices', email, ip, `released=${deviceIds.length}`);
     sendJson(res, 200, { email, released: deviceIds.length, deviceIds });
+  };
+
+  const handleAdminAudit = (res: ServerResponse, requestUrl: URL): void => {
+    const limitRaw = (requestUrl.searchParams.get('limit') ?? '').trim();
+    let limit = 100;
+    if (limitRaw !== '') {
+      const parsed = Number(limitRaw);
+      if (!Number.isInteger(parsed) || parsed < 1 || parsed > 500) {
+        sendError(res, 400, 'invalid_request', 'limit 参数无效（应为 1–500 的整数）');
+        return;
+      }
+      limit = parsed;
+    }
+    const q = (requestUrl.searchParams.get('q') ?? '').trim();
+    if (q.length > MAX_ADMIN_QUERY_LENGTH) {
+      sendError(res, 400, 'invalid_request', `q 过长（最多 ${MAX_ADMIN_QUERY_LENGTH} 字符）`);
+      return;
+    }
+    interface AuditRow {
+      id: number;
+      created_at: string;
+      action: string;
+      email: string | null;
+      ip: string | null;
+      detail: string | null;
+    }
+    let rows: AuditRow[];
+    if (q === '') {
+      rows = shopDb
+        .prepare(
+          'SELECT id, created_at, action, email, ip, detail FROM shop_audit_logs ORDER BY id DESC LIMIT ?',
+        )
+        .all(limit) as unknown as AuditRow[];
+    } else {
+      const escaped = q.replace(/[\\%_]/gu, (char) => `\\${char}`);
+      const pattern = `%${escaped}%`;
+      rows = shopDb
+        .prepare(
+          "SELECT id, created_at, action, email, ip, detail FROM shop_audit_logs WHERE action LIKE ? ESCAPE '\\' OR email LIKE ? ESCAPE '\\' OR detail LIKE ? ESCAPE '\\' ORDER BY id DESC LIMIT ?",
+        )
+        .all(pattern, pattern, pattern, limit) as unknown as AuditRow[];
+    }
+    sendJson(res, 200, {
+      logs: rows.map((row) => ({
+        id: Number(row.id),
+        createdAt: String(row.created_at),
+        action: String(row.action),
+        email: row.email === null ? null : String(row.email),
+        ip: row.ip === null ? null : String(row.ip),
+        detail: row.detail === null ? null : String(row.detail),
+      })),
+    });
   };
 
   const handleAdminData = (res: ServerResponse, requestUrl: URL, timestamp: number): void => {
@@ -1109,8 +1693,9 @@ export async function createShopServer(options: ShopServerOptions): Promise<Shop
     method: string,
   ): Promise<void> => {
     const timestamp = now();
+    const ip = clientIp(req, trustProxy);
     // 限速先于鉴权判定：即使后台未启用或令牌错误也消耗配额，防止暴力猜测
-    if (!adminLimiter.allow(clientIp(req, trustProxy), timestamp)) {
+    if (!adminLimiter.allow(ip, timestamp)) {
       sendError(res, 429, 'rate_limited', '请求过于频繁，请稍后重试');
       return;
     }
@@ -1120,6 +1705,7 @@ export async function createShopServer(options: ShopServerOptions): Promise<Shop
     }
     const provided = extractBearerToken(req);
     if (provided === null || !safeTokenEqual(provided, adminToken)) {
+      audit('admin.auth_failed', null, ip, requestUrl.pathname);
       res.setHeader('WWW-Authenticate', 'Bearer');
       sendError(res, 401, 'unauthorized', '缺少或无效的管理员令牌');
       return;
@@ -1129,7 +1715,7 @@ export async function createShopServer(options: ShopServerOptions): Promise<Shop
         sendError(res, 405, 'method_not_allowed', '请求方法不支持');
         return;
       }
-      await handleAdminRelease(req, res, timestamp);
+      await handleAdminRelease(req, res, timestamp, ip);
       return;
     }
     if (requestUrl.pathname === '/shop/api/admin/data') {
@@ -1138,6 +1724,14 @@ export async function createShopServer(options: ShopServerOptions): Promise<Shop
         return;
       }
       handleAdminData(res, requestUrl, timestamp);
+      return;
+    }
+    if (requestUrl.pathname === '/shop/api/admin/audit') {
+      if (method !== 'GET') {
+        sendError(res, 405, 'method_not_allowed', '请求方法不支持');
+        return;
+      }
+      handleAdminAudit(res, requestUrl);
       return;
     }
     sendError(res, 404, 'not_found', '接口不存在');
@@ -1160,7 +1754,7 @@ export async function createShopServer(options: ShopServerOptions): Promise<Shop
       sendError(res, 429, 'rate_limited', '请求过于频繁，请稍后重试');
       return;
     }
-    if (pathname === '/shop/api/session' && !sessionLimiter.allow(ip, rateNow)) {
+    if (AUTH_PATHS.has(pathname) && !sessionLimiter.allow(ip, rateNow)) {
       sendError(res, 429, 'rate_limited', '请求过于频繁，请稍后重试');
       return;
     }
@@ -1173,7 +1767,9 @@ export async function createShopServer(options: ShopServerOptions): Promise<Shop
         productName: PRODUCT_NAME,
         priceCents,
         currency: CURRENCY,
-        mockPayment: true,
+        mockPayment: paymentMode === 'mock',
+        paymentMode,
+        emailVerificationRequired,
         testEnvironment: false,
       });
       return;
@@ -1184,7 +1780,34 @@ export async function createShopServer(options: ShopServerOptions): Promise<Shop
         sendError(res, 405, 'method_not_allowed', '请求方法不支持');
         return;
       }
-      await handleSessionCreate(req, res);
+      await handleSessionCreate(req, res, ip);
+      return;
+    }
+
+    if (pathname === '/shop/api/email/send-code') {
+      if (method !== 'POST') {
+        sendError(res, 405, 'method_not_allowed', '请求方法不支持');
+        return;
+      }
+      await handleSendCode(req, res, ip);
+      return;
+    }
+
+    if (pathname === '/shop/api/password/reset') {
+      if (method !== 'POST') {
+        sendError(res, 405, 'method_not_allowed', '请求方法不支持');
+        return;
+      }
+      await handlePasswordReset(req, res, ip);
+      return;
+    }
+
+    if (pathname === '/shop/api/payments/webhook') {
+      if (method !== 'POST') {
+        sendError(res, 405, 'method_not_allowed', '请求方法不支持');
+        return;
+      }
+      await handlePaymentWebhook(req, res, ip);
       return;
     }
 
@@ -1283,6 +1906,7 @@ export async function createShopServer(options: ShopServerOptions): Promise<Shop
         | ShopOrderRow
         | undefined;
       if (!row) throw new Error('创建订单后未能读取记录');
+      audit('order.created', session.customer.email, ip, row.order_no);
       sendJson(res, 200, { order: toOrderDetail(row) });
       return;
     }
@@ -1302,7 +1926,7 @@ export async function createShopServer(options: ShopServerOptions): Promise<Shop
         sendError(res, 400, 'invalid_request', '订单号无效');
         return;
       }
-      handlePayOrder(res, session, orderNo);
+      handlePayOrder(res, session, orderNo, ip);
       return;
     }
 
@@ -1459,6 +2083,51 @@ export async function createShopServer(options: ShopServerOptions): Promise<Shop
   return { server, host, port: actualPort, url, close };
 }
 
+/** 解析 SMTP 配置；未设置 SHOP_SMTP_HOST 时返回 null（验证码发送接口将返回 503）。 */
+function parseSmtpConfig(env: NodeJS.ProcessEnv): SmtpConfig | null {
+  const host = (env.SHOP_SMTP_HOST ?? '').trim();
+  if (host === '') {
+    const related = [
+      'SHOP_SMTP_PORT',
+      'SHOP_SMTP_USER',
+      'SHOP_SMTP_PASS',
+      'SHOP_SMTP_FROM',
+      'SHOP_SMTP_FROM_NAME',
+    ];
+    if (related.some((key) => (env[key] ?? '').trim() !== '')) {
+      throw new Error('SHOP_SMTP_HOST 未设置，但提供了其他 SMTP 配置');
+    }
+    return null;
+  }
+  const secure = env.SHOP_SMTP_SECURE === '1';
+  const portRaw = env.SHOP_SMTP_PORT ?? (secure ? '465' : '587');
+  const portText = portRaw.trim() === '' ? (secure ? '465' : '587') : portRaw;
+  const port = Number(portText);
+  if (!Number.isInteger(port) || port < 1 || port > 65_535) {
+    throw new Error(`SHOP_SMTP_PORT 无效: ${portRaw}`);
+  }
+  const user = (env.SHOP_SMTP_USER ?? '').trim();
+  const pass = env.SHOP_SMTP_PASS ?? '';
+  if ((user === '') !== (pass === '')) {
+    throw new Error('SHOP_SMTP_USER 与 SHOP_SMTP_PASS 必须同时设置或同时留空');
+  }
+  const from = (env.SHOP_SMTP_FROM ?? user).trim();
+  if (from === '') {
+    throw new Error('SHOP_SMTP_FROM 未设置（可复用 SHOP_SMTP_USER）');
+  }
+  const fromName = (env.SHOP_SMTP_FROM_NAME ?? 'Mdleaf 商店').trim() || 'Mdleaf 商店';
+  return {
+    host,
+    port,
+    secure,
+    user,
+    pass,
+    from,
+    fromName,
+    allowInsecure: env.SHOP_SMTP_ALLOW_INSECURE === '1',
+  };
+}
+
 /** 从环境变量解析商店配置。 */
 export function resolveShopConfig(
   env: NodeJS.ProcessEnv = process.env,
@@ -1483,6 +2152,21 @@ export function resolveShopConfig(
   }
   const licenseApiUrl = parseOptionalUrl(env.SHOP_LICENSE_API_URL ?? DEFAULT_LICENSE_API_URL);
   const adminToken = (env.SHOP_ADMIN_TOKEN ?? '').trim();
+  const smtp = parseSmtpConfig(env);
+  const paymentModeRaw = (env.SHOP_PAYMENT_MODE ?? 'mock').trim().toLowerCase();
+  if (paymentModeRaw !== 'mock' && paymentModeRaw !== 'webhook') {
+    throw new Error(`SHOP_PAYMENT_MODE 无效: ${env.SHOP_PAYMENT_MODE}（仅支持 mock / webhook）`);
+  }
+  const paymentMode = paymentModeRaw;
+  const paymentWebhookSecret = (env.SHOP_PAYMENT_WEBHOOK_SECRET ?? '').trim();
+  if (
+    paymentMode === 'webhook' &&
+    paymentWebhookSecret.length < MIN_PAYMENT_WEBHOOK_SECRET_LENGTH
+  ) {
+    throw new Error(
+      `SHOP_PAYMENT_WEBHOOK_SECRET 未设置或过短（webhook 模式至少需要 ${MIN_PAYMENT_WEBHOOK_SECRET_LENGTH} 个字符）`,
+    );
+  }
   return {
     host,
     port,
@@ -1514,6 +2198,35 @@ export function resolveShopConfig(
       DEFAULT_RATE_LIMIT_WINDOW_MS,
       'SHOP_API_RATE_LIMIT_WINDOW_MS',
     ),
+    emailVerificationRequired: env.SHOP_EMAIL_VERIFICATION !== '0',
+    emailCodeTtlMs: parsePositiveIntegerEnv(
+      env.SHOP_EMAIL_CODE_TTL_MS,
+      DEFAULT_EMAIL_CODE_TTL_MS,
+      'SHOP_EMAIL_CODE_TTL_MS',
+    ),
+    emailCodeCooldownMs: parseNonNegativeIntegerEnv(
+      env.SHOP_EMAIL_CODE_COOLDOWN_MS,
+      DEFAULT_EMAIL_CODE_COOLDOWN_MS,
+      'SHOP_EMAIL_CODE_COOLDOWN_MS',
+    ),
+    emailCodeHourlyMax: parsePositiveIntegerEnv(
+      env.SHOP_EMAIL_CODE_HOURLY_MAX,
+      DEFAULT_EMAIL_CODE_HOURLY_MAX,
+      'SHOP_EMAIL_CODE_HOURLY_MAX',
+    ),
+    smtp,
+    paymentMode,
+    paymentWebhookSecret,
+    paymentWebhookToleranceMs: parsePositiveIntegerEnv(
+      env.SHOP_PAYMENT_WEBHOOK_TOLERANCE_MS,
+      DEFAULT_PAYMENT_WEBHOOK_TOLERANCE_MS,
+      'SHOP_PAYMENT_WEBHOOK_TOLERANCE_MS',
+    ),
+    auditRetentionDays: parseNonNegativeIntegerEnv(
+      env.SHOP_AUDIT_RETENTION_DAYS,
+      DEFAULT_AUDIT_RETENTION_DAYS,
+      'SHOP_AUDIT_RETENTION_DAYS',
+    ),
   };
 }
 
@@ -1526,6 +2239,7 @@ async function main(): Promise<void> {
     console.error(`[shop] 启动失败: ${message}`);
     process.exit(1);
   }
+  const sendMail = config.smtp === null ? undefined : createSmtpMailer(config.smtp);
   let handle: ShopServerHandle;
   try {
     handle = await createShopServer({
@@ -1543,6 +2257,15 @@ async function main(): Promise<void> {
       sessionRateLimitWindowMs: config.sessionRateLimitWindowMs,
       apiRateLimitMax: config.apiRateLimitMax,
       apiRateLimitWindowMs: config.apiRateLimitWindowMs,
+      ...(sendMail === undefined ? {} : { sendMail }),
+      emailVerificationRequired: config.emailVerificationRequired,
+      emailCodeTtlMs: config.emailCodeTtlMs,
+      emailCodeCooldownMs: config.emailCodeCooldownMs,
+      emailCodeHourlyMax: config.emailCodeHourlyMax,
+      paymentMode: config.paymentMode,
+      paymentWebhookSecret: config.paymentWebhookSecret,
+      paymentWebhookToleranceMs: config.paymentWebhookToleranceMs,
+      auditRetentionDays: config.auditRetentionDays,
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);

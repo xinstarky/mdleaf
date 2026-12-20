@@ -4,6 +4,7 @@ const TOKEN_STORAGE_KEY = 'mdleaf.shop-admin-token';
 const EXPANDED_STORAGE_KEY = 'mdleaf.shop-admin-expanded';
 const DATA_URL = '/shop/api/admin/data';
 const RELEASE_URL = '/shop/api/admin/release';
+const AUDIT_URL = '/shop/api/admin/audit';
 const SEARCH_DEBOUNCE_MS = 250;
 const RELEASE_CONFIRM_MS = 4000;
 
@@ -36,6 +37,12 @@ const resultCount = document.getElementById('result-count');
 const loadingState = document.getElementById('loading-state');
 const emptyState = document.getElementById('empty-state');
 const usersList = document.getElementById('users-list');
+
+const auditSearchInput = document.getElementById('audit-search-input');
+const auditCount = document.getElementById('audit-count');
+const auditLoading = document.getElementById('audit-loading');
+const auditEmpty = document.getElementById('audit-empty');
+const auditList = document.getElementById('audit-list');
 
 const state = {
   token: '',
@@ -159,6 +166,10 @@ function clearData() {
   resultCount.textContent = '';
   emptyState.hidden = true;
   loadingState.hidden = true;
+  auditList.replaceChildren();
+  auditCount.textContent = '';
+  auditLoading.hidden = true;
+  auditEmpty.hidden = true;
   setAppError('');
   setAppNotice('');
   setReleaseError('');
@@ -401,6 +412,70 @@ function buildUserCard(customer) {
   return card;
 }
 
+function renderAudit(logs) {
+  const list = Array.isArray(logs) ? logs : [];
+  auditList.replaceChildren();
+  auditCount.textContent = `共 ${list.length} 条`;
+  auditEmpty.hidden = list.length > 0;
+  if (list.length === 0) {
+    auditEmpty.textContent = '暂无审计日志';
+    return;
+  }
+  for (const log of list) {
+    const row = createEl('div', 'audit-row');
+    const time = createEl('span', 'audit-time', formatTime(log && log.createdAt));
+    const action = createEl('span', 'audit-action', log && log.action ? log.action : '—');
+    const detail = createEl('div', 'audit-detail');
+    const parts = [];
+    if (log && typeof log.email === 'string' && log.email.length > 0) parts.push(log.email);
+    if (log && typeof log.ip === 'string' && log.ip.length > 0) parts.push(log.ip);
+    if (log && typeof log.detail === 'string' && log.detail.length > 0) parts.push(log.detail);
+    detail.textContent = parts.length > 0 ? parts.join(' · ') : '—';
+    row.append(time, action, detail);
+    auditList.appendChild(row);
+  }
+}
+
+async function loadAudit() {
+  if (state.token === '') return;
+  const params = new URLSearchParams();
+  params.set('limit', '100');
+  const q = auditSearchInput.value.trim();
+  if (q !== '') params.set('q', q);
+  auditLoading.hidden = false;
+  try {
+    const response = await fetch(`${AUDIT_URL}?${params.toString()}`, {
+      headers: { Authorization: `Bearer ${state.token}` },
+      cache: 'no-store',
+    });
+    if (!response.ok) {
+      if (response.status === 401) {
+        await response.text();
+        handleAuthError('令牌无效，请重新输入管理员令牌');
+        return;
+      }
+      if (response.status === 503) {
+        await response.text();
+        handleAuthError('后台未启用，请在服务端设置 SHOP_ADMIN_TOKEN');
+        return;
+      }
+      await response.text();
+      auditEmpty.textContent = '审计日志加载失败';
+      auditEmpty.hidden = false;
+      auditList.replaceChildren();
+      auditCount.textContent = '';
+      return;
+    }
+    const data = await response.json();
+    renderAudit(data && Array.isArray(data.logs) ? data.logs : []);
+  } catch {
+    auditEmpty.textContent = '审计日志加载失败';
+    auditEmpty.hidden = false;
+  } finally {
+    auditLoading.hidden = true;
+  }
+}
+
 function renderUsers() {
   const data = state.data;
   const customers = data && Array.isArray(data.customers) ? data.customers : [];
@@ -512,6 +587,7 @@ async function loadData() {
     if (state.controller !== controller) return;
     state.data = data;
     render(data);
+    void loadAudit();
   } catch (error) {
     if (error && error.name === 'AbortError') return;
     if (state.controller !== controller) return;
@@ -618,6 +694,7 @@ function logout() {
   tokenInput.value = '';
   searchInput.value = '';
   orderStatusFilter.value = '';
+  auditSearchInput.value = '';
   setLoginError('');
   clearData();
   showLoginView();
@@ -655,6 +732,15 @@ searchInput.addEventListener('keydown', (event) => {
 });
 orderStatusFilter.addEventListener('change', () => {
   void loadData();
+});
+auditSearchInput.addEventListener('change', () => {
+  void loadAudit();
+});
+auditSearchInput.addEventListener('keydown', (event) => {
+  if (event.key === 'Enter') {
+    event.preventDefault();
+    void loadAudit();
+  }
 });
 
 releaseBtn.addEventListener('click', () => {

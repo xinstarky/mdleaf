@@ -629,3 +629,41 @@ tbody tr:last-child td {
     margin-left: 0;
   }
 }
+.audit-list {
+  display: grid;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.audit-row {
+  display: grid;
+  grid-template-columns: 150px 170px minmax(0, 1fr);
+  gap: 8px 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-muted);
+  font-size: 13px;
+}
+
+.audit-time,
+.audit-ip {
+  color: var(--text-muted);
+  font-family: var(--mono);
+  font-size: 12px;
+}
+
+.audit-action {
+  font-weight: 600;
+}
+
+.audit-detail {
+  color: var(--text-muted);
+  word-break: break-all;
+}
+
+@media (max-width: 720px) {
+  .audit-row {
+    grid-template-columns: 1fr;
+  }
+}

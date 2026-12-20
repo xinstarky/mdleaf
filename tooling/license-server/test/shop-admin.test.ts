@@ -269,6 +269,7 @@ async function createTempShop(
     adminRateLimitMax: 0,
     sessionRateLimitMax: 0,
     apiRateLimitMax: 0,
+    emailVerificationRequired: false,
     priceCents: 2990,
     host: '127.0.0.1',
     port: 0,
@@ -332,6 +333,7 @@ describe('管理后台鉴权与启用开关', () => {
         adminRateLimitMax: 0,
         sessionRateLimitMax: 0,
         apiRateLimitMax: 0,
+        emailVerificationRequired: false,
         priceCents: 2990,
         host: '127.0.0.1',
         port: 0,
@@ -789,6 +791,74 @@ describe('POST /shop/api/admin/release 按邮箱解除设备绑定', () => {
     } finally {
       await disabled.close();
     }
+  });
+});
+
+describe('GET /shop/api/admin/audit 审计日志', () => {
+  it('返回最新审计日志、支持 limit/q 过滤，且日志不包含授权码或管理员令牌', async () => {
+    const seed = await seedShopData();
+    const release = await fetch(`${shop.url}/shop/api/admin/release`, {
+      method: 'POST',
+      headers: { ...adminHeaders(), 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'alice@example.com' }),
+    });
+    expect(release.status).toBe(200);
+    await release.text();
+
+    const response = await fetch(`${shop.url}/shop/api/admin/audit?limit=200`, {
+      headers: adminHeaders(),
+    });
+    expect(response.status).toBe(200);
+    const raw = await response.text();
+    expect(raw).not.toContain(ADMIN_TOKEN);
+    expect(raw).not.toContain(seed.alice.key1);
+    expect(raw).not.toContain(TEST_PASSWORD);
+    interface AuditLog {
+      id: number;
+      createdAt: string;
+      action: string;
+      email: string | null;
+      ip: string | null;
+      detail: string | null;
+    }
+    const body = JSON.parse(raw) as { logs: AuditLog[] };
+    const actions = body.logs.map((log) => log.action);
+    expect(actions).toContain('auth.register');
+    expect(actions).toContain('order.created');
+    expect(actions).toContain('order.mock_paid');
+    expect(actions).toContain('admin.release_devices');
+    expect(body.logs.every((log) => typeof log.createdAt === 'string' && log.id > 0)).toBe(true);
+
+    const filtered = await fetch(`${shop.url}/shop/api/admin/audit?q=admin.release`, {
+      headers: adminHeaders(),
+    });
+    expect(filtered.status).toBe(200);
+    const filteredBody = (await filtered.json()) as { logs: AuditLog[] };
+    expect(filteredBody.logs.length).toBeGreaterThan(0);
+    expect(filteredBody.logs.every((log) => log.action.includes('admin.release'))).toBe(true);
+
+    const limited = await fetch(`${shop.url}/shop/api/admin/audit?limit=1`, {
+      headers: adminHeaders(),
+    });
+    expect(limited.status).toBe(200);
+    expect(((await limited.json()) as { logs: AuditLog[] }).logs).toHaveLength(1);
+
+    const badLimit = await fetch(`${shop.url}/shop/api/admin/audit?limit=999`, {
+      headers: adminHeaders(),
+    });
+    expect(badLimit.status).toBe(400);
+    await badLimit.text();
+
+    const unauthorized = await fetch(`${shop.url}/shop/api/admin/audit`);
+    expect(unauthorized.status).toBe(401);
+    await unauthorized.text();
+
+    const post = await fetch(`${shop.url}/shop/api/admin/audit`, {
+      method: 'POST',
+      headers: adminHeaders(),
+    });
+    expect(post.status).toBe(405);
+    await post.text();
   });
 });
 

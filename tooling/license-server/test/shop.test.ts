@@ -1,3 +1,4 @@
+import { createHmac } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -24,6 +25,27 @@ const EXPECTED_CSP =
   "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
 const SESSION_COOKIE = 'mdleaf_shop_session';
 const TEST_PASSWORD = 'shop-test-password-123';
+
+interface SentMail {
+  to: string;
+  subject: string;
+  text: string;
+}
+
+let mailbox: SentMail[];
+async function fakeSendMail(message: SentMail): Promise<void> {
+  mailbox.push({ ...message });
+}
+
+function latestMailCode(email: string): string {
+  for (let index = mailbox.length - 1; index >= 0; index -= 1) {
+    const message = mailbox[index]!;
+    if (message.to !== email) continue;
+    const match = /(\d{6})/u.exec(message.text);
+    if (match !== null) return match[1]!;
+  }
+  throw new Error(`没有找到 ${email} 的验证码邮件`);
+}
 
 interface OrderDetail {
   orderNo: string;
@@ -143,6 +165,25 @@ async function createOrderAndPay(
   return paidBody.order;
 }
 
+async function requestResetAndSetPassword(
+  baseUrl: string,
+  email: string,
+  newPassword: string,
+): Promise<void> {
+  const client = new ShopClient(baseUrl);
+  const sent = await client.postJson('/shop/api/email/send-code', { email, purpose: 'reset' });
+  expect(sent.status).toBe(200);
+  await sent.text();
+  const code = latestMailCode(email.trim().toLowerCase());
+  const reset = await client.postJson('/shop/api/password/reset', {
+    email,
+    code,
+    password: newPassword,
+  });
+  expect(reset.status).toBe(200);
+  await reset.text();
+}
+
 async function activateDirectDevice(
   email: string,
   key: string,
@@ -186,6 +227,9 @@ async function createShop(
     sessionRateLimitWindowMs?: number;
     apiRateLimitMax?: number;
     apiRateLimitWindowMs?: number;
+    emailVerificationRequired?: boolean;
+    paymentMode?: 'mock' | 'webhook';
+    paymentWebhookSecret?: string;
   } = {},
 ): Promise<ShopServerHandle> {
   const suffix = options.suffix ?? 'extra';
@@ -207,12 +251,19 @@ async function createShop(
     ...(options.apiRateLimitWindowMs === undefined
       ? {}
       : { apiRateLimitWindowMs: options.apiRateLimitWindowMs }),
+    sendMail: fakeSendMail,
+    emailVerificationRequired: options.emailVerificationRequired ?? false,
+    ...(options.paymentMode === undefined ? {} : { paymentMode: options.paymentMode }),
+    ...(options.paymentWebhookSecret === undefined
+      ? {}
+      : { paymentWebhookSecret: options.paymentWebhookSecret }),
     now: () => clock,
   });
 }
 
 beforeEach(async () => {
   tempDir = mkdtempSync(join(tmpdir(), 'mdlf-shop-'));
+  mailbox = [];
   clock = Date.parse('2026-12-17T08:00:00.000Z');
   privateKeyPath = join(tempDir, 'keys', 'private.pem');
   licenseDbPath = join(tempDir, 'data', 'licenses.db');
@@ -237,6 +288,8 @@ beforeEach(async () => {
     secureCookies: false,
     sessionRateLimitMax: 0,
     apiRateLimitMax: 0,
+    sendMail: fakeSendMail,
+    emailVerificationRequired: false,
     now: () => clock,
   });
 });
@@ -263,6 +316,8 @@ describe('配置、静态页面与安全头', () => {
       priceCents: 2990,
       currency: 'CNY',
       mockPayment: true,
+      paymentMode: 'mock',
+      emailVerificationRequired: false,
       testEnvironment: false,
     });
   });
@@ -664,7 +719,7 @@ describe('注册、登录与会话', () => {
     expect(findSessionSetCookie(ok)).not.toBeNull();
   });
 
-  it('老账号（password_hash 为 NULL）首次登录设置密码，后续按密码校验', async () => {
+  it('老账号（password_hash 为 NULL）禁止首次登录直接设置密码，必须通过邮箱验证码重置', async () => {
     const legacyEmail = 'legacy@example.com';
     const legacyCreatedAt = new Date(clock - 60_000).toISOString();
     const db = new DatabaseSync(shopDbPath);
@@ -679,28 +734,24 @@ describe('注册、登录与会话', () => {
     }
 
     const firstPassword = 'legacy-first-password';
-    const secondPassword = 'legacy-second-password';
     const first = await new ShopClient(shop.url).login('  LEGACY@Example.com ', firstPassword);
-    expect(first.status).toBe(200);
-    const firstRaw = await first.text();
-    expect(firstRaw).not.toContain(firstPassword);
-    expect(firstRaw).not.toContain('scrypt$');
-    const firstBody = JSON.parse(firstRaw) as {
-      ok: boolean;
-      mode: string;
-      registered: boolean;
-      passwordSet: boolean;
-      customer: { email: string; createdAt: string };
-    };
-    expect(firstBody).toEqual({
-      ok: true,
-      mode: 'login',
-      registered: false,
-      passwordSet: true,
-      customer: { email: legacyEmail, createdAt: legacyCreatedAt },
+    expect(first.status).toBe(403);
+    expect(findSessionSetCookie(first)).toBeNull();
+    expect(await first.json()).toEqual({
+      code: 'password_setup_required',
+      message: '该账号尚未设置密码，请使用“找回密码”通过邮箱验证码设置密码',
     });
-    expect(findSessionSetCookie(first)).not.toBeNull();
+    const beforeResetDb = new DatabaseSync(shopDbPath);
+    try {
+      const row = beforeResetDb
+        .prepare('SELECT password_hash FROM shop_customers WHERE email = ?')
+        .get(legacyEmail) as { password_hash: string | null } | undefined;
+      expect(row?.password_hash).toBeNull();
+    } finally {
+      beforeResetDb.close();
+    }
 
+    await requestResetAndSetPassword(shop.url, '  LEGACY@Example.com ', firstPassword);
     const verifyDb = new DatabaseSync(shopDbPath);
     try {
       const row = verifyDb
@@ -714,7 +765,7 @@ describe('注册、登录与会话', () => {
       verifyDb.close();
     }
 
-    const wrong = await new ShopClient(shop.url).login(legacyEmail, secondPassword);
+    const wrong = await new ShopClient(shop.url).login(legacyEmail, 'legacy-second-password');
     expect(wrong.status).toBe(401);
     expect(await wrong.json()).toEqual({
       code: 'invalid_credentials',
@@ -820,6 +871,8 @@ describe('注册、登录与会话', () => {
       port: 0,
       sessionRateLimitMax: 0,
       apiRateLimitMax: 0,
+      sendMail: fakeSendMail,
+      emailVerificationRequired: false,
       now: () => clock,
     });
     try {
@@ -853,22 +906,31 @@ describe('注册、登录与会话', () => {
         columnsDb.close();
       }
 
+      const oldBlocked = await new ShopClient(legacyShop.url).login(
+        'old1@example.com',
+        'old-account-pass',
+      );
+      expect(oldBlocked.status).toBe(403);
+      expect(((await oldBlocked.json()) as ApiErrorBody).code).toBe('password_setup_required');
+
+      await requestResetAndSetPassword(legacyShop.url, 'old1@example.com', 'old-account-pass');
       const oldClient = new ShopClient(legacyShop.url);
       const firstLogin = await oldClient.login('old1@example.com', 'old-account-pass');
       expect(firstLogin.status).toBe(200);
       const firstBody = (await firstLogin.json()) as { passwordSet: boolean };
-      expect(firstBody.passwordSet).toBe(true);
+      expect(firstBody.passwordSet).toBe(false);
       const orders = await oldClient.getJson<{ orders: OrderDetail[] }>('/shop/api/orders');
       expect(orders.response.status).toBe(200);
       expect(orders.body.orders.map((order) => order.orderNo)).toEqual(['MD-20261217-OLD001']);
       expect(orders.body.orders[0]!.status).toBe('pending');
 
+      await requestResetAndSetPassword(legacyShop.url, 'old2@example.com', 'old-account-pass-2');
       const secondLogin = await new ShopClient(legacyShop.url).login(
         'old2@example.com',
         'old-account-pass-2',
       );
       expect(secondLogin.status).toBe(200);
-      expect(((await secondLogin.json()) as { passwordSet: boolean }).passwordSet).toBe(true);
+      expect(((await secondLogin.json()) as { passwordSet: boolean }).passwordSet).toBe(false);
     } finally {
       await legacyShop.close();
     }
@@ -1529,6 +1591,82 @@ describe('我的设备：查看与自助解绑', () => {
   });
 });
 
+describe('邮件与支付配置校验', () => {
+  it('resolveShopConfig 拒绝非法支付模式/缺失 webhook 密钥与不完整 SMTP 配置', () => {
+    const fakeCwd = tempDir;
+    expect(() =>
+      resolveShopConfig({ SHOP_SECRET: SECRET, SHOP_PAYMENT_MODE: 'alipay' }, fakeCwd),
+    ).toThrow(/SHOP_PAYMENT_MODE/);
+    expect(() =>
+      resolveShopConfig({ SHOP_SECRET: SECRET, SHOP_PAYMENT_MODE: 'webhook' }, fakeCwd),
+    ).toThrow(/SHOP_PAYMENT_WEBHOOK_SECRET/);
+    expect(() =>
+      resolveShopConfig(
+        {
+          SHOP_SECRET: SECRET,
+          SHOP_PAYMENT_MODE: 'webhook',
+          SHOP_PAYMENT_WEBHOOK_SECRET: 'short',
+        },
+        fakeCwd,
+      ),
+    ).toThrow(/SHOP_PAYMENT_WEBHOOK_SECRET/);
+    expect(() =>
+      resolveShopConfig({ SHOP_SECRET: SECRET, SHOP_SMTP_USER: 'user@example.com' }, fakeCwd),
+    ).toThrow(/SHOP_SMTP_HOST/);
+    expect(() =>
+      resolveShopConfig({ SHOP_SECRET: SECRET, SHOP_SMTP_HOST: 'smtp.example.com' }, fakeCwd),
+    ).toThrow(/SHOP_SMTP_FROM/);
+    expect(() =>
+      resolveShopConfig(
+        {
+          SHOP_SECRET: SECRET,
+          SHOP_SMTP_HOST: 'smtp.example.com',
+          SHOP_SMTP_USER: 'user@example.com',
+        },
+        fakeCwd,
+      ),
+    ).toThrow(/SHOP_SMTP_PASS/);
+    expect(() =>
+      resolveShopConfig(
+        {
+          SHOP_SECRET: SECRET,
+          SHOP_SMTP_HOST: 'smtp.example.com',
+          SHOP_SMTP_PORT: '70000',
+          SHOP_SMTP_USER: 'user@example.com',
+          SHOP_SMTP_PASS: 'pass',
+        },
+        fakeCwd,
+      ),
+    ).toThrow(/SHOP_SMTP_PORT/);
+    expect(() =>
+      resolveShopConfig({ SHOP_SECRET: SECRET, SHOP_EMAIL_CODE_TTL_MS: '0' }, fakeCwd),
+    ).toThrow(/SHOP_EMAIL_CODE_TTL_MS/);
+  });
+
+  it('createShopServer 校验 paymentMode 与 webhook 密钥', async () => {
+    await expect(
+      createShopServer({
+        shopDbPath: join(tempDir, 'bad-payment-mode', 'shop.db'),
+        licenseDbPath: join(tempDir, 'bad-payment-mode', 'licenses.db'),
+        licenseApiUrl: licenseServer.url,
+        secret: SECRET,
+        port: 0,
+        paymentMode: 'alipay' as 'mock',
+      }),
+    ).rejects.toThrow(/paymentMode/);
+    await expect(
+      createShopServer({
+        shopDbPath: join(tempDir, 'missing-webhook-secret', 'shop.db'),
+        licenseDbPath: join(tempDir, 'missing-webhook-secret', 'licenses.db'),
+        licenseApiUrl: licenseServer.url,
+        secret: SECRET,
+        port: 0,
+        paymentMode: 'webhook',
+      }),
+    ).rejects.toThrow(/SHOP_PAYMENT_WEBHOOK_SECRET/);
+  });
+});
+
 describe('限流与跨站请求防护', () => {
   it('会话接口按 IP 限流并返回 429，窗口过后恢复；限速先于请求体校验', async () => {
     const limited = await createShop({
@@ -1703,6 +1841,423 @@ describe('限流与跨站请求防护', () => {
   });
 });
 
+describe('邮箱验证码、找回密码与旧账号保护', () => {
+  it('注册必须校验邮箱验证码：缺失/错误/重复使用均失败，正确验证码注册成功', async () => {
+    const verified = await createShop({
+      suffix: 'verify-register',
+      emailVerificationRequired: true,
+    });
+    try {
+      const client = new ShopClient(verified.url);
+      const email = 'verify@example.com';
+      const noCode = await client.postJson('/shop/api/session', {
+        email,
+        password: TEST_PASSWORD,
+        mode: 'register',
+      });
+      expect(noCode.status).toBe(400);
+      expect(((await noCode.json()) as ApiErrorBody).code).toBe('invalid_code');
+      expect(mailbox).toHaveLength(0);
+
+      const sent = await client.postJson('/shop/api/email/send-code', {
+        email,
+        purpose: 'register',
+      });
+      expect(sent.status).toBe(200);
+      expect(await sent.json()).toEqual({ ok: true, expiresInSeconds: 600 });
+      expect(mailbox).toHaveLength(1);
+      expect(mailbox[0]!.to).toBe(email);
+      const code = latestMailCode(email);
+      expect(code).toMatch(/^\d{6}$/u);
+      expect(mailbox[0]!.text).not.toContain(TEST_PASSWORD);
+
+      const wrong = await client.postJson('/shop/api/session', {
+        email,
+        password: TEST_PASSWORD,
+        mode: 'register',
+        code: code === '000000' ? '111111' : '000000',
+      });
+      expect(wrong.status).toBe(400);
+      expect(((await wrong.json()) as ApiErrorBody).code).toBe('invalid_code');
+
+      const ok = await client.postJson('/shop/api/session', {
+        email,
+        password: TEST_PASSWORD,
+        mode: 'register',
+        code,
+      });
+      expect(ok.status).toBe(200);
+      expect(findSessionSetCookie(ok)).not.toBeNull();
+      await ok.text();
+
+      const reuse = await new ShopClient(verified.url).postJson('/shop/api/session', {
+        email: 'another@example.com',
+        password: TEST_PASSWORD,
+        mode: 'register',
+        code,
+      });
+      expect(reuse.status).toBe(400);
+      expect(((await reuse.json()) as ApiErrorBody).code).toBe('invalid_code');
+    } finally {
+      await verified.close();
+    }
+  });
+
+  it('发送验证码有冷却与小时上限，已注册邮箱注册用途返回 409，未知邮箱重置用途返回 200 且不发信', async () => {
+    const verified = await createShop({
+      suffix: 'verify-limit',
+      emailVerificationRequired: true,
+    });
+    try {
+      const client = new ShopClient(verified.url);
+      const email = 'limits@example.com';
+      const first = await client.postJson('/shop/api/email/send-code', {
+        email,
+        purpose: 'register',
+      });
+      expect(first.status).toBe(200);
+      await first.text();
+      const cooldown = await client.postJson('/shop/api/email/send-code', {
+        email,
+        purpose: 'register',
+      });
+      expect(cooldown.status).toBe(429);
+      expect(((await cooldown.json()) as ApiErrorBody).code).toBe('code_rate_limited');
+
+      // 推进到冷却结束，重复发送直到触发每小时上限（默认 5 次）
+      for (let index = 0; index < 4; index += 1) {
+        clock += 60_001;
+        const sent = await client.postJson('/shop/api/email/send-code', {
+          email,
+          purpose: 'register',
+        });
+        expect(sent.status).toBe(200);
+        await sent.text();
+      }
+      clock += 60_001;
+      const hourly = await client.postJson('/shop/api/email/send-code', {
+        email,
+        purpose: 'register',
+      });
+      expect(hourly.status).toBe(429);
+      await hourly.text();
+
+      const resetUnknown = await client.postJson('/shop/api/email/send-code', {
+        email: 'nobody@example.com',
+        purpose: 'reset',
+      });
+      expect(resetUnknown.status).toBe(200);
+      await resetUnknown.text();
+      expect(mailbox.some((message) => message.to === 'nobody@example.com')).toBe(false);
+
+      const code = latestMailCode(email);
+      const reg = await client.postJson('/shop/api/session', {
+        email,
+        password: TEST_PASSWORD,
+        mode: 'register',
+        code,
+      });
+      expect(reg.status).toBe(200);
+      await reg.text();
+      const taken = await new ShopClient(verified.url).postJson('/shop/api/email/send-code', {
+        email: 'LIMITS@example.com',
+        purpose: 'register',
+      });
+      expect(taken.status).toBe(409);
+      expect(((await taken.json()) as ApiErrorBody).code).toBe('email_taken');
+    } finally {
+      await verified.close();
+    }
+  });
+
+  it('找回密码：错误/过期/超次数/重复使用验证码失败，成功后旧密码失效且旧会话被清除', async () => {
+    const client = new ShopClient(shop.url);
+    await (await client.register('reset@example.com', 'old-password-1')).text();
+    const oldCookie = client.cookie;
+    const loginOld = await new ShopClient(shop.url).login('reset@example.com', 'old-password-1');
+    expect(loginOld.status).toBe(200);
+    await loginOld.text();
+
+    const sent = await client.postJson('/shop/api/email/send-code', {
+      email: 'Reset@Example.com',
+      purpose: 'reset',
+    });
+    expect(sent.status).toBe(200);
+    await sent.text();
+    const code = latestMailCode('reset@example.com');
+    const wrongCode = code === '000000' ? '111111' : '000000';
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      const bad = await client.postJson('/shop/api/password/reset', {
+        email: 'reset@example.com',
+        code: wrongCode,
+        password: 'new-password-1',
+      });
+      expect(bad.status).toBe(400);
+      expect(((await bad.json()) as ApiErrorBody).code).toBe('invalid_code');
+    }
+    // 超过尝试上限后正确验证码也失效
+    const locked = await client.postJson('/shop/api/password/reset', {
+      email: 'reset@example.com',
+      code,
+      password: 'new-password-1',
+    });
+    expect(locked.status).toBe(400);
+    await locked.text();
+    // 清除已用尽的验证码，重新发送
+    clock += 60_001;
+    const resent = await client.postJson('/shop/api/email/send-code', {
+      email: 'reset@example.com',
+      purpose: 'reset',
+    });
+    expect(resent.status).toBe(200);
+    await resent.text();
+    const freshCode = latestMailCode('reset@example.com');
+    const reset = await client.postJson('/shop/api/password/reset', {
+      email: 'reset@example.com',
+      code: freshCode,
+      password: 'new-password-1',
+    });
+    expect(reset.status).toBe(200);
+    expect(await reset.json()).toEqual({ ok: true });
+
+    // 旧会话已被清除
+    const me = await fetch(`${shop.url}/shop/api/me`, { headers: { Cookie: oldCookie } });
+    expect(me.status).toBe(401);
+    await me.text();
+
+    const oldLogin = await new ShopClient(shop.url).login('reset@example.com', 'old-password-1');
+    expect(oldLogin.status).toBe(401);
+    await oldLogin.text();
+    const newLogin = await new ShopClient(shop.url).login('reset@example.com', 'new-password-1');
+    expect(newLogin.status).toBe(200);
+    await newLogin.text();
+
+    const reuse = await client.postJson('/shop/api/password/reset', {
+      email: 'reset@example.com',
+      code: freshCode,
+      password: 'another-password-2',
+    });
+    expect(reuse.status).toBe(400);
+    await reuse.text();
+
+    // 过期验证码
+    clock += 60_001;
+    const expiredSent = await client.postJson('/shop/api/email/send-code', {
+      email: 'reset@example.com',
+      purpose: 'reset',
+    });
+    expect(expiredSent.status).toBe(200);
+    await expiredSent.text();
+    const expiredCode = latestMailCode('reset@example.com');
+    clock += 10 * 60_000;
+    const expired = await client.postJson('/shop/api/password/reset', {
+      email: 'reset@example.com',
+      code: expiredCode,
+      password: 'new-password-3',
+    });
+    expect(expired.status).toBe(400);
+    await expired.text();
+  });
+
+  it('未配置 SMTP/邮件发送器时发送验证码返回 503 email_not_configured', async () => {
+    const noMail = await createShopServer({
+      shopDbPath: join(tempDir, 'no-mail', 'shop.db'),
+      licenseDbPath: join(tempDir, 'no-mail', 'licenses.db'),
+      licenseApiUrl: licenseServer.url,
+      secret: SECRET,
+      priceCents: 2990,
+      host: '127.0.0.1',
+      port: 0,
+      sessionRateLimitMax: 0,
+      apiRateLimitMax: 0,
+      emailVerificationRequired: true,
+      now: () => clock,
+    });
+    try {
+      const response = await fetch(`${noMail.url}/shop/api/email/send-code`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: 'nomail@example.com', purpose: 'register' }),
+      });
+      expect(response.status).toBe(503);
+      expect(((await response.json()) as ApiErrorBody).code).toBe('email_not_configured');
+    } finally {
+      await noMail.close();
+    }
+  });
+});
+
+describe('支付回调签名校验与模拟支付开关', () => {
+  const WEBHOOK_SECRET = 'webhook-test-secret-123456';
+
+  function signWebhook(
+    body: Record<string, unknown>,
+    options: { secret?: string; timestamp?: number } = {},
+  ): { raw: string; headers: Record<string, string> } {
+    const raw = JSON.stringify(body);
+    const timestamp = options.timestamp ?? Math.floor(clock / 1000);
+    const signature = createHmac('sha256', options.secret ?? WEBHOOK_SECRET)
+      .update(`${timestamp}.${raw}`, 'utf8')
+      .digest('hex');
+    return {
+      raw,
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Mdleaf-Timestamp': String(timestamp),
+        'X-Mdleaf-Signature': `sha256=${signature}`,
+      },
+    };
+  }
+
+  async function postWebhook(
+    baseUrl: string,
+    body: Record<string, unknown>,
+    options: { secret?: string; timestamp?: number; headers?: Record<string, string> } = {},
+  ): Promise<Response> {
+    const signed = signWebhook(body, options);
+    return fetch(`${baseUrl}/shop/api/payments/webhook`, {
+      method: 'POST',
+      headers: { ...signed.headers, ...(options.headers ?? {}) },
+      body: signed.raw,
+    });
+  }
+
+  it('webhook 模式关闭模拟支付；签名错误/过期/金额不符被拒绝，合法回调发码且幂等', async () => {
+    const webhookShop = await createShop({
+      suffix: 'webhook',
+      paymentMode: 'webhook',
+      paymentWebhookSecret: WEBHOOK_SECRET,
+    });
+    try {
+      const config = await (await fetch(`${webhookShop.url}/shop/api/config`)).json();
+      expect(config).toMatchObject({ mockPayment: false, paymentMode: 'webhook' });
+      const client = new ShopClient(webhookShop.url);
+      expect((await client.register('pay@example.com')).status).toBe(200);
+      const created = await client.postJson('/shop/api/orders', {});
+      const order = ((await created.json()) as { order: OrderDetail }).order;
+      const mockPay = await client.postJson(`/shop/api/orders/${order.orderNo}/pay`, {});
+      expect(mockPay.status).toBe(403);
+      expect(((await mockPay.json()) as ApiErrorBody).code).toBe('mock_payment_disabled');
+
+      const eventBody = {
+        eventId: 'evt_1',
+        type: 'payment.succeeded',
+        orderNo: order.orderNo,
+        amountCents: order.amountCents,
+        transactionId: 'tx_1',
+      };
+      const unsigned = await fetch(`${webhookShop.url}/shop/api/payments/webhook`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(eventBody),
+      });
+      expect(unsigned.status).toBe(401);
+      await unsigned.text();
+
+      const badSecret = await postWebhook(webhookShop.url, eventBody, {
+        secret: 'wrong-secret-123456',
+      });
+      expect(badSecret.status).toBe(401);
+      await badSecret.text();
+
+      const expired = await postWebhook(webhookShop.url, eventBody, {
+        timestamp: Math.floor(clock / 1000) - 10 * 60,
+      });
+      expect(expired.status).toBe(401);
+      await expired.text();
+
+      const mismatch = await postWebhook(webhookShop.url, {
+        ...eventBody,
+        amountCents: order.amountCents - 1,
+      });
+      expect(mismatch.status).toBe(400);
+      expect(((await mismatch.json()) as ApiErrorBody).code).toBe('amount_mismatch');
+
+      const unknown = await postWebhook(webhookShop.url, {
+        ...eventBody,
+        eventId: 'evt_unknown',
+        orderNo: 'MD-20261217-ZZZZZZ',
+      });
+      expect(unknown.status).toBe(404);
+      await unknown.text();
+
+      const ok = await postWebhook(webhookShop.url, eventBody);
+      expect(ok.status).toBe(200);
+      expect(await ok.json()).toEqual({ ok: true, orderNo: order.orderNo, status: 'paid' });
+      const orders = await client.getJson<{ orders: OrderDetail[] }>('/shop/api/orders');
+      const paid = orders.body.orders.find((item) => item.orderNo === order.orderNo);
+      expect(paid?.status).toBe('paid');
+      expect(paid?.licenseKey).toMatch(/^MDLF-/u);
+
+      // 重复 eventId 幂等
+      const replay = await postWebhook(webhookShop.url, eventBody);
+      expect(replay.status).toBe(200);
+      expect(await replay.json()).toEqual({ ok: true, duplicate: true });
+
+      // 新 eventId 但订单已支付：不重复签发授权
+      const second = await postWebhook(webhookShop.url, { ...eventBody, eventId: 'evt_2' });
+      expect(second.status).toBe(200);
+      expect(await second.json()).toEqual({
+        ok: true,
+        orderNo: order.orderNo,
+        status: 'paid',
+        alreadyPaid: true,
+      });
+      const after = await client.getJson<{ orders: OrderDetail[] }>('/shop/api/orders');
+      expect(after.body.orders.filter((item) => item.orderNo === order.orderNo)).toHaveLength(1);
+    } finally {
+      await webhookShop.close();
+    }
+  });
+
+  it('未配置 webhook 密钥时回调接口返回 503 payment_not_configured', async () => {
+    const response = await fetch(`${shop.url}/shop/api/payments/webhook`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({}),
+    });
+    expect(response.status).toBe(503);
+    expect(((await response.json()) as ApiErrorBody).code).toBe('payment_not_configured');
+  });
+});
+
+describe('审计日志', () => {
+  it('记录注册/登录失败/登录成功/订单/模拟支付等事件，且不含密码与授权码明文', async () => {
+    const client = new ShopClient(shop.url);
+    await (await client.register('audit@example.com', 'audit-password-1')).text();
+    await (await new ShopClient(shop.url).login('audit@example.com', 'wrong-password')).text();
+    await (await new ShopClient(shop.url).login('audit@example.com', 'audit-password-1')).text();
+    const created = await client.postJson('/shop/api/orders', {});
+    const order = ((await created.json()) as { order: OrderDetail }).order;
+    const paid = await client.postJson(`/shop/api/orders/${order.orderNo}/pay`, {});
+    const paidBody = (await paid.json()) as { order: OrderDetail };
+    const db = new DatabaseSync(shopDbPath);
+    try {
+      const rows = db
+        .prepare('SELECT action, email, ip, detail FROM shop_audit_logs ORDER BY id ASC')
+        .all() as unknown as Array<{
+        action: string;
+        email: string | null;
+        ip: string | null;
+        detail: string | null;
+      }>;
+      const actions = rows.map((row) => row.action);
+      expect(actions).toContain('auth.register');
+      expect(actions).toContain('auth.login_failed');
+      expect(actions).toContain('auth.login_ok');
+      expect(actions).toContain('order.created');
+      expect(actions).toContain('order.mock_paid');
+      const raw = JSON.stringify(rows);
+      expect(raw).not.toContain('audit-password-1');
+      expect(raw).not.toContain('wrong-password');
+      expect(raw).not.toContain(paidBody.order.licenseKey ?? '');
+      expect(raw).not.toContain('scrypt$');
+    } finally {
+      db.close();
+    }
+  });
+});
+
 describe('密码哈希模块 password.ts', () => {
   it('hashPassword 生成 scrypt 格式且随机盐，verifyPassword 正确校验', () => {
     const password = 'p@ssword-测试-123';
@@ -1775,6 +2330,15 @@ describe('环境变量解析 resolveShopConfig', () => {
       sessionRateLimitWindowMs: 60_000,
       apiRateLimitMax: 120,
       apiRateLimitWindowMs: 60_000,
+      emailVerificationRequired: true,
+      emailCodeTtlMs: 600_000,
+      emailCodeCooldownMs: 60_000,
+      emailCodeHourlyMax: 5,
+      smtp: null,
+      paymentMode: 'mock',
+      paymentWebhookSecret: '',
+      paymentWebhookToleranceMs: 300_000,
+      auditRetentionDays: 90,
     });
 
     const customSecret = `  ${SECRET}  `;
@@ -1795,6 +2359,22 @@ describe('环境变量解析 resolveShopConfig', () => {
         SHOP_SESSION_RATE_LIMIT_WINDOW_MS: '30000',
         SHOP_API_RATE_LIMIT_MAX: '0',
         SHOP_API_RATE_LIMIT_WINDOW_MS: '15000',
+        SHOP_EMAIL_VERIFICATION: '0',
+        SHOP_EMAIL_CODE_TTL_MS: '120000',
+        SHOP_EMAIL_CODE_COOLDOWN_MS: '0',
+        SHOP_EMAIL_CODE_HOURLY_MAX: '3',
+        SHOP_SMTP_HOST: 'smtp.example.com',
+        SHOP_SMTP_PORT: '2525',
+        SHOP_SMTP_SECURE: '0',
+        SHOP_SMTP_USER: 'mailer@example.com',
+        SHOP_SMTP_PASS: 'smtp-pass',
+        SHOP_SMTP_FROM: 'noreply@example.com',
+        SHOP_SMTP_FROM_NAME: 'Mdleaf Test',
+        SHOP_SMTP_ALLOW_INSECURE: '1',
+        SHOP_PAYMENT_MODE: 'webhook',
+        SHOP_PAYMENT_WEBHOOK_SECRET: 'webhook-secret-1234',
+        SHOP_PAYMENT_WEBHOOK_TOLERANCE_MS: '60000',
+        SHOP_AUDIT_RETENTION_DAYS: '30',
       },
       fakeCwd,
     );
@@ -1813,6 +2393,24 @@ describe('环境变量解析 resolveShopConfig', () => {
       sessionRateLimitWindowMs: 30_000,
       apiRateLimitMax: 0,
       apiRateLimitWindowMs: 15_000,
+      emailVerificationRequired: false,
+      emailCodeTtlMs: 120_000,
+      emailCodeCooldownMs: 0,
+      emailCodeHourlyMax: 3,
+      smtp: {
+        host: 'smtp.example.com',
+        port: 2525,
+        secure: false,
+        user: 'mailer@example.com',
+        pass: 'smtp-pass',
+        from: 'noreply@example.com',
+        fromName: 'Mdleaf Test',
+        allowInsecure: true,
+      },
+      paymentMode: 'webhook',
+      paymentWebhookSecret: 'webhook-secret-1234',
+      paymentWebhookToleranceMs: 60_000,
+      auditRetentionDays: 30,
     });
 
     // 只有 '1' 才启用 Secure Cookie

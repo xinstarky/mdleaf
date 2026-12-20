@@ -152,6 +152,32 @@
           <div id="empty-state" class="state-box" hidden>没有符合条件的注册用户或订单</div>
           <div id="users-list" class="users-list"></div>
         </section>
+
+        <section class="card" aria-labelledby="audit-title">
+          <div class="card-head">
+            <h2 id="audit-title">审计日志</h2>
+            <p class="card-desc">
+              最近 100 条关键操作（注册、登录、验证码、找回密码、订单支付、管理员操作等），不包含密码、验证码或授权码明文。
+            </p>
+          </div>
+          <div class="filters">
+            <div class="field filter-search">
+              <label for="audit-search-input">搜索</label>
+              <input
+                id="audit-search-input"
+                type="search"
+                autocomplete="off"
+                spellcheck="false"
+                maxlength="200"
+                placeholder="匹配动作、邮箱或详情"
+              />
+            </div>
+            <span id="audit-count" class="result-count"></span>
+          </div>
+          <div id="audit-loading" class="state-box" role="status" hidden>正在加载审计日志…</div>
+          <div id="audit-empty" class="state-box" hidden>暂无审计日志</div>
+          <div id="audit-list" class="audit-list"></div>
+        </section>
       </section>
     </main>
   </body>

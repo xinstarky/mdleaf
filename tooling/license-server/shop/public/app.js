@@ -8,6 +8,8 @@ const API = {
   orders: '/shop/api/orders',
   devices: '/shop/api/devices',
   unbind: '/shop/api/devices/unbind',
+  sendCode: '/shop/api/email/send-code',
+  passwordReset: '/shop/api/password/reset',
 };
 
 const ACTIVATION_HINT =
@@ -19,6 +21,12 @@ const ERROR_MESSAGES = {
   invalid_request: '请求参数有误，请检查输入内容。',
   unauthorized: '请先登录。',
   method_not_allowed: '请求方法不支持。',
+  invalid_code: '验证码无效或已过期',
+  code_rate_limited: '验证码发送过于频繁，请稍后重试',
+  email_not_configured: '邮箱服务未配置，暂时无法发送验证码',
+  mail_failed: '验证码邮件发送失败，请稍后重试',
+  password_setup_required: '该账号需要先通过邮箱验证码设置密码',
+  mock_payment_disabled: '当前未开启模拟支付',
 };
 
 // ---------- DOM 引用 ----------
@@ -27,19 +35,30 @@ const globalSuccess = document.getElementById('global-success');
 
 const productNameEl = document.getElementById('product-name');
 const productPriceEl = document.getElementById('product-price');
+const paymentPill = document.getElementById('payment-pill');
+const heroNote = document.getElementById('hero-note');
+const purchaseDesc = document.getElementById('purchase-desc');
+const ordersDesc = document.getElementById('orders-desc');
 
 const authView = document.getElementById('auth-view');
 const authForm = document.getElementById('auth-form');
 const tabRegister = document.getElementById('tab-register');
 const tabLogin = document.getElementById('tab-login');
+const tabReset = document.getElementById('tab-reset');
 const emailInput = document.getElementById('email-input');
 const emailConfirmField = document.getElementById('email-confirm-field');
 const emailConfirmInput = document.getElementById('email-confirm-input');
+const codeField = document.getElementById('code-field');
+const codeInput = document.getElementById('code-input');
+const sendCodeBtn = document.getElementById('send-code-btn');
+const codeHint = document.getElementById('code-hint');
+const passwordLabel = document.getElementById('password-label');
 const passwordInput = document.getElementById('password-input');
 const passwordConfirmField = document.getElementById('password-confirm-field');
 const passwordConfirmInput = document.getElementById('password-confirm-input');
 const authHintRegister = document.getElementById('auth-hint-register');
 const authHintLogin = document.getElementById('auth-hint-login');
+const authHintReset = document.getElementById('auth-hint-reset');
 const authSubmitBtn = document.getElementById('auth-submit-btn');
 const authError = document.getElementById('auth-error');
 
@@ -64,6 +83,10 @@ const devicesList = document.getElementById('devices-list');
 
 const state = {
   authMode: 'register',
+  emailVerificationRequired: true,
+  mockPayment: true,
+  codeCooldownUntil: 0,
+  codeCooldownTimer: null,
   customer: null,
   orders: [],
   currentOrder: null,
@@ -342,32 +365,72 @@ async function restoreSession() {
   }
 }
 
+let sendCodeBusy = false;
+
+function updateSendCodeButton() {
+  if (sendCodeBusy) {
+    sendCodeBtn.disabled = true;
+    sendCodeBtn.textContent = '发送中…';
+    return;
+  }
+  const remaining = Math.ceil((state.codeCooldownUntil - Date.now()) / 1000);
+  if (remaining > 0) {
+    sendCodeBtn.disabled = true;
+    sendCodeBtn.textContent = `重新发送(${remaining}s)`;
+    if (state.codeCooldownTimer === null) {
+      state.codeCooldownTimer = window.setInterval(() => {
+        updateSendCodeButton();
+      }, 500);
+    }
+    return;
+  }
+  if (state.codeCooldownTimer !== null) {
+    window.clearInterval(state.codeCooldownTimer);
+    state.codeCooldownTimer = null;
+  }
+  sendCodeBtn.disabled = false;
+  sendCodeBtn.textContent = '发送验证码';
+}
+
 function setAuthMode(mode) {
-  const nextMode = mode === 'login' ? 'login' : 'register';
+  const nextMode = mode === 'login' ? 'login' : mode === 'reset' ? 'reset' : 'register';
+  const previous = state.authMode;
   state.authMode = nextMode;
   const isRegister = nextMode === 'register';
+  const isLogin = nextMode === 'login';
+  const isReset = nextMode === 'reset';
   tabRegister.setAttribute('aria-selected', isRegister ? 'true' : 'false');
-  tabLogin.setAttribute('aria-selected', isRegister ? 'false' : 'true');
+  tabLogin.setAttribute('aria-selected', isLogin ? 'true' : 'false');
+  tabReset.setAttribute('aria-selected', isReset ? 'true' : 'false');
   tabRegister.tabIndex = isRegister ? 0 : -1;
-  tabLogin.tabIndex = isRegister ? -1 : 0;
+  tabLogin.tabIndex = isLogin ? 0 : -1;
+  tabReset.tabIndex = isReset ? 0 : -1;
   emailConfirmField.hidden = !isRegister;
-  passwordConfirmField.hidden = !isRegister;
+  codeField.hidden = isLogin || (isRegister && !state.emailVerificationRequired);
+  passwordConfirmField.hidden = isLogin;
   authHintRegister.hidden = !isRegister;
-  authHintLogin.hidden = isRegister;
-  passwordInput.autocomplete = isRegister ? 'new-password' : 'current-password';
-  authSubmitBtn.textContent = isRegister ? '注册并登录' : '登录';
+  authHintLogin.hidden = !isLogin;
+  authHintReset.hidden = !isReset;
+  passwordLabel.textContent = isReset ? '新密码' : '密码';
+  passwordInput.placeholder = isReset ? '8–128 位新密码' : '8–128 位密码';
+  passwordInput.autocomplete = isLogin ? 'current-password' : 'new-password';
+  authSubmitBtn.textContent = isRegister ? '注册并登录' : isReset ? '重置密码' : '登录';
   setAuthError('');
-  for (const input of [emailInput, emailConfirmInput, passwordInput, passwordConfirmInput]) {
+  for (const input of [emailInput, emailConfirmInput, codeInput, passwordInput, passwordConfirmInput]) {
     setAuthInvalid(input, false);
   }
-  if (!isRegister) {
+  if (previous !== nextMode) {
     emailConfirmInput.value = '';
+    codeInput.value = '';
+    passwordInput.value = '';
     passwordConfirmInput.value = '';
+    codeHint.hidden = true;
   }
+  updateSendCodeButton();
 }
 
 function validateAuthInputs() {
-  for (const input of [emailInput, emailConfirmInput, passwordInput, passwordConfirmInput]) {
+  for (const input of [emailInput, emailConfirmInput, codeInput, passwordInput, passwordConfirmInput]) {
     setAuthInvalid(input, false);
   }
   const mode = state.authMode;
@@ -391,6 +454,18 @@ function validateAuthInputs() {
       return { message: '两次输入的邮箱不一致', input: emailConfirmInput };
     }
   }
+  const needCode = mode === 'reset' || (mode === 'register' && state.emailVerificationRequired);
+  const code = codeInput.value.trim();
+  if (needCode) {
+    if (code.length === 0) {
+      setAuthInvalid(codeInput, true);
+      return { message: '请输入邮箱验证码', input: codeInput };
+    }
+    if (!/^\d{6}$/u.test(code)) {
+      setAuthInvalid(codeInput, true);
+      return { message: '请输入 6 位数字邮箱验证码', input: codeInput };
+    }
+  }
   const password = passwordInput.value;
   if (password.length === 0) {
     setAuthInvalid(passwordInput, true);
@@ -400,7 +475,7 @@ function validateAuthInputs() {
     setAuthInvalid(passwordInput, true);
     return { message: '密码长度需为 8–128 个字符', input: passwordInput };
   }
-  if (mode === 'register') {
+  if (mode !== 'login') {
     const confirmPassword = passwordConfirmInput.value;
     if (confirmPassword.length === 0) {
       setAuthInvalid(passwordConfirmInput, true);
@@ -411,7 +486,73 @@ function validateAuthInputs() {
       return { message: '两次输入的密码不一致', input: passwordConfirmInput };
     }
   }
-  return { message: '', email: normalizeEmail(rawEmail), password };
+  return { message: '', email: normalizeEmail(rawEmail), password, code };
+}
+
+async function handleSendCode() {
+  if (sendCodeBusy || state.codeCooldownUntil > Date.now()) return;
+  setAuthError('');
+  const rawEmail = emailInput.value.trim();
+  if (rawEmail.length === 0) {
+    setAuthInvalid(emailInput, true);
+    setAuthError('请输入邮箱');
+    emailInput.focus();
+    return;
+  }
+  if (!isValidEmail(rawEmail)) {
+    setAuthInvalid(emailInput, true);
+    setAuthError('请输入正确的邮箱格式');
+    emailInput.focus();
+    return;
+  }
+  if (state.authMode === 'register') {
+    const confirmRaw = emailConfirmInput.value.trim();
+    if (confirmRaw.length > 0 && normalizeEmail(confirmRaw) !== normalizeEmail(rawEmail)) {
+      setAuthInvalid(emailConfirmInput, true);
+      setAuthError('两次输入的邮箱不一致');
+      emailConfirmInput.focus();
+      return;
+    }
+  }
+  const purpose = state.authMode === 'reset' ? 'reset' : 'register';
+  const email = normalizeEmail(rawEmail);
+  sendCodeBusy = true;
+  updateSendCodeButton();
+  try {
+    await api(API.sendCode, { method: 'POST', body: { email, purpose } });
+    state.codeCooldownUntil = Date.now() + 60_000;
+    codeHint.hidden = false;
+    setGlobalError('');
+    setGlobalSuccess(`验证码已发送至 ${email}，请在 10 分钟内输入。`);
+    codeInput.focus();
+  } catch (err) {
+    if (err && err.code === 'email_taken') {
+      setAuthMode('login');
+      emailInput.value = email;
+      setAuthError('该邮箱已注册，请直接登录');
+      return;
+    }
+    if (err && err.code === 'email_not_configured') {
+      setAuthError('邮箱服务未配置，暂时无法发送验证码，请联系管理员');
+      return;
+    }
+    if (err && err.code === 'code_rate_limited') {
+      setAuthError('验证码发送过于频繁，请稍后重试');
+      return;
+    }
+    if (err && err.code === 'mail_failed') {
+      setAuthError('验证码邮件发送失败，请稍后重试');
+      return;
+    }
+    if (err && err.code === 'invalid_request') {
+      setAuthError(err.message || ERROR_MESSAGES.invalid_request);
+      return;
+    }
+    setAuthError(describeError(err, '发送验证码失败，请稍后重试。'));
+  } finally {
+    sendCodeBusy = false;
+    updateSendCodeButton();
+  }
 }
 
 async function handleAuthSubmit() {
@@ -427,36 +568,53 @@ async function handleAuthSubmit() {
   const password = validation.password;
   authSubmitBtn.disabled = true;
   try {
-    const data = await api(API.session, {
-      method: 'POST',
-      body: { email, password, mode },
-    });
+    if (mode === 'reset') {
+      await api(API.passwordReset, {
+        method: 'POST',
+        body: { email, code: validation.code, password },
+      });
+      setAuthMode('login');
+      emailInput.value = email;
+      setGlobalError('');
+      setGlobalSuccess('密码已重置，请使用新密码登录。');
+      passwordInput.focus();
+      return;
+    }
+    const body = { email, password, mode };
+    if (mode === 'register' && state.emailVerificationRequired) body.code = validation.code;
+    const data = await api(API.session, { method: 'POST', body });
     emailInput.value = data.customer.email;
     emailConfirmInput.value = '';
+    codeInput.value = '';
+    codeHint.hidden = true;
     passwordInput.value = '';
     passwordConfirmInput.value = '';
     setGlobalError('');
-    let successMessage;
-    if (data.mode === 'register' || data.registered === true) {
-      successMessage = `注册成功，已自动登录：${data.customer.email}`;
-    } else if (data.passwordSet === true) {
-      successMessage = `已为老账号设置密码并登录：${data.customer.email}`;
-    } else {
-      successMessage = `登录成功，欢迎回来：${data.customer.email}`;
-    }
+    const successMessage =
+      data.mode === 'register' || data.registered === true
+        ? `注册成功，已自动登录：${data.customer.email}`
+        : `登录成功，欢迎回来：${data.customer.email}`;
     setGlobalSuccess(successMessage);
     enterApp(data.customer);
   } catch (err) {
     if (err && err.code === 'email_taken') {
       setAuthMode('login');
       emailInput.value = email;
-      passwordInput.value = '';
-      passwordConfirmInput.value = '';
       setAuthError('该邮箱已注册，请直接登录');
       return;
     }
     if (err && err.code === 'invalid_credentials') {
       setAuthError('邮箱或密码不正确');
+      return;
+    }
+    if (err && err.code === 'password_setup_required') {
+      setAuthMode('reset');
+      emailInput.value = email;
+      setAuthError('该账号尚未设置密码，请先发送邮箱验证码设置密码');
+      return;
+    }
+    if (err && err.code === 'invalid_code') {
+      setAuthError('验证码无效或已过期，请重新获取');
       return;
     }
     if (err && err.code === 'invalid_request') {
@@ -467,7 +625,9 @@ async function handleAuthSubmit() {
       setAuthError(message);
       return;
     }
-    setAuthError(describeError(err, mode === 'register' ? '注册失败，请稍后重试。' : '登录失败，请稍后重试。'));
+    setAuthError(
+      describeError(err, mode === 'register' ? '注册失败，请稍后重试。' : '登录失败，请稍后重试。'),
+    );
   } finally {
     authSubmitBtn.disabled = false;
   }
@@ -488,6 +648,8 @@ async function handleLogout() {
   passwordInput.value = '';
   emailConfirmInput.value = '';
   passwordConfirmInput.value = '';
+  codeInput.value = '';
+  codeHint.hidden = true;
   setAuthMode('login');
   setGlobalError('');
   setGlobalSuccess('已退出登录。');
@@ -544,13 +706,23 @@ function renderOrderCard(order) {
       });
     });
     actions.appendChild(refreshBtn);
-  } else {
+  } else if (state.mockPayment) {
     const payBtn = createEl('button', 'btn btn-small btn-primary', '继续模拟支付');
     payBtn.type = 'button';
     payBtn.addEventListener('click', () => {
       void payOrder(order.orderNo, payBtn);
     });
     actions.appendChild(payBtn);
+  } else {
+    const refreshBtn = createEl('button', 'btn btn-small', '刷新支付状态');
+    refreshBtn.type = 'button';
+    refreshBtn.addEventListener('click', () => {
+      refreshBtn.disabled = true;
+      void loadOrders().finally(() => {
+        refreshBtn.disabled = false;
+      });
+    });
+    actions.appendChild(refreshBtn);
   }
   card.appendChild(actions);
   return card;
@@ -607,11 +779,15 @@ function renderPurchaseOrder(order) {
 
   if (paid) {
     purchaseOrder.appendChild(
-      createEl('p', 'card-desc', `模拟支付成功，授权码已签发（${formatPrice(order.amountCents)}）。`),
+      createEl(
+        'p',
+        'card-desc',
+        `${state.mockPayment ? '模拟支付成功' : '支付成功'}，授权码已签发（${formatPrice(order.amountCents)}）。`,
+      ),
     );
     purchaseOrder.appendChild(buildKeyRow(order));
     purchaseOrder.appendChild(createEl('p', 'card-desc', ACTIVATION_HINT));
-  } else {
+  } else if (state.mockPayment) {
     purchaseOrder.appendChild(
       createEl(
         'p',
@@ -625,6 +801,34 @@ function renderPurchaseOrder(order) {
       void payOrder(order.orderNo, payBtn);
     });
     purchaseOrder.appendChild(payBtn);
+  } else {
+    purchaseOrder.appendChild(
+      createEl(
+        'p',
+        'card-desc',
+        `订单已创建，金额 ${formatPrice(order.amountCents)}。请通过支付渠道完成支付，支付成功后自动签发授权码。`,
+      ),
+    );
+    const refreshBtn = createEl('button', 'btn btn-primary', '刷新支付状态');
+    refreshBtn.type = 'button';
+    refreshBtn.addEventListener('click', () => {
+      refreshBtn.disabled = true;
+      void loadOrders()
+        .then(async () => {
+          if (!state.customer) return;
+          const data = await api(API.orders);
+          const orders = Array.isArray(data.orders) ? data.orders : [];
+          state.orders = orders;
+          renderOrders();
+          const latest = orders.find((item) => item.orderNo === order.orderNo) ?? null;
+          renderPurchaseOrder(latest);
+        })
+        .catch(() => undefined)
+        .finally(() => {
+          refreshBtn.disabled = false;
+        });
+    });
+    purchaseOrder.appendChild(refreshBtn);
   }
 }
 
@@ -635,7 +839,11 @@ async function handleBuy() {
     const data = await api(API.orders, { method: 'POST' });
     renderPurchaseOrder(data.order);
     setGlobalError('');
-    setGlobalSuccess(`订单已创建：${data.order.orderNo}，请完成模拟支付。`);
+    setGlobalSuccess(
+      state.mockPayment
+        ? `订单已创建：${data.order.orderNo}，请完成模拟支付。`
+        : `订单已创建：${data.order.orderNo}，请完成支付后刷新订单状态。`,
+    );
     await loadOrders();
   } catch (err) {
     if (err && err.status === 401) {
@@ -853,6 +1061,26 @@ function handleUnbindClick(licenseId, deviceId, button) {
 }
 
 // ---------- 配置与初始化 ----------
+function applyPaymentConfigUi() {
+  if (state.mockPayment) {
+    paymentPill.textContent = '模拟支付（不产生真实扣款）';
+    heroNote.textContent =
+      '购买后自动签发正式授权码，请在 Mdleaf 桌面端「设置 → 许可」输入购买邮箱与授权码完成激活；当前为模拟支付内测阶段，不产生真实扣款。';
+    purchaseDesc.textContent =
+      '创建订单后点击「模拟支付并获取授权码」，授权码会自动签发到正式授权库，随后在 Mdleaf 桌面端「设置 → 许可」完成激活。';
+    ordersDesc.textContent = '按创建时间倒序显示；待支付订单可继续模拟支付。';
+    buyBtn.textContent = '立即购买（模拟支付）';
+  } else {
+    paymentPill.textContent = '在线支付';
+    heroNote.textContent =
+      '购买后自动签发正式授权码，请在 Mdleaf 桌面端「设置 → 许可」输入购买邮箱与授权码完成激活；支付成功后订单状态会自动更新并签发授权码。';
+    purchaseDesc.textContent =
+      '创建订单后请通过支付渠道完成支付，支付成功后授权码会自动签发到正式授权库，随后在 Mdleaf 桌面端「设置 → 许可」完成激活。';
+    ordersDesc.textContent = '按创建时间倒序显示；待支付订单支付成功后自动发码，可点击刷新支付状态。';
+    buyBtn.textContent = '立即购买';
+  }
+}
+
 async function loadConfig() {
   try {
     const config = await api(API.config);
@@ -864,6 +1092,10 @@ async function loadConfig() {
     }
     productPriceEl.textContent = formatPrice(price);
     purchasePrice.textContent = formatPrice(price);
+    state.mockPayment = !(config && config.mockPayment === false);
+    state.emailVerificationRequired = !(config && config.emailVerificationRequired === false);
+    applyPaymentConfigUi();
+    setAuthMode(state.authMode);
   } catch {
     // 配置加载失败时保留页面默认文案
   }
@@ -875,23 +1107,33 @@ function bindEvents() {
     void handleAuthSubmit();
   });
 
+  const tabs = [
+    [tabRegister, 'register'],
+    [tabLogin, 'login'],
+    [tabReset, 'reset'],
+  ];
+  const tabForMode = (mode) =>
+    mode === 'login' ? tabLogin : mode === 'reset' ? tabReset : tabRegister;
   const switchTab = (mode) => {
     setAuthMode(mode);
-    (mode === 'register' ? tabRegister : tabLogin).focus();
+    tabForMode(mode).focus();
   };
   tabRegister.addEventListener('click', () => setAuthMode('register'));
   tabLogin.addEventListener('click', () => setAuthMode('login'));
-  for (const [tab, mode] of [
-    [tabRegister, 'register'],
-    [tabLogin, 'login'],
-  ]) {
+  tabReset.addEventListener('click', () => setAuthMode('reset'));
+  for (const [tab, mode] of tabs) {
     tab.addEventListener('keydown', (event) => {
-      if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
-        event.preventDefault();
-        switchTab(state.authMode === 'register' ? 'login' : 'register');
-      }
+      if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+      event.preventDefault();
+      const currentIndex = tabs.findIndex(([item]) => item === tab);
+      const delta = event.key === 'ArrowRight' ? 1 : -1;
+      const nextMode = tabs[(currentIndex + delta + tabs.length) % tabs.length][1];
+      switchTab(nextMode);
     });
   }
+  sendCodeBtn.addEventListener('click', () => {
+    void handleSendCode();
+  });
 
   logoutBtn.addEventListener('click', () => {
     void handleLogout();

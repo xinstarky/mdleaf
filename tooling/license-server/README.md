@@ -476,8 +476,11 @@ server {
 
 `tooling/license-server/shop/` 提供一个零第三方依赖、零构建的自助购买站与管理后台，用于「邮箱注册/登录 → 下单 → 模拟支付 → 自动发码 → 复制授权码（在 Mdleaf 桌面端激活）」流程，并给管理员提供同源后台查看用户、订单、授权码与设备激活记录。站点默认可按独立测试环境联调，也可直接接入正式授权库与正式授权服务：
 
-- 邮箱 + 密码注册/登录：页面提供「注册」/「登录」双模式。注册需校验邮箱格式并输入两次邮箱与两次密码；登录输入邮箱与密码。密码长度 8–128 位（按 Unicode 字符计，不 trim），使用 Node 内置 `node:crypto` 的 scrypt（`N=16384, r=8, p=1`，16 字节随机盐，32 字节派生密钥）哈希为 `scrypt$16384$8$1$<saltBase64url>$<hashBase64url>` 存入 `shop_customers.password_hash`，不保存明文；任何响应、管理后台与日志均不包含明文密码或密码哈希。HTTP 服务使用异步 scrypt（libuv 线程池）避免阻塞事件循环；不存在邮箱的登录也会执行一次等价 scrypt，抹平耗时差异。会话通过 `HttpOnly; SameSite=Lax; Path=/shop` Cookie 保持 7 天。
-- 老账号兼容迁移：旧商店库启动时检测 `shop_customers` 缺少 `password_hash` 列会自动 `ALTER TABLE` 追加（幂等，不删除或修改已有账号、订单与邮箱）；`password_hash` 为 `NULL` 的历史免密账号首次登录时，以本次提交的密码设置账号密码并登录（响应 `passwordSet: true`），之后按正常密码校验。
+- 邮箱 + 密码注册/登录 + 邮箱验证码/找回密码：页面提供「注册」/「登录」/「找回密码」三个模式。注册需校验邮箱格式、输入邮箱验证码（默认必填，`SHOP_EMAIL_VERIFICATION=0` 可关闭）并输入两次密码；登录输入邮箱与密码；找回密码通过邮箱验证码设置新密码。密码长度 8–128 位（按 Unicode 字符计，不 trim），使用 Node 内置 `node:crypto` 的 scrypt（`N=16384, r=8, p=1`，16 字节随机盐，32 字节派生密钥）哈希为 `scrypt$16384$8$1$<saltBase64url>$<hashBase64url>` 存入 `shop_customers.password_hash`，不保存明文；任何响应、管理后台与日志均不包含明文密码或密码哈希。HTTP 服务使用异步 scrypt（libuv 线程池）避免阻塞事件循环；不存在邮箱的登录也会执行一次等价 scrypt，抹平耗时差异。会话通过 `HttpOnly; SameSite=Lax; Path=/shop` Cookie 保持 7 天；重置密码会清除该账号全部旧会话。
+- 邮箱验证码发送（SMTP）：通过内置零依赖 SMTP 客户端（支持隐式 TLS / STARTTLS，默认优先 AUTH PLAIN / LOGIN）发送 6 位数字验证码。验证码仅以带 `SHOP_SECRET` 的 SHA-256 哈希存库，10 分钟有效、单次使用、最多尝试 5 次，旧验证码在重发时作废；同一邮箱同一用途默认 60 秒冷却、每小时最多 5 次。未配置 `SHOP_SMTP_HOST` 时发送验证码接口返回 `503 email_not_configured`（`SHOP_EMAIL_VERIFICATION=0` 时仍可免验证码注册，找回密码仍需 SMTP 或管理员 CLI 重置）。
+- 老账号兼容与防接管：旧商店库启动时检测 `shop_customers` 缺少 `password_hash` 列会自动 `ALTER TABLE` 追加（幂等，不删除或修改已有账号、订单与邮箱）。`password_hash` 为 `NULL` 的历史免密账号**不再允许任意首次登录者直接设置密码**：登录统一返回 `403 { code: 'password_setup_required', message: '该账号尚未设置密码，请使用“找回密码”通过邮箱验证码设置密码' }`；必须通过「找回密码」流程验证邮箱验证码后设置新密码（或由服务器管理员使用 `tooling/license-server/shop/cli.ts reset-password --email <email>` 人工重置），之后按正常密码登录。
+- 真实支付回调（HMAC 签名）：`SHOP_PAYMENT_MODE=webhook` 关闭模拟支付，开启 `POST /shop/api/payments/webhook` 接收支付平台服务端回调；请求必须带 `X-Mdleaf-Timestamp` 与 `X-Mdleaf-Signature: sha256=<hex>`，签名对象为 `${timestamp}.${原始请求体}`，密钥为 `SHOP_PAYMENT_WEBHOOK_SECRET`（至少 16 字符）；校验时间戳窗口（默认 5 分钟）、HMAC-SHA256、订单号、金额与币种，按 `eventId` 幂等去重，成功后签发授权码并把订单置为已支付；已验证但订单已支付时幂等返回，不重复签发。默认 `SHOP_PAYMENT_MODE=mock` 保留本机/内测模拟支付（仅 mock 模式可用 `/pay`）。
+- 审计日志：SQLite `shop_audit_logs` 记录注册、登录成功/失败、旧账号登录拦截、验证码发送/限流/发送失败、找回密码成功/失败、订单创建、模拟支付/支付回调结果、金额不符、管理员鉴权失败与解除设备绑定等事件，包含时间、动作、邮箱、客户端 IP 与简短详情（不记录密码、验证码、授权码明文或管理员令牌）；默认保留 90 天（`SHOP_AUDIT_RETENTION_DAYS=0` 关闭清理），管理员可通过 `GET /shop/api/admin/audit` 与后台页面「审计日志」查看/搜索。
 - 请求防护与限流：所有 `/shop/api/*` 的写请求校验 `Origin`（若存在必须与 `Host` 同源）并拒绝 `Sec-Fetch-Site: cross-site`，JSON 接口要求 `Content-Type: application/json`；公开 API 与会话接口按 IP 分别限速（默认 120 次/分钟、20 次/分钟，超限返回 `429 rate_limited`），反向代理部署开启 `SHOP_TRUST_PROXY=1` 时取 `X-Forwarded-For` 最后一个合法地址作为客户端 IP。
 - 购买与模拟支付：创建 pending 订单后点击「模拟支付并获取授权码」，服务端直接调用 `LicenseStore.issueLicense(...)` 在授权库签发真实授权记录（`note` 为订单号），不会产生真实扣款。
 - 授权码安全：授权码明文仅以 AES-256-GCM 密文（密钥由 `SHOP_SECRET` 派生）存入商店库，仅在已登录且属于当前用户的订单响应、以及带管理员令牌的后台接口中解密返回；日志与错误不输出授权码或 `SHOP_SECRET`。
@@ -489,7 +492,9 @@ server {
 ```
 tooling/license-server/shop/
 ├── server.ts          # 零依赖 HTTP 服务（Node 22.18 原生 TS 运行）
-├── password.ts        # 零依赖密码哈希与校验（scrypt + 随机盐 + timingSafeEqual）
+├── password.ts        # 零依赖密码哈希与校验（scrypt + 随机盐 + timingSafeEqual，含异步版本）
+├── mail.ts            # 零依赖 SMTP 客户端（隐式 TLS / STARTTLS / AUTH PLAIN·LOGIN）
+├── cli.ts             # 管理员 CLI：reset-password 人工重置密码（清除会话并写审计日志）
 ├── public/
 │   ├── index.html     # 商店单页（中文界面，无内联脚本/样式）
 │   ├── styles.css
@@ -560,10 +565,25 @@ Linux 等环境下等价写法为 `SHOP_LICENSE_DB_PATH=/var/lib/mdleaf/licenses
 | `SHOP_SESSION_RATE_LIMIT_WINDOW_MS` | `60000` | 会话接口限速窗口（毫秒，正整数） |
 | `SHOP_API_RATE_LIMIT_MAX` | `120` | 其他公开 `/shop/api/*` 接口每 IP 每窗口限速次数上限；`0` 表示关闭。管理后台接口 `adminRateLimitMax` 另有独立配额 |
 | `SHOP_API_RATE_LIMIT_WINDOW_MS` | `60000` | 公开 API 限速窗口（毫秒，正整数） |
+| `SHOP_EMAIL_VERIFICATION` | 启用 | 设为 `0` 时注册可免邮箱验证码（不推荐；找回密码仍需验证码或管理员重置）。默认注册必须邮箱验证码 |
+| `SHOP_EMAIL_CODE_TTL_MS` | `600000` | 邮箱验证码有效期（毫秒，正整数） |
+| `SHOP_EMAIL_CODE_COOLDOWN_MS` | `60000` | 同一邮箱同一用途重发验证码冷却（毫秒，非负整数；`0` 表示不限制） |
+| `SHOP_EMAIL_CODE_HOURLY_MAX` | `5` | 同一邮箱每小时最多发送验证码次数（正整数） |
+| `SHOP_SMTP_HOST` | 无（未设置时无法发送验证码） | SMTP 服务器主机名；设置后才启用 `POST /shop/api/email/send-code` 邮件发送。其他 `SHOP_SMTP_*` 配置存在但未设置本项会启动失败 |
+| `SHOP_SMTP_PORT` | `465`（secure=1）或 `587` | SMTP 端口（1–65535） |
+| `SHOP_SMTP_SECURE` | 未设置 | 设为 `1` 使用隐式 TLS（常见 465 端口）；未设置时连接后优先 STARTTLS，服务器不支持时默认拒绝明文发送（除非设置 `SHOP_SMTP_ALLOW_INSECURE=1`） |
+| `SHOP_SMTP_USER` / `SHOP_SMTP_PASS` | 无 | SMTP 认证账号与密码，必须同时设置或同时留空；密码不写入日志 |
+| `SHOP_SMTP_FROM` | 同 `SHOP_SMTP_USER` | 发件邮箱地址（需为合法邮箱） |
+| `SHOP_SMTP_FROM_NAME` | `Mdleaf 商店` | 发件人显示名称 |
+| `SHOP_SMTP_ALLOW_INSECURE` | 未设置 | 设为 `1` 允许在服务器不支持 STARTTLS 时明文发送（仅建议本地/可信内网中继） |
+| `SHOP_PAYMENT_MODE` | `mock` | `mock`：启用模拟支付 `/pay`；`webhook`：关闭模拟支付，使用带 HMAC 签名的真实支付回调 |
+| `SHOP_PAYMENT_WEBHOOK_SECRET` | 无 | 支付回调 HMAC 密钥（至少 16 字符）；`webhook` 模式必填。请使用长随机串（如 `openssl rand -hex 32`）并只保存在权限 0600 的环境文件中 |
+| `SHOP_PAYMENT_WEBHOOK_TOLERANCE_MS` | `300000` | 支付回调时间戳允许偏差（毫秒，正整数，默认 5 分钟） |
+| `SHOP_AUDIT_RETENTION_DAYS` | `90` | 审计日志保留天数（非负整数；`0` 表示不自动清理） |
 
 ### HTTP 接口
 
-所有路径均以 `/shop` 前缀设计（Nginx `proxy_pass http://127.0.0.1:8791;` 不剥离前缀即可）。静态页面带严格 CSP：`default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'`，以及 `Cache-Control: no-store`、`X-Content-Type-Options: nosniff`、`Referrer-Policy: no-referrer`。请求体上限 64KB，JSON 接口的 `Content-Type` 不是 `application/json` 返回 `400 invalid_request`，畸形 JSON 返回 `400 invalid_request`，跨站写请求返回 `403 forbidden_origin`，超过限速返回 `429 rate_limited`，方法不匹配返回 `405 method_not_allowed`，内部异常返回 `500 internal_error`，不泄漏堆栈或密钥。除 `/shop/api/config`、`/shop/api/session`、`/shop/api/logout` 以及 `/shop/api/admin/*` 外，`/shop/api/*` 均要求有效会话，否则返回 `401 { code: 'unauthorized', message: '请先登录' }`。
+所有路径均以 `/shop` 前缀设计（Nginx `proxy_pass http://127.0.0.1:8791;` 不剥离前缀即可）。静态页面带严格 CSP：`default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'`，以及 `Cache-Control: no-store`、`X-Content-Type-Options: nosniff`、`Referrer-Policy: no-referrer`。请求体上限 64KB，JSON 接口的 `Content-Type` 不是 `application/json` 返回 `400 invalid_request`，畸形 JSON 返回 `400 invalid_request`，跨站写请求返回 `403 forbidden_origin`，超过限速返回 `429 rate_limited`，验证码错误返回 `400 invalid_code`、发送过频返回 `429 code_rate_limited`、未配置邮件返回 `503 email_not_configured` / `502 mail_failed`，支付回调未配置返回 `503 payment_not_configured`、签名无效/过期返回 `401 invalid_signature`、金额不符返回 `400 amount_mismatch`，方法不匹配返回 `405 method_not_allowed`，内部异常返回 `500 internal_error`，不泄漏堆栈或密钥。除 `/shop/api/config`、`/shop/api/session`、`/shop/api/logout` 以及 `/shop/api/admin/*` 外，`/shop/api/*` 均要求有效会话，否则返回 `401 { code: 'unauthorized', message: '请先登录' }`。
 
 静态：
 
@@ -574,8 +594,11 @@ API：
 
 | 方法与路径 | 说明 |
 | --- | --- |
-| `GET /shop/api/config` | 商品配置：`{ productName, priceCents, currency: 'CNY', mockPayment: true, testEnvironment: false }` |
-| `POST /shop/api/session` | body `{ email, password, mode: 'register' \| 'login' }`。先校验 `mode`、密码（8–128 字符）与邮箱格式；`register` 时邮箱已存在返回 `409 { code: 'email_taken', message: '该邮箱已注册，请直接登录' }`（不覆盖原密码），否则创建账号、会话并返回 `200 { ok: true, mode: 'register', registered: true, customer: { email, createdAt } }`；`login` 时邮箱不存在或密码错误统一返回 `401 { code: 'invalid_credentials', message: '邮箱或密码不正确' }`（不区分两类错误、不创建会话），密码正确返回 `200 { ok: true, mode: 'login', registered: false, passwordSet: false, customer }`，老账号（`password_hash` 为 `NULL`）首次登录会写入本次密码并返回 `passwordSet: true`；成功均创建会话并 `Set-Cookie` |
+| `GET /shop/api/config` | 商品配置：`{ productName, priceCents, currency: 'CNY', mockPayment, paymentMode: 'mock' \| 'webhook', emailVerificationRequired, testEnvironment: false }`（`mockPayment` 仅 `paymentMode=mock` 时为 `true`） |
+| `POST /shop/api/session` | body `{ email, password, mode: 'register' \| 'login', code? }`。先校验 `mode`、密码（8–128 字符）与邮箱格式；`register` 时邮箱已存在返回 `409 { code: 'email_taken', message: '该邮箱已注册，请直接登录' }`（不覆盖原密码），开启邮箱验证时需校验并消费 6 位 `code`（无效返回 `400 invalid_code`），成功后创建账号、会话并返回 `200 { ok: true, mode: 'register', registered: true, customer: { email, createdAt } }`；`login` 时邮箱不存在或密码错误统一返回 `401 { code: 'invalid_credentials', message: '邮箱或密码不正确' }`（不区分两类错误、不创建会话），历史免密账号（`password_hash` 为 `NULL`）返回 `403 { code: 'password_setup_required', message }`（必须先通过找回密码或管理员重置设置密码，不再允许首次登录直接设置），密码正确返回 `200 { ok: true, mode: 'login', registered: false, passwordSet: false, customer }`；成功均创建会话并 `Set-Cookie` |
+| `POST /shop/api/email/send-code` | 公共接口；body `{ email, purpose: 'register' \| 'reset' }`。校验邮箱与用途；`register` 用途邮箱已存在返回 `409 email_taken`；`reset` 用途邮箱不存在返回 `200 { ok: true }` 但不发送邮件（不暴露注册状态）；成功发送返回 `200 { ok: true, expiresInSeconds }`，不返回验证码；未配置邮件返回 `503 email_not_configured`；同一邮箱冷却/小时上限触发返回 `429 code_rate_limited`；发送失败返回 `502 mail_failed` |
+| `POST /shop/api/password/reset` | 公共接口；body `{ email, code, password }`。校验密码长度（8–128）、邮箱格式与 6 位验证码（`reset` 用途）；验证码无效/过期/超次数/已使用返回 `400 invalid_code`；成功后更新 `password_hash`、删除该账号全部会话并返回 `200 { ok: true }`（不自动登录）。历史免密账号通过该接口设置首个密码 |
+| `POST /shop/api/payments/webhook` | 支付平台服务端回调（无会话/Cookie）；JSON body `{ eventId, type: 'payment.succeeded', orderNo, amountCents, currency?: 'CNY', transactionId? }`；必须带 `X-Mdleaf-Timestamp`（Unix 秒）与 `X-Mdleaf-Signature: sha256=<hex>`，签名值为 `HMAC-SHA256(SHOP_PAYMENT_WEBHOOK_SECRET, \`${timestamp}.${rawBody}\`)`；校验通过后按 `eventId` 幂等处理，金额与订单一致则签发授权码并将订单置为已支付，返回 `200 { ok: true, orderNo, status: 'paid' }`；重复事件返回 `200 { ok: true, duplicate: true }`；订单已支付返回 `200 { ..., alreadyPaid: true }`（不重复发码）；未配置密钥返回 `503 payment_not_configured` |
 | `POST /shop/api/logout` | 删除当前会话并清 Cookie，返回 `{ ok: true }`（无会话也返回 ok） |
 | `GET /shop/api/me` | 返回 `{ customer: { email, createdAt } }` |
 | `POST /shop/api/orders` | 创建 pending 订单，返回 `{ order: OrderDetail }`；订单号格式 `MD-YYYYMMDD-XXXXXX`，金额取 `SHOP_PRICE_CENTS`，产品名 `Mdleaf 永久授权` |
@@ -584,15 +607,16 @@ API：
 | `GET /shop/api/devices` | 需有效会话；返回当前会话邮箱的授权与设备：`{ maxDevices: 2, licenses: [{ licenseId, email, licenseStatus: 'active' \| 'revoked', orderNo, activeDevices, totalDevices, devices: [{ deviceId, deviceName, activatedAt, lastSeenAt, releasedAt }] }] }`。数据来自 `LicenseStore.listLicenses({ email })` 与 `listDevices(licenseId)`：授权按创建时间倒序，设备包含已释放记录（`releasedAt` 非空）且按 `id ASC`；`orderNo` 通过商店库订单的 `license_id` 关联（无订单为 `null`）；不返回 `keyHash`、密钥或管理字段 |
 | `POST /shop/api/devices/unbind` | 需有效会话；body `{ licenseId, deviceId }`（均 trim 后非空且 ≤128 字符）。仅可解绑当前会话邮箱授权下的设备：成功返回 `200 { released: boolean, licenseId, deviceId }`（设备不存在或已释放时 `released: false`，幂等，不改变授权状态，不影响其他授权）；授权不存在或不属于当前账号返回 `404 { code: 'not_found', message: '设备不存在或不属于当前账号' }`；参数非法 / 畸形 JSON / 超 64KB 返回 `400 invalid_request`；非 `POST` 返回 `405 method_not_allowed`；未登录返回 `401 unauthorized` |
 | `GET /shop/api/admin/data` | 管理后台数据（需 `Authorization: Bearer <SHOP_ADMIN_TOKEN>`），详见下文「商店管理后台」 |
+| `GET /shop/api/admin/audit` | 审计日志（需管理员令牌）；查询参数 `limit`（1–500，默认 100）、`q`（匹配 action/email/detail）；返回 `{ logs: [{ id, createdAt, action, email, ip, detail }] }` |
 | `POST /shop/api/admin/release` | 管理后台按邮箱解除设备绑定（需 `Authorization: Bearer <SHOP_ADMIN_TOKEN>`），详见下文「商店管理后台」 |
 
 `POST /shop/api/session` 详细规则：
 
-- 请求体：`{ email, password, mode }`；`Content-Type` 必须为 `application/json`，畸形 JSON / 非对象 / 超过 64KB / 非法字段均返回 `400 { code: 'invalid_request', message }`。校验顺序为 `mode`（仅 `register` / `login`）→ 密码（字符串且长度 8–128）→ 邮箱格式。会话接口按客户端 IP 限速（默认 20 次/分钟，可通过 `SHOP_SESSION_RATE_LIMIT_MAX` 调整），超限在读取请求体与 scrypt 计算之前直接返回 `429 rate_limited`。
+- 请求体：`{ email, password, mode, code? }`；`Content-Type` 必须为 `application/json`，畸形 JSON / 非对象 / 超过 64KB / 非法字段均返回 `400 { code: 'invalid_request', message }`。校验顺序为 `mode`（仅 `register` / `login`）→ 密码（字符串且长度 8–128）→ 邮箱格式；`register` 且开启邮箱验证时必须带 6 位 `code`。会话、发送验证码与找回密码接口共用按客户端 IP 的认证限速桶（默认 20 次/分钟，可通过 `SHOP_SESSION_RATE_LIMIT_MAX` 调整），超限在读取请求体与 scrypt 计算之前直接返回 `429 rate_limited`。
 - 密码规则：字符串类型，按 Unicode 字符计长度 8–128，不 trim 密码本身（首尾空格保留并参与长度计算与哈希）；不满足返回 `400 { code: 'invalid_request', message: '密码长度需为 8–128 个字符' }`。
 - 邮箱规则（商店注册/登录专用，不改变 license-server 全局 `isValidEmail`）：trim + 小写后长度 1–254；恰好一个 `@`；local part 1–64 字符，仅允许 `[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]`，不能以 `.` 开头/结尾、不能出现 `..`；域名至少两个标签、每标签 1–63 字符且仅字母数字/连字符、不能以 `-` 开头/结尾；TLD 至少 2 个字母或 `xn--` 形式字母数字；拒绝空白/控制字符。非法返回 `400 { code: 'invalid_request', message: '邮箱格式不正确' }`。
-- 注册（`mode: 'register'`）：邮箱已存在（无论是否已设置密码）返回 `409 email_taken`，不覆盖已有账号；新邮箱写入 `shop_customers`（`id / email / created_at / password_hash`）、创建会话并 `Set-Cookie`，返回 `200 { ok: true, mode: 'register', registered: true, customer: { email, createdAt } }`。
-- 登录（`mode: 'login'`）：邮箱不存在与密码错误统一返回 `401 invalid_credentials`，不创建会话（邮箱不存在时同样执行一次等价 scrypt，避免通过响应耗时枚举已注册邮箱）；密码正确返回 `200 { ok: true, mode: 'login', registered: false, passwordSet: false, customer: { email, createdAt } }`；历史无密码账号（`password_hash IS NULL`）以本次提交密码原子写入哈希并返回 `passwordSet: true`（并发已被设置时会重新校验密码）。
+- 注册（`mode: 'register'`）：邮箱已存在（无论是否已设置密码）返回 `409 email_taken`，不覆盖已有账号；开启邮箱验证时先校验并消费 `register` 用途验证码（无效返回 `400 invalid_code`）；新邮箱写入 `shop_customers`（`id / email / created_at / password_hash`）、创建会话并 `Set-Cookie`，返回 `200 { ok: true, mode: 'register', registered: true, customer: { email, createdAt } }`。
+- 登录（`mode: 'login'`）：邮箱不存在与密码错误统一返回 `401 invalid_credentials`，不创建会话（邮箱不存在时同样执行一次等价 scrypt，避免通过响应耗时枚举已注册邮箱）；`password_hash` 为 `NULL` 的历史免密账号返回 `403 password_setup_required`，必须先走找回密码/管理员重置；密码正确返回 `200 { ok: true, mode: 'login', registered: false, passwordSet: false, customer: { email, createdAt } }`。
 - 哈希与校验：格式 `scrypt$16384$8$1$<saltBase64url>$<hashBase64url>`；校验时解析参数并限制上限（`N ≤ 2^20`、2 的幂、`r ≤ 32`、`p ≤ 16`、内存上限 256MB），重新计算后使用 `timingSafeEqual` 比较，格式非法返回 `false`。响应、日志和管理后台数据均不包含 `password`、`password_hash` 或哈希字符串。
 
 `OrderDetail`：`{ orderNo, product, amountCents, currency, status: 'pending' | 'paid', createdAt, paidAt, licenseId, licenseKey, maxDevices: 2, activeDevices }`；`activeDevices` 按授权库当前有效设备数计算。公开激活代理接口 `/shop/api/license/activate`、`/shop/api/license/validate`、`/shop/api/license/deactivate` 已移除，访问统一返回 `404 { code: 'not_found', message: '接口不存在' }`。
@@ -601,13 +625,15 @@ API：
 
 ### 页面功能
 
-- 顶部显示产品与价格（来自 `/shop/api/config`）、「正式授权码」「模拟支付（不产生真实扣款）」徽标，并说明购买后自动签发正式授权码、可在 Mdleaf 桌面端「设置 → 许可」输入购买邮箱与授权码激活，当前为模拟支付内测阶段。
-- 未登录显示邮箱 + 密码注册/登录卡片，带「注册」/「登录」双模式切换（`role="tablist"` / `aria-selected`，支持鼠标与方向键切换，切换时清空错误提示并显示/隐藏确认字段，默认「注册」）：
-  - 注册模式：邮箱、确认邮箱、密码（`autocomplete="new-password"`）、确认密码，按钮「注册并登录」，提示「密码 8–128 位；请输入两次确保一致」。
-  - 登录模式：邮箱、密码（`autocomplete="current-password"`），按钮「登录」，提示「已有账号请输入邮箱和密码；老账号首次登录时会以此密码作为账号密码」。
-  - 前端提交前校验（不发请求）：邮箱格式（「请输入正确的邮箱格式」）、两次邮箱一致（规范化后比较，「两次输入的邮箱不一致」）、密码长度 8–128（「密码长度需为 8–128 个字符」）、两次密码一致（「两次输入的密码不一致」）及空值提示；错误显示在 `#auth-error`（`role="alert"`），非法输入框标记 `aria-invalid`。
-  - 提交 `POST /shop/api/session` 带 `{ email, password, mode }`；成功提示分别为「注册成功，已自动登录：xxx」/「登录成功，欢迎回来：xxx」/「已为老账号设置密码并登录：xxx」，进入已登录视图并清空密码与确认密码输入框；`invalid_credentials` 提示「邮箱或密码不正确」；`email_taken` 提示「该邮箱已注册，请直接登录」并自动切换到登录模式（保留邮箱）；`invalid_request` 显示服务端消息；网络错误沿用通用错误提示。
-  - 登录后显示账号栏与退出登录；退出后保留邮箱、清空密码并切回登录模式。
+- 顶部显示产品与价格（来自 `/shop/api/config`）、「正式授权码」与支付模式徽标（mock 模式显示「模拟支付（不产生真实扣款）」，webhook 模式显示「在线支付」）；购买区与提示文案按 `mockPayment` 动态切换，webhook 模式下待支付订单显示「刷新支付状态」而非模拟支付按钮。
+- 未登录显示邮箱 + 密码注册/登录/找回密码卡片，带「注册」/「登录」/「找回密码」三个模式切换（`role="tablist"` / `aria-selected`，支持鼠标与方向键切换，切换时清空敏感字段、错误提示并显示/隐藏对应字段，默认「注册」）：
+  - 注册模式：邮箱、确认邮箱、邮箱验证码（含「发送验证码」按钮与 60 秒重发倒计时）、密码、确认密码，按钮「注册并登录」；提示「请输入邮箱验证码并设置 8–128 位密码（两次输入需一致）」。
+  - 登录模式：邮箱、密码（`autocomplete="current-password"`），按钮「登录」，提示「已有账号请输入邮箱和密码；忘记密码请切换到『找回密码』」。
+  - 找回密码模式：邮箱、邮箱验证码（含发送按钮）、新密码、确认新密码，按钮「重置密码」；提示「通过邮箱验证码验证身份后设置新密码；重置成功后请重新登录」。
+  - 前端提交前校验（不发请求）：邮箱格式、两次邮箱一致、6 位验证码（注册启用验证时与找回密码必填）、密码长度 8–128、两次密码一致及空值提示；错误显示在 `#auth-error`（`role="alert"`），非法输入框标记 `aria-invalid`。
+  - 发送验证码：`POST /shop/api/email/send-code` 带 `{ email, purpose }`；成功提示「验证码已发送至 xxx，请在 10 分钟内输入」并启动冷却；`email_not_configured`、`code_rate_limited`、`mail_failed`、`email_taken` 等给出对应提示。
+  - 提交注册/登录 `POST /shop/api/session`；找回密码提交 `POST /shop/api/password/reset` 成功提示「密码已重置，请使用新密码登录」并切回登录模式；老账号登录返回 `password_setup_required` 时自动切换到找回密码模式并保留邮箱。登录/注册成功进入已登录视图并清空密码、验证码与确认字段；`invalid_credentials` 提示「邮箱或密码不正确」；`invalid_code` 提示「验证码无效或已过期，请重新获取」；`email_taken` 提示「该邮箱已注册，请直接登录」并自动切换到登录模式（保留邮箱）；网络错误沿用通用错误提示。
+  - 登录后显示账号栏与退出登录；退出后保留邮箱、清空密码与验证码并切回登录模式。
 - 购买区：创建订单后展示待支付订单卡片，点击「模拟支付并获取授权码」显示授权码与复制按钮，并提示「授权码已签发，请在 Mdleaf 桌面端 设置 → 许可 输入购买邮箱与授权码完成激活」。
 - 我的订单：订单号、状态（待支付/已支付）、金额、创建/支付时间、授权 ID、授权码与复制按钮；待支付订单可直接继续模拟支付。前台不提供网页设备激活表单或令牌展示；用户可在「我的设备」查看已绑定设备并自助解绑，设备激活记录也可在管理员后台查看 / 管理。
 - 我的设备（查看与自助解绑）：登录 / 刷新后自动调用 `GET /shop/api/devices`；按授权展示（有 `orderNo` 显示订单号，否则授权 ID）、授权状态（有效 / 已吊销 / —）、有效设备数 / 上限（如 `1 / 2`）；每台设备显示完整 `deviceId`（不截断，带复制按钮）、设备名称、激活时间、最近活跃、状态徽标（有效 / 已释放）与释放时间。仅 `releasedAt === null` 的有效设备显示「解除绑定」按钮，点击进入二次确认（文本变为「确认解除绑定」，约 4 秒自动恢复），确认后调用 `POST /shop/api/devices/unbind` 并刷新设备列表与订单，成功提示「已解除设备绑定，名额已释放」；`released: false` 提示「该设备已处于解绑状态」并刷新；错误显示独立提示，401 回到登录区。空状态显示「暂无已绑定设备，请在 Mdleaf 桌面端激活授权」，卡片文案说明同一授权最多 2 台设备、换机可先解绑旧设备、新设备需在 Mdleaf 桌面端激活。
@@ -618,6 +644,8 @@ API：
 管理后台与商店同源提供（静态页 `/shop/admin`、接口 `/shop/api/admin/*`），只读 + 按邮箱解除设备绑定，不提供发码 / 吊销 / 修改金额。
 
 **登录方式**：浏览器访问 `https://<域名>/shop/admin`，输入服务端 `SHOP_ADMIN_TOKEN` 配置的管理员令牌后点击「进入后台」。令牌只保存在当前标签页 `sessionStorage`（键 `mdleaf.shop-admin-token`），刷新页面自动取数，点击「退出」清除；服务端未配置 `SHOP_ADMIN_TOKEN` 时页面仍可打开但提示后台未启用，接口返回 `503 admin_disabled`。
+
+**审计日志**：后台页面底部「审计日志」卡片调用 `GET /shop/api/admin/audit?limit=100&q=...` 展示最近操作（时间、动作、邮箱、IP、详情），支持按动作/邮箱/详情搜索；日志不包含密码、验证码、授权码明文与管理员令牌，默认保留 90 天。
 
 **功能**：
 
@@ -755,6 +783,14 @@ Environment=SHOP_LICENSE_API_URL=http://127.0.0.1:8789
 Environment=SHOP_PRICE_CENTS=2990
 Environment=SHOP_SECURE_COOKIES=1
 Environment=SHOP_TRUST_PROXY=1
+Environment=SHOP_PAYMENT_MODE=mock
+# 正式收款时改为 SHOP_PAYMENT_MODE=webhook 并配置 SHOP_PAYMENT_WEBHOOK_SECRET
+# Environment=SHOP_SMTP_HOST=smtp.example.com
+# Environment=SHOP_SMTP_PORT=465
+# Environment=SHOP_SMTP_SECURE=1
+# Environment=SHOP_SMTP_USER=noreply@example.com
+# Environment=SHOP_SMTP_PASS=<SMTP 密码或授权码>
+# Environment=SHOP_SMTP_FROM=noreply@example.com
 Environment=SHOP_SECRET=<至少16字符（建议32+字符）随机串，例如 openssl rand -hex 24>
 Environment=SHOP_ADMIN_TOKEN=<长随机令牌，例如 openssl rand -hex 32>
 ExecStart=/usr/bin/node /opt/mdleaf/tooling/license-server/shop/server.ts
@@ -790,8 +826,8 @@ location /shop/ {
 - `SHOP_SECRET` 用于派生 AES-256-GCM 密钥加密落库授权码；泄露后可解密商店库内的全部授权码。请使用长随机串、限制文件权限、勿写入日志/截图/仓库；轮换后旧密文将无法解密，测试环境可直接清空商店库重新开始。
 - `SHOP_ADMIN_TOKEN` 是商店管理后台唯一凭据，泄露后他人可查看全部注册用户、订单、授权码与设备记录，并可按邮箱解除设备绑定。请使用长随机令牌（建议 `openssl rand -hex 32`）、仅通过 HTTPS 访问 `/shop/admin`、放入权限 0600 的 `EnvironmentFile`，不要提交或打印；疑似泄露时立即轮换。
 - 普通用户设备接口严格按会话邮箱隔离：只能查看 / 解绑本人邮箱授权下的设备，解绑仅释放设备名额、不吊销或改变授权状态；该能力不提供网页激活，新设备仍需在 Mdleaf 桌面端激活。
-- 商店已采用邮箱 + 密码认证，密码以 scrypt + 随机盐哈希存储；已提供公开 API / 会话接口按 IP 限流、写请求同源 Origin 校验、`Content-Type: application/json` 校验与异步 scrypt，避免阻塞事件循环。但仍未提供邮箱验证码 / 找回密码与审计日志；历史免密账号（`password_hash IS NULL`）首次登录会由首次提交者设置密码，在完成邮箱归属验证前，知道旧账号邮箱的人仍可能抢先认领该账号，正式公开运营前仍建议增加邮箱验证（确认邮箱归属与找回密码）与审计日志。
-- 模拟支付不接入真实支付渠道，支付接口无签名校验；正式接入支付平台时应由服务端校验平台 webhook 签名后再执行发码（可复用同一 `issueLicense` + 订单幂等逻辑）。
+- 商店已采用邮箱 + 密码认证，密码以 scrypt + 随机盐哈希存储；已提供邮箱验证码注册、邮箱验证码找回密码、历史免密账号禁止首次登录直接设置密码（必须验证码重置或管理员 CLI 人工重置）、公开与认证接口按 IP 限流、写请求同源 Origin 校验、`Content-Type: application/json` 校验、异步 scrypt、支付回调 HMAC 签名校验与幂等去重，以及数据库审计日志与后台查看。生产部署务必配置 `SHOP_SMTP_HOST` 等 SMTP 参数，否则无法发送验证码；未配置 SMTP 时历史免密账号需由管理员运行 `node tooling/license-server/shop/cli.ts reset-password --email <email>` 人工设置密码。
+- 模拟支付仅用于本地/内测：`SHOP_PAYMENT_MODE=mock` 时 `/shop/api/orders/:orderNo/pay` 会直接发码；正式收款前必须设置 `SHOP_PAYMENT_MODE=webhook` 并配置 `SHOP_PAYMENT_WEBHOOK_SECRET`，由支付平台服务端按上述 HMAC 规范回调 `POST /shop/api/payments/webhook`（若平台使用 RSA/官方 SDK 验签，可在 `handlePaymentWebhook` 的验签入口替换为对应逻辑，金额校验、事件幂等与发码复用同一流程）。
 - 生产 HTTPS 部署务必设置 `SHOP_SECURE_COOKIES=1`，并确保商店只监听 `127.0.0.1`、由 Nginx 终止 TLS。
 
 ## 10. 测试
