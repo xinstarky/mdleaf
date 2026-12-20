@@ -37,13 +37,13 @@ describe('translate-flow helpers', () => {
   it('translateFlow 读取当前设置并校验服务配置', () => {
     const settings = { ...DEFAULT_SETTINGS };
     const showNotice = vi.fn();
-    const openSettings = vi.fn();
+    const promptSettings = vi.fn();
     const flow = createTranslateFlow({
       getSettings: () => settings,
       persistSettings: vi.fn(),
       syncSettingsUI: vi.fn(),
       showNotice,
-      openSettings,
+      promptSettings,
       ensureSafeProcessor: vi.fn(),
       ensureTranslatedProcessor: vi.fn(),
       describeRenderError: (error: unknown) => String(error),
@@ -64,13 +64,28 @@ describe('translate-flow helpers', () => {
     settings.translateBaseUrl = '';
     settings.translateModel = '';
     expect(flow.ensureTranslationConfigured()).toBe(false);
-    expect(showNotice).toHaveBeenCalledTimes(1);
-    showNotice.mock.calls[0]?.[1]?.run();
-    expect(openSettings).toHaveBeenCalledTimes(1);
+    expect(promptSettings).toHaveBeenCalledTimes(1);
+    expect(promptSettings).toHaveBeenLastCalledWith({
+      title: '需要配置翻译服务',
+      message: '请先在设置中完成翻译服务配置（缺少：API 地址、模型）。',
+      tab: 'translation',
+      focus: 'translateBaseUrl',
+    });
+    expect(showNotice).not.toHaveBeenCalled();
 
     settings.translateBaseUrl = 'https://api.example.com/v1';
     settings.translateModel = 'model';
+    expect(flow.ensureTranslationConfigured()).toBe(false);
+    expect(promptSettings).toHaveBeenLastCalledWith({
+      title: '需要设置 API Key',
+      message: '翻译需要使用 API Key，请先在设置中填写后再试。',
+      tab: 'translation',
+      focus: 'translateApiKey',
+    });
+
+    settings.translateApiKey = 'sk-test';
     expect(flow.ensureTranslationConfigured()).toBe(true);
+    expect(promptSettings).toHaveBeenCalledTimes(2);
     expect(flow.translationConfig()).toEqual({
       baseUrl: 'https://api.example.com/v1',
       apiKey: settings.translateApiKey,
@@ -85,6 +100,50 @@ describe('translate-flow helpers', () => {
     expect(flow.translatedFileName('日本語')).toBe('doc.日本語.md');
   });
 
+  it('openTranslateDialog 与 openBatchTranslateDialog 未配置时拦截，配置完整时正常打开', () => {
+    const settings = { ...DEFAULT_SETTINGS };
+    const promptSettings = vi.fn();
+    const openTranslateDialog = vi.fn();
+    const openBatchTranslateDialog = vi.fn();
+    const flow = createTranslateFlow({
+      getSettings: () => settings,
+      persistSettings: vi.fn(),
+      syncSettingsUI: vi.fn(),
+      showNotice: vi.fn(),
+      promptSettings,
+      ensureSafeProcessor: vi.fn(),
+      ensureTranslatedProcessor: vi.fn(),
+      describeRenderError: String,
+      getPreviewOptions: vi.fn(),
+      getPreviewPatchOptions: vi.fn(),
+      renderNow: vi.fn(),
+      requireLicense: () => true,
+      showDocument: vi.fn(async () => undefined),
+      getFileName: () => 'doc.md',
+      replaceSelection: vi.fn(),
+      replaceDocument: vi.fn(),
+      openTranslateDialog,
+      openBatchTranslateDialog,
+      syncPreviewTarget: vi.fn(),
+      getBatchTabs: () => [],
+    } as unknown as Parameters<typeof createTranslateFlow>[0]);
+
+    flow.openTranslateDialog();
+    flow.openBatchTranslateDialog();
+    expect(promptSettings).toHaveBeenCalledTimes(2);
+    expect(openTranslateDialog).not.toHaveBeenCalled();
+    expect(openBatchTranslateDialog).not.toHaveBeenCalled();
+
+    // 本地服务无需 API Key
+    settings.translateBaseUrl = 'http://127.0.0.1:11434/v1';
+    settings.translateModel = 'qwen3';
+    flow.openTranslateDialog();
+    flow.openBatchTranslateDialog();
+    expect(promptSettings).toHaveBeenCalledTimes(2);
+    expect(openTranslateDialog).toHaveBeenCalledTimes(1);
+    expect(openBatchTranslateDialog).toHaveBeenCalledTimes(1);
+  });
+
   it('blockUiRemoteContent 关闭设置时原样返回，开启时阻断远程图片', () => {
     const settings = { ...DEFAULT_SETTINGS, blockRemoteContent: false };
     const flow = createTranslateFlow({
@@ -92,7 +151,7 @@ describe('translate-flow helpers', () => {
       persistSettings: vi.fn(),
       syncSettingsUI: vi.fn(),
       showNotice: vi.fn(),
-      openSettings: vi.fn(),
+      promptSettings: vi.fn(),
       ensureSafeProcessor: vi.fn(),
       ensureTranslatedProcessor: vi.fn(),
       describeRenderError: String,
@@ -129,7 +188,7 @@ describe('translate-flow helpers', () => {
       persistSettings,
       syncSettingsUI,
       showNotice: vi.fn(),
-      openSettings: vi.fn(),
+      promptSettings: vi.fn(),
       ensureSafeProcessor: vi.fn(),
       ensureTranslatedProcessor: vi.fn(),
       describeRenderError: String,

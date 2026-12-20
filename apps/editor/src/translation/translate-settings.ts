@@ -5,6 +5,7 @@ import {
   describeTranslationError,
   findProviderByBaseUrl,
   findProviderById,
+  isLocalTranslationEndpoint,
   listModels,
   normalizeTranslationBaseUrl,
   type TranslationConfig,
@@ -140,6 +141,7 @@ export function createTranslateSettings(
   function syncConfigStatus(): void {
     const baseUrl = elements.baseUrlInput.value.trim();
     const model = elements.modelInput.value.trim();
+    const apiKey = elements.apiKeyInput.value.trim();
     const missing: string[] = [];
     if (baseUrl === '') missing.push(t('API 地址'));
     if (model === '') missing.push(t('模型'));
@@ -152,6 +154,13 @@ export function createTranslateSettings(
     }
     if (!isHttpUrl(baseUrl)) {
       elements.configStatus.textContent = t('翻译 API 地址无效，仅支持 http:// 或 https://');
+      elements.configStatus.dataset.tone = 'warning';
+      return;
+    }
+    if (apiKey === '' && !isLocalTranslationEndpoint(baseUrl)) {
+      elements.configStatus.textContent = t('未配置：缺少 {fields}', {
+        fields: t('API Key'),
+      });
       elements.configStatus.dataset.tone = 'warning';
       return;
     }

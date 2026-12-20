@@ -1,5 +1,8 @@
 import type { Settings } from '../settings/settings.js';
+import type { SettingsPrompt } from '../settings/settings-prompt.js';
 import { t } from '../shared/i18n.js';
+import { translationSetupPrompt } from '../translation/setup-prompt.js';
+import { type TranslationConfig, translationConfigured } from '../translation/translation.js';
 import { toast } from '../ui/toast.js';
 import type { AiApplyMode, AiScopeLabel } from './ai-dialog.js';
 import {
@@ -27,13 +30,8 @@ export function aiWritingFileNameFor(fileName: string, actionKey: string): strin
 
 export interface AiFlowDeps {
   getSettings(): Settings;
-  isServiceConfigured(): boolean;
-  showNotice(
-    message: string,
-    action?: { label: string; run: () => void },
-    tone?: 'danger' | 'info',
-  ): void;
-  openSettings(): void;
+  getTranslationConfig(): TranslationConfig;
+  promptSettings: SettingsPrompt;
   requireLicense(): boolean;
   getSelectedText(): string;
   getValue(): string;
@@ -69,12 +67,9 @@ export interface AiFlow {
 
 export function createAiFlow(deps: AiFlowDeps): AiFlow {
   function ensureAiServiceConfigured(): boolean {
-    if (deps.isServiceConfigured()) return true;
-    deps.showNotice(
-      t('请先在设置中配置翻译 / AI 服务（API 地址与模型）'),
-      { label: t('打开设置'), run: () => deps.openSettings() },
-      'info',
-    );
+    const config = deps.getTranslationConfig();
+    if (translationConfigured(config)) return true;
+    deps.promptSettings(translationSetupPrompt(config, 'ai'));
     return false;
   }
 

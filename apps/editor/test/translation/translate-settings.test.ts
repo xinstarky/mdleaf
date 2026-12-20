@@ -276,6 +276,7 @@ describe('translate-settings', () => {
     const ctx = setup();
     ctx.baseUrlInput.value = 'https://api.example.com/v1';
     ctx.modelInput.value = 'my-model';
+    ctx.apiKeyInput.value = 'sk-test';
     ctx.setProviderId(CUSTOM_PROVIDER_ID);
     ctx.controller.refresh();
     ctx.buttonById(CUSTOM_PROVIDER_ID).click();
@@ -358,7 +359,7 @@ describe('translate-settings', () => {
     expect(ctx.apiKeyToggle.textContent).toBe('显示');
   });
 
-  it('配置状态区分缺字段、非法地址与已配置', () => {
+  it('配置状态区分缺字段、非法地址、缺 API Key 与已配置', () => {
     const ctx = setup();
     ctx.controller.refresh();
     expect(ctx.configStatus.textContent).toBe('未配置：缺少 API 地址、模型');
@@ -372,8 +373,32 @@ describe('translate-settings', () => {
 
     ctx.baseUrlInput.value = 'https://api.example.com/v1';
     ctx.controller.refresh();
+    expect(ctx.configStatus.textContent).toBe('未配置：缺少 API Key');
+    expect(ctx.configStatus.dataset.tone).toBe('warning');
+
+    ctx.apiKeyInput.value = 'sk-test';
+    ctx.controller.refresh();
     expect(ctx.configStatus.textContent).toBe('已配置');
     expect(ctx.configStatus.dataset.tone).toBe('success');
+  });
+
+  it('本地与私有网段服务留空 API Key 视为已配置', () => {
+    const ctx = setup();
+    ctx.baseUrlInput.value = 'http://127.0.0.1:11434/v1';
+    ctx.modelInput.value = 'qwen3:8b';
+    ctx.controller.refresh();
+    expect(ctx.configStatus.textContent).toBe('已配置');
+    expect(ctx.configStatus.dataset.tone).toBe('success');
+
+    ctx.baseUrlInput.value = 'http://192.168.1.10:1234/v1';
+    ctx.controller.refresh();
+    expect(ctx.configStatus.textContent).toBe('已配置');
+    expect(ctx.configStatus.dataset.tone).toBe('success');
+
+    ctx.baseUrlInput.value = 'https://api.deepseek.com';
+    ctx.controller.refresh();
+    expect(ctx.configStatus.textContent).toBe('未配置：缺少 API Key');
+    expect(ctx.configStatus.dataset.tone).toBe('warning');
   });
 
   it('测试连接发送固定 Hello 并展示成功', async () => {

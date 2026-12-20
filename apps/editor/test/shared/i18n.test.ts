@@ -81,6 +81,34 @@ describe('i18n', () => {
     expect(t('原文 · {scope}', { scope: 'Selection' })).toBe('Source · Selection');
   });
 
+  it('配置与许可弹窗提示文案有英文映射', () => {
+    setUiLanguage('en');
+    expect(t('需要设置 API Key')).toBe('API key required');
+    expect(t('需要配置翻译服务')).toBe('Translation setup required');
+    expect(t('需要配置 AI 服务')).toBe('AI setup required');
+    expect(t('需要激活许可')).toBe('License activation required');
+    expect(t('翻译需要使用 API Key，请先在设置中填写后再试。')).toBe(
+      'Translation requires an API key. Add it in settings and try again.',
+    );
+    expect(t('AI 功能需要使用 API Key，请先在设置中填写后再试。')).toBe(
+      'AI features require an API key. Add it in settings and try again.',
+    );
+    expect(
+      t('请先在设置中完成翻译服务配置（缺少：{fields}）。', {
+        fields: [t('API 地址'), t('模型')].join(t('、')),
+      }),
+    ).toBe(
+      'Complete the translation service setup in settings first (missing: API address, Model).',
+    );
+    expect(
+      t('请先在设置中完成翻译 / AI 服务配置（缺少：{fields}）。', {
+        fields: [t('模型'), t('API Key')].join(t('、')),
+      }),
+    ).toBe(
+      'Complete the translation / AI service setup in settings first (missing: Model, API key).',
+    );
+  });
+
   it('工作区删除保留未保存标签的提示有英文映射', () => {
     setUiLanguage('en');
     expect(t('文件已被删除，未保存的修改保留在标签页中')).toBe(

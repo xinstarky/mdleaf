@@ -81,6 +81,7 @@ describe('export-flows helpers', () => {
       getKnowledgeRoot: () => null,
       refreshKnowledgeIndex: vi.fn(async () => undefined),
       requireLicense,
+      ensureTranslationConfigured: vi.fn(() => true),
       getPreviewOptions: () => ({ theme: 'light', math: false, mermaid: false }),
       renderMarkdownFragment: () => '',
       renderMarkdownSafeFragment: () => '',
@@ -97,5 +98,47 @@ describe('export-flows helpers', () => {
     await flows.exportWord();
     await flows.exportEpub();
     expect(requireLicense).toHaveBeenCalledTimes(3);
+  });
+
+  it('双语导出无译文时先检查翻译配置，未配置返回，已配置保留原提示', async () => {
+    const makeFlows = (ensureTranslationConfigured: () => boolean) =>
+      createExportFlows({
+        getSettings: () => ({ ...DEFAULT_SETTINGS }),
+        getTheme: () => 'light',
+        getFileName: () => 'doc.md',
+        getWorkspaceController: () => null,
+        getKnowledgeIndex: () => null,
+        getKnowledgeRoot: () => null,
+        refreshKnowledgeIndex: vi.fn(async () => undefined),
+        requireLicense: () => true,
+        ensureTranslationConfigured,
+        getPreviewOptions: () => ({ theme: 'light', math: false, mermaid: false }),
+        renderMarkdownFragment: () => '',
+        renderMarkdownSafeFragment: () => '',
+        getCurrentTranslation: () => null,
+        imageTools: { resolveExportImage: vi.fn(async () => null) },
+        openBatchExportDialog: vi.fn(),
+        openStaticSiteDialog: vi.fn(),
+        lanShareOpen: vi.fn(),
+        lanShareSetGenerating: vi.fn(),
+        lanShareSetInfo: vi.fn(),
+        lanShareSetError: vi.fn(),
+      } as unknown as Parameters<typeof createExportFlows>[0]);
+
+    const toasts = document.getElementById('toasts');
+    if (toasts !== null) toasts.replaceChildren();
+    const ensureUnconfigured = vi.fn(() => false);
+    await makeFlows(ensureUnconfigured).exportBilingual();
+    expect(ensureUnconfigured).toHaveBeenCalledTimes(1);
+    expect(document.getElementById('toasts')?.textContent ?? '').not.toContain(
+      '请先在预览区切换到「译文」生成翻译后再导出',
+    );
+
+    const ensureConfigured = vi.fn(() => true);
+    await makeFlows(ensureConfigured).exportBilingual();
+    expect(ensureConfigured).toHaveBeenCalledTimes(1);
+    expect(document.getElementById('toasts')?.textContent ?? '').toContain(
+      '请先在预览区切换到「译文」生成翻译后再导出',
+    );
   });
 });

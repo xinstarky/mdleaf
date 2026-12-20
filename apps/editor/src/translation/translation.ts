@@ -230,8 +230,58 @@ export function effectiveTargetLanguage(preferred: string, ui: 'zh' | 'en'): str
   return ui === 'en' ? '中文' : 'English';
 }
 
+export type TranslationMissingField = 'baseUrl' | 'model' | 'apiKey';
+
+/** 本地/局域网端点不需要 API Key（Ollama、LM Studio、本机与私有网段）。 */
+export function isLocalTranslationEndpoint(baseUrl: string): boolean {
+  const provider = findProviderByBaseUrl(baseUrl);
+  if (provider?.category === 'local') return true;
+  let hostname: string;
+  try {
+    hostname = new URL(baseUrl.trim()).hostname.toLowerCase();
+  } catch {
+    return false;
+  }
+  if (hostname === '') return false;
+  const bare =
+    hostname.startsWith('[') && hostname.endsWith(']') ? hostname.slice(1, -1) : hostname;
+  if (bare === 'localhost' || bare.endsWith('.localhost') || bare.endsWith('.local')) return true;
+  if (bare === '0.0.0.0' || bare === '::1') return true;
+  if (bare.startsWith('127.')) return true;
+  if (bare.startsWith('10.') || bare.startsWith('192.168.')) return true;
+  if (/^172\.(?:1[6-9]|2\d|3[01])\./u.test(bare)) return true;
+  if (/^f[cd][0-9a-f]{0,2}:/u.test(bare)) return true;
+  if (/^fe80[0-9a-f]{0,3}:/u.test(bare)) return true;
+  return false;
+}
+
+/** 按 baseUrl、model、apiKey 顺序返回缺失字段。空 baseUrl 时不把 apiKey 列入缺失字段。 */
+export function translationMissingFields(config: TranslationConfig): TranslationMissingField[] {
+  const baseUrl = config.baseUrl.trim();
+  const model = config.model.trim();
+  const apiKey = config.apiKey.trim();
+  const missing: TranslationMissingField[] = [];
+  if (baseUrl === '') missing.push('baseUrl');
+  if (model === '') missing.push('model');
+  if (baseUrl !== '' && apiKey === '' && !isLocalTranslationEndpoint(baseUrl)) {
+    missing.push('apiKey');
+  }
+  return missing;
+}
+
+export function translationMissingFieldLabel(field: TranslationMissingField): string {
+  switch (field) {
+    case 'baseUrl':
+      return t('API 地址');
+    case 'model':
+      return t('模型');
+    case 'apiKey':
+      return t('API Key');
+  }
+}
+
 export function translationConfigured(config: TranslationConfig): boolean {
-  return config.baseUrl.trim() !== '' && config.model.trim() !== '';
+  return translationMissingFields(config).length === 0;
 }
 
 /** 允许用户填 `https://host/v1` 或完整的 `https://host/v1/chat/completions`。 */

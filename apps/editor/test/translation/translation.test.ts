@@ -10,6 +10,7 @@ import {
   effectiveTargetLanguage,
   findProviderByBaseUrl,
   findProviderById,
+  isLocalTranslationEndpoint,
   listModels,
   modelsUrl,
   normalizeTranslationBaseUrl,
@@ -20,6 +21,8 @@ import {
   TranslationError,
   translateMarkdown,
   translationConfigured,
+  translationMissingFieldLabel,
+  translationMissingFields,
 } from '../../src/translation/translation.js';
 
 const config = { baseUrl: 'https://api.example.com/v1', apiKey: 'sk-test', model: 'test-model' };
@@ -38,10 +41,76 @@ function chatResponse(content: string, finishReason = 'stop'): Response {
 }
 
 describe('translation config', () => {
-  it('未填地址或模型视为未配置', () => {
+  it('配置完整性检查地址、模型与远程端点 API Key', () => {
     expect(translationConfigured({ baseUrl: '', apiKey: 'k', model: 'm' })).toBe(false);
     expect(translationConfigured({ baseUrl: 'https://a', apiKey: 'k', model: '' })).toBe(false);
-    expect(translationConfigured({ baseUrl: ' https://a ', apiKey: '', model: 'm' })).toBe(true);
+    expect(translationConfigured({ baseUrl: 'https://a', apiKey: '', model: 'm' })).toBe(false);
+    expect(translationConfigured({ baseUrl: 'https://a', apiKey: '  ', model: 'm' })).toBe(false);
+    expect(translationConfigured({ baseUrl: ' https://a ', apiKey: 'sk', model: 'm' })).toBe(true);
+    expect(
+      translationConfigured({ baseUrl: 'http://127.0.0.1:11434/v1', apiKey: '', model: 'm' }),
+    ).toBe(true);
+  });
+
+  it('translationMissingFields 按地址、模型、API Key 顺序返回，空地址不列 API Key', () => {
+    expect(translationMissingFields({ baseUrl: '', apiKey: '', model: '' })).toEqual([
+      'baseUrl',
+      'model',
+    ]);
+    expect(translationMissingFields({ baseUrl: '  ', apiKey: '', model: 'm' })).toEqual([
+      'baseUrl',
+    ]);
+    expect(
+      translationMissingFields({ baseUrl: 'https://api.example.com/v1', apiKey: '', model: '' }),
+    ).toEqual(['model', 'apiKey']);
+    expect(
+      translationMissingFields({ baseUrl: 'https://api.example.com/v1', apiKey: '  ', model: 'm' }),
+    ).toEqual(['apiKey']);
+    expect(
+      translationMissingFields({ baseUrl: 'https://api.example.com/v1', apiKey: 'sk', model: 'm' }),
+    ).toEqual([]);
+    expect(
+      translationMissingFields({ baseUrl: 'http://127.0.0.1:11434/v1', apiKey: '', model: 'm' }),
+    ).toEqual([]);
+  });
+
+  it('isLocalTranslationEndpoint 识别本机、私有网段与内置本地服务商', () => {
+    for (const url of [
+      'http://127.0.0.1:11434/v1',
+      'http://127.0.0.1:1234/v1',
+      'http://localhost:11434/v1',
+      'http://app.localhost/v1',
+      'http://myhost.local/v1',
+      'http://0.0.0.0:8080/v1',
+      'http://[::1]:11434/v1',
+      'http://10.0.0.5/v1',
+      'http://192.168.1.20:8000/v1',
+      'http://172.16.0.1/v1',
+      'http://172.31.255.1/v1',
+      'http://[fc00::1]/v1',
+      'http://[fd12:3456::1]:8080/v1',
+      'http://[fe80::1]:8080/v1',
+    ]) {
+      expect(isLocalTranslationEndpoint(url), url).toBe(true);
+    }
+    for (const url of [
+      'https://api.example.com/v1',
+      'https://api.deepseek.com',
+      'http://172.15.0.1/v1',
+      'http://172.32.0.1/v1',
+      'http://192.169.1.1/v1',
+      'http://11.0.0.1/v1',
+      'not a url',
+      '',
+    ]) {
+      expect(isLocalTranslationEndpoint(url), url).toBe(false);
+    }
+  });
+
+  it('translationMissingFieldLabel 返回中文字段标签', () => {
+    expect(translationMissingFieldLabel('baseUrl')).toBe('API 地址');
+    expect(translationMissingFieldLabel('model')).toBe('模型');
+    expect(translationMissingFieldLabel('apiKey')).toBe('API Key');
   });
 
   it('目标语言留空时按界面语言给默认值', () => {
