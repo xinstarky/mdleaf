@@ -22,6 +22,7 @@ tooling/license-server/
 │   └── cli.ts                  # 管理 CLI（issue/list/revoke/devices/release）
 ├── web/                        # 零依赖浏览器测试页（index.html / styles.css / app.js）
 ├── admin/                      # 零依赖管理后台（index.html / styles.css / app.js）
+├── shop/                       # 自助购买与激活测试站（server.ts + public/）
 └── test/                       # vitest 测试（全部使用临时目录/临时 DB/临时密钥）
 ```
 
@@ -471,7 +472,177 @@ server {
 6. 健康检查：`curl https://<授权服务地址>/health` 应返回 `{"ok":true}`。
 7. 定期备份数据库文件；私钥离线备份，切勿放入代码仓库或公开渠道。若私钥泄露，立即用 `generate-keys.mjs --force` 轮换密钥并重新发布携带新公钥的客户端。
 
-## 9. 测试
+## 9. 自助购买与激活测试站（shop）
+
+`tooling/license-server/shop/` 提供一个零第三方依赖、零构建的独立测试站，用于完整验证「邮箱注册/登录 → 下单 → 模拟支付 → 自动发码 → 网页激活 / 校验 / 解绑」自助流程：
+
+- 仅邮箱、免密码登录：首次输入邮箱即注册并登录，再次输入即登录；会话通过 `HttpOnly; SameSite=Lax; Path=/shop` Cookie 保持 7 天。
+- 购买与模拟支付：创建 pending 订单后点击「模拟支付并获取授权码」，服务端直接调用 `LicenseStore.issueLicense(...)` 在授权库签发真实授权记录（`note` 为订单号），不会产生真实扣款。
+- 授权码安全：授权码明文仅以 AES-256-GCM 密文（密钥由 `SHOP_SECRET` 派生）存入商店库，仅在已登录且属于当前用户的订单响应中解密返回；日志与错误不输出授权码或 `SHOP_SECRET`。
+- 激活代理：网页通过服务端代理调用真实授权服务的 `/api/license/activate`、`/api/license/validate`、`/api/license/deactivate`，代理时使用当前会话邮箱，并将上游状态码与 JSON 原样透传。
+- **独立测试环境**：使用独立的 SQLite 商店库与独立授权库，并连接独立的测试授权服务实例；不修改生产授权服务代码、不影响生产授权库与生产数据库。
+
+目录：
+
+```
+tooling/license-server/shop/
+├── server.ts          # 零依赖 HTTP 服务（Node 22.18 原生 TS 运行）
+└── public/
+    ├── index.html     # 商店单页（中文界面，无内联脚本/样式）
+    ├── styles.css
+    └── app.js         # 注册/订单/激活交互（全部使用 DOM API）
+```
+
+### 本地联调启动
+
+```bash
+# 终端 1：启动开发模式授权服务实例（独立端口 8789 + 临时库，避免污染生产数据）
+LICENSE_DEV_KEY=1 \
+LICENSE_PORT=8789 \
+LICENSE_HOST=127.0.0.1 \
+LICENSE_DB_PATH=/tmp/mdleaf-test/licenses.db \
+node tooling/license-server/src/server.ts
+
+# 终端 2：启动商店测试站（同一临时授权库 + 独立商店库）
+SHOP_LICENSE_API_URL=http://127.0.0.1:8789 \
+SHOP_DB_PATH=/tmp/mdleaf-test/shop.db \
+SHOP_LICENSE_DB_PATH=/tmp/mdleaf-test/licenses.db \
+SHOP_SECRET="$(openssl rand -hex 24)" \
+SHOP_PORT=8791 \
+node tooling/license-server/shop/server.ts
+# 或：pnpm --filter @mdleaf/license-server shop
+```
+
+浏览器访问 `http://127.0.0.1:8791/shop/`。两个进程同时打开同一个测试授权库 `licenses.db`（SQLite WAL + 5 秒 busy timeout）；shop 签发后测试授权服务的激活接口可立即查到该授权。
+
+### 环境变量
+
+| 变量 | 默认值 | 说明 |
+| --- | --- | --- |
+| `SHOP_HOST` | `127.0.0.1` | 商店监听地址；反向代理部署保持本机监听 |
+| `SHOP_PORT` | `8791` | 商店监听端口（0–65535 整数；0 表示随机端口） |
+| `SHOP_DB_PATH` | `license-data/shop.db` | 商店库（customers / sessions / orders）路径，相对进程 cwd 解析 |
+| `SHOP_LICENSE_DB_PATH` | `license-data/licenses.db` | 授权库路径，相对进程 cwd 解析；应与测试授权服务实例使用同一文件 |
+| `SHOP_LICENSE_API_URL` | `http://127.0.0.1:8789` | 测试授权服务地址（必须是 http/https URL） |
+| `SHOP_SECRET` | 无（必填） | 加密落库授权码的密钥材料，trim 后至少 16 字符；**不得泄露或提交到仓库**。直接启动时缺失或过短会启动失败，不会打印该值 |
+| `SHOP_PRICE_CENTS` | `9900` | 商品价格（分），非负整数（默认 ¥99.00） |
+| `SHOP_SECURE_COOKIES` | 未设置 | 设为 `1` 时给会话 Cookie 追加 `Secure`；经 HTTPS 反代对外部署时必须设为 `1` |
+
+### HTTP 接口
+
+所有路径均以 `/shop` 前缀设计（Nginx `proxy_pass http://127.0.0.1:8791;` 不剥离前缀即可）。静态页面带严格 CSP：`default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'`，以及 `Cache-Control: no-store`、`X-Content-Type-Options: nosniff`、`Referrer-Policy: no-referrer`。请求体上限 64KB，畸形 JSON 返回 `400 invalid_request`，方法不匹配返回 `405 method_not_allowed`，内部异常返回 `500 internal_error`，不泄漏堆栈或密钥。除 `/shop/api/config`、`/shop/api/session`、`/shop/api/logout` 外，`/shop/api/*` 均要求有效会话，否则返回 `401 { code: 'unauthorized', message: '请先登录' }`。
+
+静态：
+
+- `GET /shop` → `301` 到 `/shop/`；`GET /shop/` → `index.html`；`GET /shop/styles.css`、`GET /shop/app.js`（仅 GET，白名单之外返回 404）。
+
+API：
+
+| 方法与路径 | 说明 |
+| --- | --- |
+| `GET /shop/api/config` | 商品配置：`{ productName, priceCents, currency: 'CNY', mockPayment: true, testEnvironment: true }` |
+| `POST /shop/api/session` | body `{ email }`；规范化并校验邮箱；首次出现返回 `registered: true` 并注册，已存在返回 `registered: false` 并登录；创建会话并 `Set-Cookie: mdleaf_shop_session=...` |
+| `POST /shop/api/logout` | 删除当前会话并清 Cookie，返回 `{ ok: true }`（无会话也返回 ok） |
+| `GET /shop/api/me` | 返回 `{ customer: { email, createdAt } }` |
+| `POST /shop/api/orders` | 创建 pending 订单，返回 `{ order: OrderDetail }`；订单号格式 `MD-YYYYMMDD-XXXXXX`，金额取 `SHOP_PRICE_CENTS`，产品名 `Mdleaf 永久授权` |
+| `GET /shop/api/orders` | 返回当前用户订单 `{ orders: OrderDetail[] }`（按创建时间倒序）；`licenseKey` 仅对已支付订单解密返回 |
+| `POST /shop/api/orders/:orderNo/pay` | 模拟支付：pending → 生成授权码、计算哈希、写入授权库并加密保存明文，更新订单为 `paid`，返回 `{ order: OrderDetail }`；已支付订单重复调用幂等返回同一订单与授权码，不重复签发。订单不属于当前用户或不存在返回 404 |
+| `POST /shop/api/license/activate` | body `{ licenseKey, deviceId, deviceName? }`（`deviceName` 默认 `Web 测试设备`）；以当前会话邮箱代理调用授权服务 `/api/license/activate`，透传状态码与 JSON |
+| `POST /shop/api/license/validate` | body `{ licenseKey, deviceId }`；代理调用 `/api/license/validate` |
+| `POST /shop/api/license/deactivate` | body `{ licenseKey, deviceId }`；代理调用 `/api/license/deactivate` |
+
+`OrderDetail`：`{ orderNo, product, amountCents, currency, status: 'pending' | 'paid', createdAt, paidAt, licenseId, licenseKey, maxDevices: 2, activeDevices }`；`activeDevices` 按授权库当前有效设备数计算。上游授权服务不可达或 10 秒超时返回 `502 { code: 'license_service_unavailable', message: '授权服务暂不可用' }`。
+
+### 页面功能
+
+- 顶部显示产品与价格（来自 `/shop/api/config`）、「独立测试环境」「模拟支付，不产生真实扣款」徽标与测试环境说明。
+- 未登录显示邮箱注册/登录卡片；登录后显示账号栏与退出登录。
+- 购买区：创建订单后展示待支付订单卡片，点击「模拟支付并获取授权码」显示授权码、复制按钮与「去激活设备」。
+- 我的订单：订单号、状态（待支付/已支付）、金额、创建/支付时间、授权码与复制按钮；待支付订单可直接继续模拟支付。
+- 设备激活：只读展示当前账号邮箱、授权码、设备名称（默认 `Web 测试设备`）、设备 ID（保存在本机 `localStorage`，可一键生成新 ID 模拟多设备）；支持激活、校验、解除本设备绑定，展示令牌（截断显示 + 复制完整令牌）、解码后的 payload（本地时间）与设备列表；常见错误码给出中文提示。
+- 刷新页面通过 `/shop/api/me` 恢复会话；401 时回到登录区。
+
+### 生产 / 测试服务器部署示例
+
+新增独立的测试授权服务实例（8789）与商店实例（8791），二者仅监听 `127.0.0.1`，使用独立数据目录与测试签名密钥，互不影响生产授权服务（8787）。`SHOP_LICENSE_DB_PATH` 必须指向测试授权服务实例的 `LICENSE_DB_PATH`，两个服务使用同一系统用户运行以便并发访问 SQLite WAL 文件。
+
+```ini
+# /etc/systemd/system/mdleaf-license-test.service
+[Unit]
+Description=Mdleaf License Server (test instance)
+After=network.target
+
+[Service]
+Type=simple
+User=mdleaf
+WorkingDirectory=/opt/mdleaf
+Environment=LICENSE_HOST=127.0.0.1
+Environment=LICENSE_PORT=8789
+Environment=LICENSE_DB_PATH=/var/lib/mdleaf-test/licenses.db
+Environment=LICENSE_PRIVATE_KEY_PATH=/etc/mdleaf-test/private.pem
+Environment=LICENSE_TRUST_PROXY=1
+ExecStart=/usr/bin/node /opt/mdleaf/tooling/license-server/src/server.ts
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target
+```
+
+```ini
+# /etc/systemd/system/mdleaf-shop.service
+[Unit]
+Description=Mdleaf Shop (self-service test store)
+After=network.target mdleaf-license-test.service
+
+[Service]
+Type=simple
+User=mdleaf
+WorkingDirectory=/opt/mdleaf
+Environment=SHOP_HOST=127.0.0.1
+Environment=SHOP_PORT=8791
+Environment=SHOP_DB_PATH=/var/lib/mdleaf-test/shop.db
+Environment=SHOP_LICENSE_DB_PATH=/var/lib/mdleaf-test/licenses.db
+Environment=SHOP_LICENSE_API_URL=http://127.0.0.1:8789
+Environment=SHOP_PRICE_CENTS=9900
+Environment=SHOP_SECURE_COOKIES=1
+Environment=SHOP_SECRET=<至少16字符（建议32+字符）随机串，例如 openssl rand -hex 24>
+ExecStart=/usr/bin/node /opt/mdleaf/tooling/license-server/shop/server.ts
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target
+```
+
+> 建议把 `SHOP_SECRET` 放到仅服务用户可读的 `EnvironmentFile`（权限 0600），不要写进仓库或日志。
+
+Nginx（挂载在现有 HTTPS 站点的 `/shop/` 路径下；`proxy_pass` 不带尾部路径以保留 `/shop/...` 前缀）：
+
+```nginx
+location = /shop {
+    return 301 /shop/;
+}
+
+location /shop/ {
+    proxy_pass http://127.0.0.1:8791;
+    proxy_set_header Host $host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+}
+```
+
+可选：如测试授权服务也需要独立后台或健康检查，可在同一 Nginx 中用其它内部路径（如 `/test-license/`）反代到 `127.0.0.1:8789`，但不要暴露其 `/api/license/*` 给公网测试站以外的来源。上线后访问 `https://<域名>/shop/` 验证完整流程。
+
+### 安全说明
+
+- `SHOP_SECRET` 用于派生 AES-256-GCM 密钥加密落库授权码；泄露后可解密商店库内的全部授权码。请使用长随机串、限制文件权限、勿写入日志/截图/仓库；轮换后旧密文将无法解密，测试环境可直接清空商店库重新开始。
+- 仅邮箱免密登录是为测试与低摩擦演示设计，任何人都能用任意邮箱登录并查看该邮箱的订单与授权码；**正式对外提供服务前**必须增加邮箱验证码 / 魔法链接或密码认证，并补充限速、CSRF/Origin 防护与审计日志。
+- 模拟支付不接入真实支付渠道，支付接口无签名校验；正式接入支付平台时应由服务端校验平台 webhook 签名后再执行发码（可复用同一 `issueLicense` + 订单幂等逻辑）。
+- 生产 HTTPS 部署务必设置 `SHOP_SECURE_COOKIES=1`，并确保商店只监听 `127.0.0.1`、由 Nginx 终止 TLS。
+
+## 10. 测试
 
 ```bash
 # 仓库根目录

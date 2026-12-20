@@ -1,0 +1,197 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="referrer" content="no-referrer" />
+    <title>Mdleaf 授权商店 · 自助购买与激活测试站</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="./styles.css" />
+    <script src="./app.js" defer></script>
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="topbar-inner">
+        <div>
+          <h1>Mdleaf 授权商店</h1>
+          <p class="subtitle">注册 / 购买（模拟支付）/ 自动发码 / 设备激活 全流程测试</p>
+        </div>
+        <div class="badges">
+          <span class="pill">独立测试环境</span>
+          <span class="pill pill-warn">模拟支付，不产生真实扣款</span>
+        </div>
+      </div>
+    </header>
+
+    <main class="shell">
+      <div id="global-error" class="alert alert-error" role="alert" hidden></div>
+      <div id="global-success" class="alert alert-success" role="status" hidden></div>
+
+      <section class="card hero" aria-labelledby="product-name">
+        <div class="hero-main">
+          <span class="eyebrow">永久授权 · 一次购买</span>
+          <h2 id="product-name">Mdleaf 永久授权</h2>
+          <p class="price">
+            <span id="product-price">¥99.00</span>
+            <span class="price-unit">/ 永久</span>
+          </p>
+          <ul class="features">
+            <li>永久授权，一次购买长期使用</li>
+            <li>同一授权最多同时绑定 2 台设备，可自助解绑换机</li>
+            <li>14 天免费试用，本地优先、离线可用</li>
+            <li>激活后签发 30 天有效授权令牌，联网校验自动续期</li>
+          </ul>
+        </div>
+        <p class="hero-note">
+          正式桌面端连接生产授权服务；本测试环境生成的授权码只写入独立的测试授权库，仅用于验证注册 / 购买 / 激活全流程，不会影响生产授权数据，也不会产生真实扣款。
+        </p>
+      </section>
+
+      <section id="auth-view" class="card auth-card" aria-labelledby="auth-title">
+        <div class="card-head">
+          <h2 id="auth-title">注册 / 登录</h2>
+          <p class="card-desc">仅需邮箱，无需密码；首次输入即注册，再次输入即登录。</p>
+        </div>
+        <div class="field">
+          <label for="email-input">邮箱</label>
+          <div class="inline-row">
+            <input
+              id="email-input"
+              type="email"
+              autocomplete="email"
+              spellcheck="false"
+              maxlength="254"
+              placeholder="you@example.com"
+            />
+            <button id="login-btn" class="btn btn-primary" type="button">注册 / 登录</button>
+          </div>
+          <p class="hint">登录状态会通过 Cookie 保持 7 天，刷新页面自动恢复。</p>
+        </div>
+        <div id="auth-error" class="alert alert-error" role="alert" hidden></div>
+      </section>
+
+      <section id="app-view" hidden aria-labelledby="purchase-title">
+        <div class="card account-bar">
+          <div class="account-info">
+            <span class="account-label">当前账号</span>
+            <strong id="account-email">—</strong>
+          </div>
+          <button id="logout-btn" class="btn" type="button">退出登录</button>
+        </div>
+
+        <div class="layout">
+          <div class="column">
+            <section class="card" aria-labelledby="purchase-title">
+              <div class="card-head">
+                <h2 id="purchase-title">购买授权</h2>
+                <p class="card-desc">
+                  创建订单后点击「模拟支付并获取授权码」，授权码会自动签发到测试授权库。
+                </p>
+              </div>
+              <div class="purchase-box">
+                <div>
+                  <div id="purchase-product-name" class="purchase-product">Mdleaf 永久授权</div>
+                  <div id="purchase-price" class="purchase-price">¥99.00</div>
+                </div>
+                <button id="buy-btn" class="btn btn-primary" type="button">
+                  立即购买（模拟支付）
+                </button>
+              </div>
+              <div id="purchase-order" class="order-highlight" hidden></div>
+            </section>
+
+            <section class="card" aria-labelledby="orders-title">
+              <div class="card-head">
+                <h2 id="orders-title">我的订单</h2>
+                <p class="card-desc">按创建时间倒序显示；待支付订单可继续模拟支付。</p>
+              </div>
+              <div id="orders-loading" class="state-box" role="status" hidden>正在加载订单…</div>
+              <div id="orders-empty" class="state-box" hidden>
+                还没有订单，点击上方「立即购买」创建第一笔订单。
+              </div>
+              <div id="orders-list" class="orders-list"></div>
+            </section>
+          </div>
+
+          <div class="column">
+            <section class="card" aria-labelledby="license-title">
+              <div class="card-head">
+                <h2 id="license-title">设备激活</h2>
+                <p class="card-desc">
+                  使用当前账号邮箱与订单中的授权码激活本设备；同一授权最多 2 台设备同时在线。
+                </p>
+              </div>
+              <div class="field">
+                <label for="license-email">账号邮箱（只读）</label>
+                <input id="license-email" type="email" readonly />
+              </div>
+              <div class="field">
+                <label for="license-key-input">授权码</label>
+                <input
+                  id="license-key-input"
+                  type="text"
+                  autocomplete="off"
+                  spellcheck="false"
+                  placeholder="MDLF-XXXX-XXXX-XXXX-XXXX"
+                />
+                <p class="hint">可在订单中点击「去激活设备」自动填入授权码。</p>
+              </div>
+              <div class="field">
+                <label for="device-name-input">设备名称</label>
+                <input
+                  id="device-name-input"
+                  type="text"
+                  maxlength="128"
+                  autocomplete="off"
+                  value="Web 测试设备"
+                />
+              </div>
+              <div class="field">
+                <label for="device-id-input">设备 ID</label>
+                <div class="inline-row">
+                  <input
+                    id="device-id-input"
+                    type="text"
+                    autocomplete="off"
+                    spellcheck="false"
+                    maxlength="128"
+                  />
+                  <button id="new-device-btn" class="btn" type="button">生成新设备 ID</button>
+                </div>
+                <p class="hint">设备 ID 保存在本机 localStorage，可生成新 ID 模拟多设备。</p>
+              </div>
+              <div class="button-row">
+                <button id="activate-btn" class="btn btn-primary" type="button">激活设备</button>
+                <button id="validate-btn" class="btn" type="button">校验授权</button>
+                <button id="deactivate-btn" class="btn btn-danger" type="button">
+                  解除本设备绑定
+                </button>
+              </div>
+              <div id="license-error" class="alert alert-error" role="alert" hidden></div>
+              <div id="license-result" class="result-box" hidden>
+                <div id="license-success" class="alert alert-success" role="status" hidden></div>
+                <div id="token-section" hidden>
+                  <div class="result-head">
+                    <h3>授权令牌</h3>
+                    <button id="token-copy-btn" class="btn btn-small" type="button">
+                      复制完整令牌
+                    </button>
+                  </div>
+                  <code id="token-display" class="token-display"></code>
+                  <dl id="payload-list" class="payload-grid"></dl>
+                </div>
+                <div id="devices-section" hidden>
+                  <div class="result-head">
+                    <h3>已激活设备</h3>
+                    <span id="devices-summary" class="devices-summary"></span>
+                  </div>
+                  <div id="devices-list" class="devices-list"></div>
+                </div>
+              </div>
+            </section>
+          </div>
+        </div>
+      </section>
+    </main>
+  </body>
+</html>

@@ -1,0 +1,1017 @@
+import { createCipheriv, createDecipheriv, createHash, randomBytes, randomInt } from 'node:crypto';
+import { mkdirSync, readFileSync } from 'node:fs';
+import {
+  createServer as createHttpServer,
+  type IncomingMessage,
+  type Server,
+  type ServerResponse,
+} from 'node:http';
+import { dirname, join, resolve } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { fileURLToPath } from 'node:url';
+import { isDirectRun } from '../src/direct-run.ts';
+import {
+  generateLicenseKey,
+  hashLicenseKey,
+  isValidEmail,
+  normalizeEmail,
+  normalizeLicenseKey,
+} from '../src/keys.ts';
+import { LicenseStore, MAX_DEVICES } from '../src/store.ts';
+
+const DEFAULT_HOST: string = '127.0.0.1';
+const DEFAULT_PORT: number = 8791;
+const DEFAULT_PRICE_CENTS: number = 9900;
+const DEFAULT_LICENSE_API_URL: string = 'http://127.0.0.1:8789';
+const PRODUCT_NAME: string = 'Mdleaf 永久授权';
+const CURRENCY: string = 'CNY';
+const SESSION_COOKIE_NAME: string = 'mdleaf_shop_session';
+const SESSION_TTL_MS: number = 7 * 24 * 60 * 60 * 1000;
+const SESSION_MAX_AGE_SECONDS: number = 7 * 24 * 60 * 60;
+const MAX_BODY_BYTES: number = 64 * 1024;
+const MAX_DEVICE_ID_LENGTH: number = 128;
+const MAX_DEVICE_NAME_LENGTH: number = 128;
+const DEFAULT_DEVICE_NAME: string = 'Web 测试设备';
+const UPSTREAM_TIMEOUT_MS: number = 10_000;
+const MIN_SECRET_LENGTH: number = 16;
+
+const SHOP_CSP: string =
+  "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
+
+const SHOP_PUBLIC_DIR: string = fileURLToPath(new URL('./public/', import.meta.url));
+
+/** 静态文件白名单：仅映射固定文件名，不接受任意路径。 */
+const SHOP_STATIC_FILES: Readonly<Record<string, { file: string; contentType: string }>> = {
+  '/shop/': { file: 'index.html', contentType: 'text/html; charset=utf-8' },
+  '/shop/app.js': { file: 'app.js', contentType: 'application/javascript; charset=utf-8' },
+  '/shop/styles.css': { file: 'styles.css', contentType: 'text/css; charset=utf-8' },
+};
+
+const SHOP_SCHEMA_SQL: string = `
+CREATE TABLE IF NOT EXISTS shop_customers (
+  id TEXT PRIMARY KEY,
+  email TEXT UNIQUE NOT NULL,
+  created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS shop_sessions (
+  token_hash TEXT PRIMARY KEY,
+  customer_id TEXT NOT NULL,
+  email TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  expires_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS shop_orders (
+  id TEXT PRIMARY KEY,
+  order_no TEXT UNIQUE NOT NULL,
+  customer_id TEXT NOT NULL,
+  email TEXT NOT NULL,
+  product TEXT NOT NULL,
+  amount_cents INTEGER NOT NULL,
+  status TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  paid_at TEXT,
+  license_id TEXT,
+  license_key_cipher TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_shop_orders_customer ON shop_orders(customer_id);
+CREATE INDEX IF NOT EXISTS idx_shop_sessions_expires ON shop_sessions(expires_at);
+`;
+
+const ORDER_NO_ALPHABET: string = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+
+export interface ShopServerOptions {
+  /** 监听地址，默认 127.0.0.1。 */
+  host?: string;
+  /** 监听端口，默认 8791；0 表示随机端口。 */
+  port?: number;
+  /** 商店库（customers/sessions/orders）路径。 */
+  shopDbPath: string;
+  /** 授权库路径（直接使用 LicenseStore 签发授权）。 */
+  licenseDbPath: string;
+  /** 测试授权服务地址，如 http://127.0.0.1:8789。 */
+  licenseApiUrl: string;
+  /** 加密落库授权码的密钥材料（至少 16 字符），不得写入日志/响应。 */
+  secret: string;
+  /** 商品价格（分），默认 9900。 */
+  priceCents?: number;
+  /** 是否给会话 Cookie 加 Secure（生产 HTTPS 部署时设为 true）。 */
+  secureCookies?: boolean;
+  /** 可注入时钟（毫秒时间戳），便于测试。 */
+  now?: () => number;
+  /** 可注入 fetch 实现，便于测试上游不可达。 */
+  fetchImpl?: typeof fetch;
+}
+
+export interface ShopServerHandle {
+  server: Server;
+  host: string;
+  port: number;
+  url: string;
+  close(): Promise<void>;
+}
+
+export interface ShopEnvConfig {
+  host: string;
+  port: number;
+  shopDbPath: string;
+  licenseDbPath: string;
+  licenseApiUrl: string;
+  secret: string;
+  priceCents: number;
+  secureCookies: boolean;
+}
+
+interface ShopCustomerRow {
+  id: string;
+  email: string;
+  created_at: string;
+}
+
+interface ShopOrderRow {
+  id: string;
+  order_no: string;
+  customer_id: string;
+  email: string;
+  product: string;
+  amount_cents: number;
+  status: string;
+  created_at: string;
+  paid_at: string | null;
+  license_id: string | null;
+  license_key_cipher: string | null;
+}
+
+interface SessionContext {
+  tokenHash: string;
+  customer: {
+    id: string;
+    email: string;
+    createdAt: string;
+  };
+}
+
+interface OrderDetail {
+  orderNo: string;
+  product: string;
+  amountCents: number;
+  currency: string;
+  status: 'pending' | 'paid';
+  createdAt: string;
+  paidAt: string | null;
+  licenseId: string | null;
+  licenseKey: string | null;
+  maxDevices: number;
+  activeDevices: number;
+}
+
+type JsonBodyResult =
+  | { ok: true; body: Record<string, unknown> }
+  | { ok: false; code: string; message: string };
+
+type ParseResult<T> = { ok: true; value: T } | { ok: false; message: string };
+
+function sendJson(res: ServerResponse, status: number, payload: unknown): void {
+  const body = JSON.stringify(payload);
+  res.writeHead(status, {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Content-Length': Buffer.byteLength(body).toString(),
+  });
+  res.end(body);
+}
+
+function sendError(
+  res: ServerResponse,
+  status: number,
+  code: string,
+  message: string,
+  extra?: Record<string, unknown>,
+): void {
+  sendJson(res, status, { code, message, ...(extra ?? {}) });
+}
+
+function applySecurityHeaders(res: ServerResponse): void {
+  res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Referrer-Policy', 'no-referrer');
+  res.setHeader('Content-Security-Policy', SHOP_CSP);
+}
+
+async function readJsonBody(req: IncomingMessage): Promise<JsonBodyResult> {
+  const chunks: Buffer[] = [];
+  let total = 0;
+  try {
+    for await (const chunk of req) {
+      const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk as Uint8Array);
+      total += buffer.length;
+      if (total > MAX_BODY_BYTES) {
+        return { ok: false, code: 'invalid_request', message: '请求体过大' };
+      }
+      chunks.push(buffer);
+    }
+  } catch {
+    return { ok: false, code: 'invalid_request', message: '读取请求体失败' };
+  }
+  const text = Buffer.concat(chunks).toString('utf8').trim();
+  if (text.length === 0) {
+    return { ok: false, code: 'invalid_request', message: '请求体不能为空' };
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    return { ok: false, code: 'invalid_request', message: '请求体不是合法的 JSON' };
+  }
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+    return { ok: false, code: 'invalid_request', message: '请求体必须是 JSON 对象' };
+  }
+  return { ok: true, body: parsed as Record<string, unknown> };
+}
+
+function parseCookies(header: string | undefined): Map<string, string> {
+  const cookies = new Map<string, string>();
+  if (typeof header !== 'string' || header.trim() === '') return cookies;
+  for (const part of header.split(';')) {
+    const index = part.indexOf('=');
+    if (index <= 0) continue;
+    const name = part.slice(0, index).trim();
+    const value = part.slice(index + 1).trim();
+    if (name.length > 0) cookies.set(name, value);
+  }
+  return cookies;
+}
+
+function hashSessionToken(token: string): string {
+  return createHash('sha256').update(token, 'utf8').digest('hex');
+}
+
+/** 由 secret 派生 AES-256-GCM 密钥。 */
+function deriveEncryptionKey(secret: string): Buffer {
+  return createHash('sha256').update(`mdleaf-shop-key-v1:${secret}`, 'utf8').digest();
+}
+
+/** 使用 AES-256-GCM 加密授权码明文，格式为 `iv.tag.ciphertext`（base64url）。 */
+function encryptLicenseKey(key: Buffer, plaintext: string): string {
+  const iv = randomBytes(12);
+  const cipher = createCipheriv('aes-256-gcm', key, iv);
+  const ciphertext = Buffer.concat([cipher.update(plaintext, 'utf8'), cipher.final()]);
+  const tag = cipher.getAuthTag();
+  return `${iv.toString('base64url')}.${tag.toString('base64url')}.${ciphertext.toString('base64url')}`;
+}
+
+function decryptLicenseKey(key: Buffer, payload: string): string {
+  const parts = payload.split('.');
+  if (parts.length !== 3) throw new Error('无效的授权码密文');
+  const iv = Buffer.from(parts[0]!, 'base64url');
+  const tag = Buffer.from(parts[1]!, 'base64url');
+  const ciphertext = Buffer.from(parts[2]!, 'base64url');
+  const decipher = createDecipheriv('aes-256-gcm', key, iv);
+  decipher.setAuthTag(tag);
+  return Buffer.concat([decipher.update(ciphertext), decipher.final()]).toString('utf8');
+}
+
+function generateOrderNo(nowMs: number): string {
+  const date = new Date(nowMs).toISOString().slice(0, 10).replace(/-/g, '');
+  let suffix = '';
+  for (let i = 0; i < 6; i += 1) {
+    suffix += ORDER_NO_ALPHABET.charAt(randomInt(ORDER_NO_ALPHABET.length));
+  }
+  return `MD-${date}-${suffix}`;
+}
+
+function isNonEmptyString(value: unknown): value is string {
+  return typeof value === 'string' && value.trim().length > 0;
+}
+
+function parseLicenseKeyField(body: Record<string, unknown>): ParseResult<string> {
+  if (!isNonEmptyString(body.licenseKey)) {
+    return { ok: false, message: '缺少或无效的 licenseKey' };
+  }
+  const key = normalizeLicenseKey(body.licenseKey);
+  if (key.length === 0) return { ok: false, message: '缺少或无效的 licenseKey' };
+  return { ok: true, value: key };
+}
+
+function parseDeviceIdField(body: Record<string, unknown>): ParseResult<string> {
+  if (!isNonEmptyString(body.deviceId)) {
+    return { ok: false, message: '缺少或无效的 deviceId' };
+  }
+  const deviceId = body.deviceId.trim();
+  if (deviceId.length > MAX_DEVICE_ID_LENGTH) {
+    return { ok: false, message: `deviceId 过长（最多 ${MAX_DEVICE_ID_LENGTH} 字符）` };
+  }
+  return { ok: true, value: deviceId };
+}
+
+function parseDeviceNameField(body: Record<string, unknown>): ParseResult<string> {
+  if (body.deviceName === undefined || body.deviceName === null) {
+    return { ok: true, value: DEFAULT_DEVICE_NAME };
+  }
+  if (typeof body.deviceName !== 'string') {
+    return { ok: false, message: 'deviceName 必须是字符串' };
+  }
+  const trimmed = body.deviceName.trim();
+  if (trimmed.length === 0) return { ok: true, value: DEFAULT_DEVICE_NAME };
+  if (trimmed.length > MAX_DEVICE_NAME_LENGTH) {
+    return { ok: false, message: `deviceName 过长（最多 ${MAX_DEVICE_NAME_LENGTH} 字符）` };
+  }
+  return { ok: true, value: trimmed };
+}
+
+function parseOptionalUrl(raw: string): string {
+  let parsed: URL;
+  try {
+    parsed = new URL(raw);
+  } catch {
+    throw new Error(`SHOP_LICENSE_API_URL 无效: ${raw}`);
+  }
+  if (
+    (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') ||
+    parsed.username !== '' ||
+    parsed.password !== '' ||
+    parsed.search !== '' ||
+    parsed.hash !== ''
+  ) {
+    throw new Error(`SHOP_LICENSE_API_URL 无效（应为 http/https 地址）: ${raw}`);
+  }
+  return parsed.toString().replace(/\/+$/, '');
+}
+
+function validatePriceCents(value: number, source: string): number {
+  if (!Number.isInteger(value) || value < 0) {
+    throw new Error(`${source} 无效: ${String(value)}（应为非负整数）`);
+  }
+  return value;
+}
+
+/**
+ * 创建并启动自助购买测试站服务。
+ * - 仅使用 Node 内置模块与现有 LicenseStore，零第三方依赖；
+ * - 商店库与授权库为独立 SQLite 文件，授权码明文仅以 AES-256-GCM 密文落库。
+ */
+export async function createShopServer(options: ShopServerOptions): Promise<ShopServerHandle> {
+  const secret = options.secret.trim();
+  if (secret.length < MIN_SECRET_LENGTH) {
+    throw new Error(`SHOP_SECRET 无效：至少需要 ${MIN_SECRET_LENGTH} 个字符`);
+  }
+  const priceCents = validatePriceCents(options.priceCents ?? DEFAULT_PRICE_CENTS, 'priceCents');
+  const licenseApiUrl = parseOptionalUrl(options.licenseApiUrl);
+  const encryptionKey = deriveEncryptionKey(secret);
+  const host = options.host ?? DEFAULT_HOST;
+  const port = options.port ?? DEFAULT_PORT;
+  const secureCookies = options.secureCookies === true;
+  const now = options.now ?? Date.now;
+  const fetchImpl = options.fetchImpl ?? fetch;
+
+  if (options.shopDbPath !== ':memory:') {
+    mkdirSync(dirname(options.shopDbPath), { recursive: true });
+  }
+  const shopDb = new DatabaseSync(options.shopDbPath, { timeout: 5000 });
+  if (options.shopDbPath !== ':memory:') {
+    shopDb.exec('PRAGMA journal_mode = WAL;');
+  }
+  shopDb.exec(SHOP_SCHEMA_SQL);
+  const licenseStore = new LicenseStore(options.licenseDbPath);
+
+  const sessionCookie = (token: string): string => {
+    const parts = [
+      `${SESSION_COOKIE_NAME}=${token}`,
+      'HttpOnly',
+      'SameSite=Lax',
+      'Path=/shop',
+      `Max-Age=${SESSION_MAX_AGE_SECONDS}`,
+    ];
+    if (secureCookies) parts.push('Secure');
+    return parts.join('; ');
+  };
+
+  const clearSessionCookie = (): string => {
+    const parts = [
+      `${SESSION_COOKIE_NAME}=`,
+      'HttpOnly',
+      'SameSite=Lax',
+      'Path=/shop',
+      'Max-Age=0',
+    ];
+    if (secureCookies) parts.push('Secure');
+    return parts.join('; ');
+  };
+
+  const lookupSession = (req: IncomingMessage): SessionContext | null => {
+    const cookies = parseCookies(req.headers.cookie);
+    const token = cookies.get(SESSION_COOKIE_NAME);
+    if (typeof token !== 'string' || token.length === 0) return null;
+    const tokenHash = hashSessionToken(token);
+    const nowMs = now();
+    const nowIso = new Date(nowMs).toISOString();
+    // 机会式清理过期会话
+    shopDb.prepare('DELETE FROM shop_sessions WHERE expires_at <= ?').run(nowIso);
+    const session = shopDb
+      .prepare('SELECT customer_id, email, expires_at FROM shop_sessions WHERE token_hash = ?')
+      .get(tokenHash) as { customer_id: string; email: string; expires_at: string } | undefined;
+    if (!session) return null;
+    const expiresMs = Date.parse(session.expires_at);
+    if (!Number.isFinite(expiresMs) || expiresMs <= nowMs) {
+      shopDb.prepare('DELETE FROM shop_sessions WHERE token_hash = ?').run(tokenHash);
+      return null;
+    }
+    const customer = shopDb
+      .prepare('SELECT id, email, created_at FROM shop_customers WHERE id = ?')
+      .get(session.customer_id) as ShopCustomerRow | undefined;
+    if (!customer) {
+      shopDb.prepare('DELETE FROM shop_sessions WHERE token_hash = ?').run(tokenHash);
+      return null;
+    }
+    return {
+      tokenHash,
+      customer: { id: customer.id, email: customer.email, createdAt: customer.created_at },
+    };
+  };
+
+  const requireSession = (req: IncomingMessage, res: ServerResponse): SessionContext | null => {
+    const session = lookupSession(req);
+    if (!session) {
+      sendError(res, 401, 'unauthorized', '请先登录');
+      return null;
+    }
+    return session;
+  };
+
+  const toOrderDetail = (row: ShopOrderRow): OrderDetail => {
+    const status: 'pending' | 'paid' = row.status === 'paid' ? 'paid' : 'pending';
+    let licenseKey: string | null = null;
+    if (status === 'paid' && row.license_key_cipher !== null) {
+      licenseKey = decryptLicenseKey(encryptionKey, row.license_key_cipher);
+    }
+    let activeDevices = 0;
+    if (row.license_id !== null) {
+      const license = licenseStore.findLicenseById(row.license_id);
+      if (license) {
+        activeDevices = licenseStore
+          .listDevices(row.license_id)
+          .filter((device) => device.releasedAt === null).length;
+      }
+    }
+    return {
+      orderNo: row.order_no,
+      product: row.product,
+      amountCents: row.amount_cents,
+      currency: CURRENCY,
+      status,
+      createdAt: row.created_at,
+      paidAt: row.paid_at,
+      licenseId: row.license_id,
+      licenseKey,
+      maxDevices: MAX_DEVICES,
+      activeDevices,
+    };
+  };
+
+  const findOwnedOrder = (orderNo: string, customerId: string): ShopOrderRow | undefined => {
+    return shopDb
+      .prepare('SELECT * FROM shop_orders WHERE order_no = ? AND customer_id = ?')
+      .get(orderNo, customerId) as ShopOrderRow | undefined;
+  };
+
+  interface UpstreamResult {
+    ok: boolean;
+    status?: number;
+    body?: unknown;
+  }
+
+  const callLicenseApi = async (
+    upstreamPath: string,
+    payload: Record<string, unknown>,
+  ): Promise<UpstreamResult> => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), UPSTREAM_TIMEOUT_MS);
+    try {
+      const response = await fetchImpl(`${licenseApiUrl}${upstreamPath}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+        signal: controller.signal,
+      });
+      const text = await response.text();
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(text);
+      } catch {
+        return { ok: false };
+      }
+      return { ok: true, status: response.status, body: parsed };
+    } catch {
+      return { ok: false };
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+
+  const handleSessionCreate = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
+    const parsedBody = await readJsonBody(req);
+    if (!parsedBody.ok) {
+      sendError(res, 400, parsedBody.code, parsedBody.message);
+      return;
+    }
+    if (!isNonEmptyString(parsedBody.body.email)) {
+      sendError(res, 400, 'invalid_request', '缺少或无效的 email');
+      return;
+    }
+    if (!isValidEmail(parsedBody.body.email)) {
+      sendError(res, 400, 'invalid_request', 'email 格式不正确');
+      return;
+    }
+    const email = normalizeEmail(parsedBody.body.email);
+    const nowMs = now();
+    const nowIso = new Date(nowMs).toISOString();
+    let customer = shopDb
+      .prepare('SELECT id, email, created_at FROM shop_customers WHERE email = ?')
+      .get(email) as ShopCustomerRow | undefined;
+    let registered = false;
+    if (!customer) {
+      const id = `cus_${randomBytes(8).toString('hex')}`;
+      try {
+        shopDb
+          .prepare('INSERT INTO shop_customers (id, email, created_at) VALUES (?, ?, ?)')
+          .run(id, email, nowIso);
+        registered = true;
+        customer = { id, email, created_at: nowIso };
+      } catch {
+        // 并发注册同一邮箱时回退为读取已有记录
+        customer = shopDb
+          .prepare('SELECT id, email, created_at FROM shop_customers WHERE email = ?')
+          .get(email) as ShopCustomerRow | undefined;
+        if (!customer) throw new Error('无法创建账号');
+      }
+    }
+    const token = randomBytes(32).toString('base64url');
+    const tokenHash = hashSessionToken(token);
+    const expiresAt = new Date(nowMs + SESSION_TTL_MS).toISOString();
+    shopDb.prepare('DELETE FROM shop_sessions WHERE expires_at <= ?').run(nowIso);
+    shopDb
+      .prepare(
+        'INSERT INTO shop_sessions (token_hash, customer_id, email, created_at, expires_at) VALUES (?, ?, ?, ?, ?)',
+      )
+      .run(tokenHash, customer.id, customer.email, nowIso, expiresAt);
+    res.setHeader('Set-Cookie', sessionCookie(token));
+    sendJson(res, 200, {
+      ok: true,
+      registered,
+      customer: { email: customer.email, createdAt: customer.created_at },
+    });
+  };
+
+  const handleLogout = (req: IncomingMessage, res: ServerResponse): void => {
+    const cookies = parseCookies(req.headers.cookie);
+    const token = cookies.get(SESSION_COOKIE_NAME);
+    if (typeof token === 'string' && token.length > 0) {
+      shopDb.prepare('DELETE FROM shop_sessions WHERE token_hash = ?').run(hashSessionToken(token));
+    }
+    res.setHeader('Set-Cookie', clearSessionCookie());
+    sendJson(res, 200, { ok: true });
+  };
+
+  const handlePayOrder = (res: ServerResponse, session: SessionContext, orderNo: string): void => {
+    const order = findOwnedOrder(orderNo, session.customer.id);
+    if (!order) {
+      sendError(res, 404, 'not_found', '订单不存在');
+      return;
+    }
+    if (order.status === 'paid') {
+      sendJson(res, 200, { order: toOrderDetail(order) });
+      return;
+    }
+    const plaintextKey = generateLicenseKey();
+    const keyHash = hashLicenseKey(plaintextKey);
+    const timestamp = now();
+    const license = licenseStore.issueLicense({
+      email: order.email,
+      keyHash,
+      note: order.order_no,
+      now: timestamp,
+    });
+    const cipher = encryptLicenseKey(encryptionKey, plaintextKey);
+    const paidAt = new Date(timestamp).toISOString();
+    const result = shopDb
+      .prepare(
+        "UPDATE shop_orders SET status = 'paid', paid_at = ?, license_id = ?, license_key_cipher = ? WHERE id = ? AND status = 'pending'",
+      )
+      .run(paidAt, license.id, cipher, order.id);
+    const fresh = findOwnedOrder(orderNo, session.customer.id);
+    if (!fresh) {
+      sendError(res, 404, 'not_found', '订单不存在');
+      return;
+    }
+    if (Number(result.changes) === 0 && fresh.status !== 'paid') {
+      throw new Error('更新订单状态失败');
+    }
+    sendJson(res, 200, { order: toOrderDetail(fresh) });
+  };
+
+  const handleLicenseActivate = async (
+    req: IncomingMessage,
+    res: ServerResponse,
+    session: SessionContext,
+  ): Promise<void> => {
+    const parsedBody = await readJsonBody(req);
+    if (!parsedBody.ok) {
+      sendError(res, 400, parsedBody.code, parsedBody.message);
+      return;
+    }
+    const key = parseLicenseKeyField(parsedBody.body);
+    if (!key.ok) {
+      sendError(res, 400, 'invalid_request', key.message);
+      return;
+    }
+    const deviceId = parseDeviceIdField(parsedBody.body);
+    if (!deviceId.ok) {
+      sendError(res, 400, 'invalid_request', deviceId.message);
+      return;
+    }
+    const deviceName = parseDeviceNameField(parsedBody.body);
+    if (!deviceName.ok) {
+      sendError(res, 400, 'invalid_request', deviceName.message);
+      return;
+    }
+    const upstream = await callLicenseApi('/api/license/activate', {
+      email: session.customer.email,
+      key: key.value,
+      deviceId: deviceId.value,
+      deviceName: deviceName.value,
+    });
+    if (!upstream.ok) {
+      sendError(res, 502, 'license_service_unavailable', '授权服务暂不可用');
+      return;
+    }
+    sendJson(res, upstream.status ?? 502, upstream.body);
+  };
+
+  const handleLicenseSimple = async (
+    req: IncomingMessage,
+    res: ServerResponse,
+    session: SessionContext,
+    upstreamPath: string,
+  ): Promise<void> => {
+    const parsedBody = await readJsonBody(req);
+    if (!parsedBody.ok) {
+      sendError(res, 400, parsedBody.code, parsedBody.message);
+      return;
+    }
+    const key = parseLicenseKeyField(parsedBody.body);
+    if (!key.ok) {
+      sendError(res, 400, 'invalid_request', key.message);
+      return;
+    }
+    const deviceId = parseDeviceIdField(parsedBody.body);
+    if (!deviceId.ok) {
+      sendError(res, 400, 'invalid_request', deviceId.message);
+      return;
+    }
+    const upstream = await callLicenseApi(upstreamPath, {
+      email: session.customer.email,
+      key: key.value,
+      deviceId: deviceId.value,
+    });
+    if (!upstream.ok) {
+      sendError(res, 502, 'license_service_unavailable', '授权服务暂不可用');
+      return;
+    }
+    sendJson(res, upstream.status ?? 502, upstream.body);
+  };
+
+  const handleApi = async (
+    req: IncomingMessage,
+    res: ServerResponse,
+    pathname: string,
+    method: string,
+  ): Promise<void> => {
+    if (pathname === '/shop/api/config') {
+      if (method !== 'GET') {
+        sendError(res, 405, 'method_not_allowed', '请求方法不支持');
+        return;
+      }
+      sendJson(res, 200, {
+        productName: PRODUCT_NAME,
+        priceCents,
+        currency: CURRENCY,
+        mockPayment: true,
+        testEnvironment: true,
+      });
+      return;
+    }
+
+    if (pathname === '/shop/api/session') {
+      if (method !== 'POST') {
+        sendError(res, 405, 'method_not_allowed', '请求方法不支持');
+        return;
+      }
+      await handleSessionCreate(req, res);
+      return;
+    }
+
+    if (pathname === '/shop/api/logout') {
+      if (method !== 'POST') {
+        sendError(res, 405, 'method_not_allowed', '请求方法不支持');
+        return;
+      }
+      handleLogout(req, res);
+      return;
+    }
+
+    if (pathname === '/shop/api/me') {
+      if (method !== 'GET') {
+        sendError(res, 405, 'method_not_allowed', '请求方法不支持');
+        return;
+      }
+      const session = requireSession(req, res);
+      if (!session) return;
+      sendJson(res, 200, {
+        customer: { email: session.customer.email, createdAt: session.customer.createdAt },
+      });
+      return;
+    }
+
+    if (pathname === '/shop/api/orders') {
+      if (method !== 'GET' && method !== 'POST') {
+        sendError(res, 405, 'method_not_allowed', '请求方法不支持');
+        return;
+      }
+      const session = requireSession(req, res);
+      if (!session) return;
+      if (method === 'GET') {
+        const rows = shopDb
+          .prepare(
+            'SELECT * FROM shop_orders WHERE customer_id = ? ORDER BY created_at DESC, id DESC',
+          )
+          .all(session.customer.id) as unknown as ShopOrderRow[];
+        sendJson(res, 200, { orders: rows.map(toOrderDetail) });
+        return;
+      }
+      const timestamp = now();
+      const createdAt = new Date(timestamp).toISOString();
+      let insertedId = '';
+      for (let attempt = 0; attempt < 10; attempt += 1) {
+        const id = `ord_${randomBytes(8).toString('hex')}`;
+        const candidate = generateOrderNo(timestamp);
+        try {
+          shopDb
+            .prepare(
+              `INSERT INTO shop_orders
+                (id, order_no, customer_id, email, product, amount_cents, status, created_at, paid_at, license_id, license_key_cipher)
+               VALUES (?, ?, ?, ?, ?, ?, 'pending', ?, NULL, NULL, NULL)`,
+            )
+            .run(
+              id,
+              candidate,
+              session.customer.id,
+              session.customer.email,
+              PRODUCT_NAME,
+              priceCents,
+              createdAt,
+            );
+          insertedId = id;
+          break;
+        } catch (error) {
+          const message = error instanceof Error ? error.message : String(error);
+          if (message.includes('UNIQUE constraint failed: shop_orders.order_no')) continue;
+          throw error;
+        }
+      }
+      if (insertedId === '') throw new Error('无法生成唯一订单号');
+      const row = shopDb.prepare('SELECT * FROM shop_orders WHERE id = ?').get(insertedId) as
+        | ShopOrderRow
+        | undefined;
+      if (!row) throw new Error('创建订单后未能读取记录');
+      sendJson(res, 200, { order: toOrderDetail(row) });
+      return;
+    }
+
+    const payMatch = /^\/shop\/api\/orders\/([^/]+)\/pay$/.exec(pathname);
+    if (payMatch) {
+      if (method !== 'POST') {
+        sendError(res, 405, 'method_not_allowed', '请求方法不支持');
+        return;
+      }
+      const session = requireSession(req, res);
+      if (!session) return;
+      let orderNo: string;
+      try {
+        orderNo = decodeURIComponent(payMatch[1]!);
+      } catch {
+        sendError(res, 400, 'invalid_request', '订单号无效');
+        return;
+      }
+      handlePayOrder(res, session, orderNo);
+      return;
+    }
+
+    if (pathname === '/shop/api/license/activate') {
+      if (method !== 'POST') {
+        sendError(res, 405, 'method_not_allowed', '请求方法不支持');
+        return;
+      }
+      const session = requireSession(req, res);
+      if (!session) return;
+      await handleLicenseActivate(req, res, session);
+      return;
+    }
+
+    if (pathname === '/shop/api/license/validate' || pathname === '/shop/api/license/deactivate') {
+      if (method !== 'POST') {
+        sendError(res, 405, 'method_not_allowed', '请求方法不支持');
+        return;
+      }
+      const session = requireSession(req, res);
+      if (!session) return;
+      const upstreamPath =
+        pathname === '/shop/api/license/validate'
+          ? '/api/license/validate'
+          : '/api/license/deactivate';
+      await handleLicenseSimple(req, res, session, upstreamPath);
+      return;
+    }
+
+    sendError(res, 404, 'not_found', '接口不存在');
+  };
+
+  const handleStatic = (res: ServerResponse, method: string, pathname: string): void => {
+    if (pathname === '/shop') {
+      if (method !== 'GET') {
+        sendError(res, 405, 'method_not_allowed', '请求方法不支持');
+        return;
+      }
+      res.writeHead(301, { Location: '/shop/' });
+      res.end();
+      return;
+    }
+    if (method !== 'GET') {
+      sendError(res, 405, 'method_not_allowed', '请求方法不支持');
+      return;
+    }
+    const entry = SHOP_STATIC_FILES[pathname];
+    if (!entry) {
+      sendError(res, 404, 'not_found', '页面不存在');
+      return;
+    }
+    let content: Buffer;
+    try {
+      content = readFileSync(join(SHOP_PUBLIC_DIR, entry.file));
+    } catch {
+      sendError(res, 500, 'internal_error', '读取页面失败');
+      return;
+    }
+    res.writeHead(200, {
+      'Content-Type': entry.contentType,
+      'Content-Length': content.length.toString(),
+    });
+    res.end(content);
+  };
+
+  const server = createHttpServer((req, res) => {
+    const method = req.method ?? 'GET';
+    applySecurityHeaders(res);
+    let requestUrl: URL;
+    try {
+      requestUrl = new URL(req.url ?? '/', 'http://localhost');
+    } catch {
+      sendError(res, 400, 'invalid_request', '请求路径无效');
+      return;
+    }
+    const pathname = requestUrl.pathname;
+
+    const run = async (): Promise<void> => {
+      if (pathname === '/shop/api' || pathname.startsWith('/shop/api/')) {
+        await handleApi(req, res, pathname, method);
+        return;
+      }
+      if (pathname === '/shop' || pathname.startsWith('/shop/')) {
+        handleStatic(res, method, pathname);
+        return;
+      }
+      sendError(res, 404, 'not_found', '接口不存在');
+    };
+
+    run().catch((error: unknown) => {
+      console.error(
+        '[shop] request error:',
+        error instanceof Error ? error.message : String(error),
+      );
+      if (!res.headersSent) {
+        sendError(res, 500, 'internal_error', '服务器内部错误');
+      } else {
+        res.end();
+      }
+    });
+  });
+
+  await new Promise<void>((resolvePromise, rejectPromise) => {
+    const onError = (error: Error): void => {
+      rejectPromise(error);
+    };
+    server.once('error', onError);
+    server.listen(port, host, () => {
+      server.off('error', onError);
+      resolvePromise();
+    });
+  }).catch((error: unknown) => {
+    shopDb.close();
+    licenseStore.close();
+    throw error;
+  });
+
+  const address = server.address();
+  const actualPort = typeof address === 'object' && address !== null ? address.port : port;
+  const displayHost = host === '0.0.0.0' || host === '::' ? '127.0.0.1' : host;
+  const url = `http://${displayHost.includes(':') ? `[${displayHost}]` : displayHost}:${actualPort}`;
+
+  let closed = false;
+  const close = async (): Promise<void> => {
+    if (closed) return;
+    closed = true;
+    await new Promise<void>((resolvePromise) => {
+      server.close(() => resolvePromise());
+    });
+    shopDb.close();
+    licenseStore.close();
+  };
+
+  return { server, host, port: actualPort, url, close };
+}
+
+/** 从环境变量解析测试站配置。 */
+export function resolveShopConfig(
+  env: NodeJS.ProcessEnv = process.env,
+  cwd: string = process.cwd(),
+): ShopEnvConfig {
+  const host = env.SHOP_HOST ?? DEFAULT_HOST;
+  const portRaw = env.SHOP_PORT ?? String(DEFAULT_PORT);
+  const portText = portRaw.trim() === '' ? String(DEFAULT_PORT) : portRaw;
+  const port = Number(portText);
+  if (!Number.isInteger(port) || port < 0 || port > 65_535) {
+    throw new Error(`SHOP_PORT 无效: ${portRaw}`);
+  }
+  const priceRaw = env.SHOP_PRICE_CENTS ?? String(DEFAULT_PRICE_CENTS);
+  const priceText = priceRaw.trim() === '' ? String(DEFAULT_PRICE_CENTS) : priceRaw;
+  const priceCents = Number(priceText);
+  if (!Number.isInteger(priceCents) || priceCents < 0) {
+    throw new Error(`SHOP_PRICE_CENTS 无效: ${priceRaw}（应为非负整数）`);
+  }
+  const secret = (env.SHOP_SECRET ?? '').trim();
+  if (secret.length < MIN_SECRET_LENGTH) {
+    throw new Error(`SHOP_SECRET 未设置或过短（至少 ${MIN_SECRET_LENGTH} 个字符）`);
+  }
+  const licenseApiUrl = parseOptionalUrl(env.SHOP_LICENSE_API_URL ?? DEFAULT_LICENSE_API_URL);
+  return {
+    host,
+    port,
+    shopDbPath: resolve(cwd, env.SHOP_DB_PATH ?? 'license-data/shop.db'),
+    licenseDbPath: resolve(cwd, env.SHOP_LICENSE_DB_PATH ?? 'license-data/licenses.db'),
+    licenseApiUrl,
+    secret,
+    priceCents,
+    secureCookies: env.SHOP_SECURE_COOKIES === '1',
+  };
+}
+
+async function main(): Promise<void> {
+  let config: ShopEnvConfig;
+  try {
+    config = resolveShopConfig();
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    console.error(`[shop] 启动失败: ${message}`);
+    process.exit(1);
+  }
+  let handle: ShopServerHandle;
+  try {
+    handle = await createShopServer({
+      host: config.host,
+      port: config.port,
+      shopDbPath: config.shopDbPath,
+      licenseDbPath: config.licenseDbPath,
+      licenseApiUrl: config.licenseApiUrl,
+      secret: config.secret,
+      priceCents: config.priceCents,
+      secureCookies: config.secureCookies,
+    });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    console.error(`[shop] 启动失败: ${message}`);
+    process.exit(1);
+  }
+  console.log(`[shop] listening on ${handle.url}/shop/`);
+  console.log(`[shop] shop database: ${config.shopDbPath}`);
+  console.log(`[shop] license database: ${config.licenseDbPath}`);
+  console.log(`[shop] license api: ${config.licenseApiUrl}`);
+  const shutdown = (): void => {
+    handle
+      .close()
+      .then(() => process.exit(0))
+      .catch(() => process.exit(1));
+  };
+  process.once('SIGINT', shutdown);
+  process.once('SIGTERM', shutdown);
+}
+
+if (isDirectRun(import.meta.url)) {
+  void main();
+}

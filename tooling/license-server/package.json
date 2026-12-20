@@ -10,6 +10,7 @@
   "type": "module",
   "scripts": {
     "serve": "node src/server.ts",
+    "shop": "node shop/server.ts",
     "cli": "node src/cli.ts",
     "web": "node ../../tooling/serve.mjs web 8790",
     "generate-keys": "node scripts/generate-keys.mjs",
