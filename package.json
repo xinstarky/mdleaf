@@ -1,0 +1,50 @@
+{
+  "name": "mdleaf-workspace",
+  "version": "1.0.0",
+  "private": true,
+  "license": "MIT",
+  "author": "xinstarky",
+  "type": "module",
+  "packageManager": "pnpm@12.26.0",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "test": "vitest run",
+    "test:e2e": "node tooling/test-e2e.mjs",
+    "typecheck": "pnpm -r typecheck",
+    "build": "pnpm -r build",
+    "lint": "biome check .",
+    "lint:fix": "biome check --write .",
+    "format": "biome format --write .",
+    "check:no-dom": "node tooling/check-no-dom.mjs",
+    "check:specs": "node tooling/test-utils/src/fetch-spec.mjs --check",
+    "gfm:corpus": "vitest run tooling/test-utils/test/gfm-official.test.ts --reporter=verbose",
+    "gfm:corpus:sync": "node tooling/sync-gfm-measured.mjs",
+    "check:unused": "knip",
+    "check:audit": "pnpm audit --audit-level high --registry=https://registry.npmjs.org",
+    "notices": "node tooling/notices.mjs",
+    "check:notices": "node tooling/notices.mjs --check",
+    "version:check": "node tooling/version.mjs --check",
+    "version:sync": "node tooling/version.mjs",
+    "bench": "node tooling/bench.mjs",
+    "smoke:windows": "node tooling/smoke-windows.mjs",
+    "smoke:windows-installer": "node tooling/smoke-windows-installer.mjs",
+    "desktop:build": "pnpm build && pnpm --filter @mdleaf/desktop exec tauri build --bundles nsis && node tooling/sync-desktop.mjs",
+    "publish:updates": "node tooling/publish-updates.mjs",
+    "update:keys": "node tooling/generate-update-keys.mjs",
+    "windows:cert": "node tooling/generate-windows-cert.mjs",
+    "windows:sign": "node tooling/sign-windows.mjs"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.10",
+    "@playwright/test": "^1.66.0",
+    "@types/node": "^26.6.11",
+    "fake-indexeddb": "^6.2.9",
+    "happy-dom": "21.0.4",
+    "knip": "6.55.0",
+    "tsdown": "^0.23.8",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  }
+}

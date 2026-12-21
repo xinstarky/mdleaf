@@ -1,0 +1,32 @@
+{
+  "name": "@mdleaf/cli",
+  "version": "1.0.0",
+  "description": "Command line interface for the Mdleaf Markdown compiler",
+  "license": "MIT",
+  "author": "xinstarky",
+  "keywords": [
+    "markdown",
+    "commonmark",
+    "gfm",
+    "cli",
+    "mdleaf"
+  ],
+  "type": "module",
+  "bin": {
+    "mdleaf": "./dist/cli.mjs"
+  },
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "build": "tsdown",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@mdleaf/core": "workspace:*",
+    "@mdleaf/plugins": "workspace:*"
+  }
+}

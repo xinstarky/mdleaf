@@ -1,0 +1,48 @@
+{
+  "$comment": "规范语料的来源与指纹。gfm-official.test.ts 会断言盘上文件的 sha256 与此处记录一致，防止语料被悄悄改动（改语料等于改考卷）。更新流程：node tooling/test-utils/src/fetch-spec.mjs --accept 重新下载并覆盖语料，只回填 sha256 与 bytes；revision / license 等说明字段需手动维护。",
+  "updatedAt": "2026-12-15",
+  "specs": {
+    "gfm-spec.txt": {
+      "source": "https://raw.githubusercontent.com/github/cmark-gfm/master/test/spec.txt",
+      "project": "github/cmark-gfm",
+      "branch": "master",
+      "revision": "master @ 2026-12-15（spec.txt:3 声明基于 CommonMark 0.29）",
+      "license": "CC-BY-SA 4.0",
+      "licenseNote": "语料文本源自 CommonMark / GFM 规范（CC-BY-SA 4.0）；上游 cmark-gfm 的代码许可见其仓库 LICENSE。仅记录来源说明，不参与指纹校验。",
+      "specVersion": "0.29-gfm",
+      "bytes": 216680,
+      "sha256": "7d8e5814befec287ac116786d81ff14e0adc9b13295b4494649e995408fd871c",
+      "blocks": 672,
+      "disabled": 2,
+      "inPlay": 670,
+      "runnerFlags": "--no-normalize（精确相等）；不传 --extensions，扩展完全由逐例围栏标签决定（对齐 CMakeLists.txt 的 spectest_executable）",
+      "note": "比较基准是 CommonMark 0.29，与本项目已通过的 0.31.2 固件存在版本差异，见 gfm-exclusions.json 的 commonmark-version 分组"
+    },
+    "gfm-extensions.txt": {
+      "source": "https://raw.githubusercontent.com/github/cmark-gfm/master/test/extensions.txt",
+      "project": "github/cmark-gfm",
+      "branch": "master",
+      "revision": "master @ 2026-12-15",
+      "license": "CC-BY-SA 4.0",
+      "licenseNote": "语料文本源自 CommonMark / GFM 规范（CC-BY-SA 4.0）；上游 cmark-gfm 的代码许可见其仓库 LICENSE。仅记录来源说明，不参与指纹校验。",
+      "specVersion": "0.29-gfm",
+      "bytes": 21274,
+      "sha256": "a2a45e98be9fca95f564f927265a0f63beea6cae5369d1cf4bde44caa51b2a3a",
+      "blocks": 30,
+      "disabled": 0,
+      "inPlay": 30,
+      "runnerFlags": "--no-normalize + 全局 --extensions \"table strikethrough autolink tagfilter footnotes tasklist\"（对齐 CMakeLists.txt 的 extensions_executable）",
+      "note": "此语料的脚注用例期望 cmark 的 footnotes 扩展输出，本项目脚注在 packages/plugins，属 S5 范围"
+    },
+    "commonmark-spec.json": {
+      "source": "https://spec.commonmark.org/0.31.2/spec.json",
+      "project": "commonmark/CommonMark spec",
+      "revision": "0.31.2 (2024-01-28)",
+      "specVersion": "0.31.2",
+      "bytes": 140487,
+      "sha256": "d431b29d97b6f73e69d547109cf5081578fac931e72afe95639ebe766c1b2a20",
+      "examples": 652,
+      "note": "与官方 spec.json 逐条核对过：652 例的 markdown/html 完全一致。此处哈希是盘上这份文件的指纹，用于防漂移"
+    }
+  }
+}

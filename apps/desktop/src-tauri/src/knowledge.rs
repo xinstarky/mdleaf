@@ -1,0 +1,255 @@
+use std::collections::HashSet;
+use std::fs;
+use std::path::PathBuf;
+use std::sync::LazyLock;
+
+use crate::constants::WORKSPACE_SEARCH_MAX_BYTES;
+use crate::grants::Grants;
+use crate::path_security::is_remote_or_device_path;
+use crate::workspace_fs::collect_workspace_files;
+
+/// 工作区知识索引条目：标题、标签与双链目标。
+#[derive(Debug, serde::Serialize)]
+pub(crate) struct KnowledgeEntry {
+    pub(crate) path: String,
+    pub(crate) title: String,
+    pub(crate) tags: Vec<String>,
+    pub(crate) links: Vec<String>,
+}
+
+pub(crate) static INLINE_TAG_REGEX: LazyLock<regex::Regex> = LazyLock::new(|| {
+    regex::Regex::new(r"(?:^|[\s(（,，;；])#([\p{L}\p{N}_/-]+)").expect("inline tag regex")
+});
+
+pub(crate) static WIKI_LINK_REGEX: LazyLock<regex::Regex> =
+    LazyLock::new(|| regex::Regex::new(r"\[\[([^\[\]]+)\]\]").expect("wiki link regex"));
+
+pub(crate) fn knowledge_strip_tag(raw: &str) -> String {
+    let trimmed = raw.trim();
+    let unquoted = if trimmed.len() >= 2 {
+        let first = trimmed.as_bytes()[0];
+        let last = trimmed.as_bytes()[trimmed.len() - 1];
+        if (first == b'"' && last == b'"') || (first == b'\'' && last == b'\'') {
+            &trimmed[1..trimmed.len() - 1]
+        } else {
+            trimmed
+        }
+    } else {
+        trimmed
+    };
+    let without_hash = unquoted.trim().trim_start_matches('#').trim();
+    without_hash
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+pub(crate) fn knowledge_split_tags(value: &str) -> Vec<String> {
+    let trimmed = value.trim();
+    if trimmed.is_empty() {
+        return Vec::new();
+    }
+    let stripped = if trimmed.len() >= 2
+        && ((trimmed.starts_with('"') && trimmed.ends_with('"'))
+            || (trimmed.starts_with('\'') && trimmed.ends_with('\'')))
+    {
+        &trimmed[1..trimmed.len() - 1]
+    } else {
+        trimmed
+    };
+    let parts: Vec<&str> =
+        if trimmed.starts_with('[') && trimmed.ends_with(']') && trimmed.len() >= 2 {
+            trimmed[1..trimmed.len() - 1].split(',').collect()
+        } else {
+            stripped
+                .split(|ch: char| ch == ',' || ch == '，' || ch.is_whitespace())
+                .collect()
+        };
+    parts
+        .into_iter()
+        .map(knowledge_strip_tag)
+        .filter(|tag| !tag.is_empty())
+        .collect()
+}
+
+pub(crate) fn knowledge_clean_inline_tag(raw: &str) -> String {
+    raw.trim_end_matches(['-', '/']).to_string()
+}
+
+/// frontmatter 的正文起止行号（`start` 为正文第一行，`end` 为闭合分隔行）。
+pub(crate) fn knowledge_frontmatter_range(lines: &[&str]) -> Option<(usize, usize)> {
+    let first = lines.first()?.trim();
+    if first != "---" && first != "+++" {
+        return None;
+    }
+    for (index, line) in lines.iter().enumerate().skip(1) {
+        if line.trim() == first {
+            return Some((1, index));
+        }
+    }
+    None
+}
+
+pub(crate) fn knowledge_parse_heading(line: &str) -> Option<String> {
+    let trimmed = line.trim_start();
+    let rest = trimmed.strip_prefix('#')?;
+    if !rest.chars().next().is_some_and(char::is_whitespace) {
+        return None;
+    }
+    let text = rest.trim().trim_end_matches('#').trim_end();
+    if text.is_empty() {
+        None
+    } else {
+        Some(text.to_string())
+    }
+}
+
+pub(crate) fn knowledge_title_from_path(path: &str) -> String {
+    let name = path.rsplit(['/', '\\']).next().unwrap_or(path);
+    match name.rsplit_once('.') {
+        Some((stem, _extension)) if !stem.is_empty() => stem.to_string(),
+        _ => name.to_string(),
+    }
+}
+
+pub(crate) fn knowledge_dedup(items: Vec<String>) -> Vec<String> {
+    let mut seen = HashSet::new();
+    let mut out = Vec::with_capacity(items.len());
+    for item in items {
+        if seen.insert(item.clone()) {
+            out.push(item);
+        }
+    }
+    out
+}
+
+/// 解析单个 Markdown 文件的知识索引：标题、标签与双链目标。
+pub(crate) fn parse_knowledge_entry(path: &str, contents: &str) -> KnowledgeEntry {
+    let lines: Vec<&str> = contents
+        .split('\n')
+        .map(|line| line.trim_end_matches('\r'))
+        .collect();
+    let frontmatter = knowledge_frontmatter_range(&lines);
+    let body_start = frontmatter.map_or(0, |(_start, end)| end + 1);
+
+    let mut tags: Vec<String> = Vec::new();
+    if let Some((start, end)) = frontmatter {
+        let mut list_mode = false;
+        for line in &lines[start..end] {
+            let trimmed = line.trim();
+            if trimmed.is_empty() || trimmed.starts_with('#') {
+                continue;
+            }
+            if let Some(item) = trimmed.strip_prefix('-') {
+                if list_mode {
+                    let tag = knowledge_strip_tag(item);
+                    if !tag.is_empty() {
+                        tags.push(tag);
+                    }
+                }
+                continue;
+            }
+            if let Some(colon) = trimmed.find(':') {
+                let key = trimmed[..colon].trim().to_ascii_lowercase();
+                if key == "tags" || key == "tag" {
+                    let value = trimmed[colon + 1..].trim();
+                    if value.is_empty() {
+                        list_mode = true;
+                    } else {
+                        list_mode = false;
+                        tags.extend(knowledge_split_tags(value));
+                    }
+                    continue;
+                }
+            }
+            list_mode = false;
+        }
+    }
+
+    let mut links: Vec<String> = Vec::new();
+    let mut title: Option<String> = None;
+    let mut fence: Option<char> = None;
+    for line in lines.iter().skip(body_start) {
+        let trimmed_start = line.trim_start();
+        let fence_char = if trimmed_start.starts_with("```") {
+            Some('`')
+        } else if trimmed_start.starts_with("~~~") {
+            Some('~')
+        } else {
+            None
+        };
+        if let Some(ch) = fence_char {
+            if fence == Some(ch) {
+                fence = None;
+            } else if fence.is_none() {
+                fence = Some(ch);
+            }
+            continue;
+        }
+        if fence.is_some() {
+            continue;
+        }
+        if title.is_none() {
+            title = knowledge_parse_heading(line);
+        }
+        for captures in INLINE_TAG_REGEX.captures_iter(line) {
+            if let Some(matched) = captures.get(1) {
+                let tag = knowledge_clean_inline_tag(matched.as_str());
+                if !tag.is_empty() {
+                    tags.push(tag);
+                }
+            }
+        }
+        for captures in WIKI_LINK_REGEX.captures_iter(line) {
+            if let Some(matched) = captures.get(1) {
+                let raw = matched.as_str();
+                let before_pipe = raw.split('|').next().unwrap_or("");
+                let target = before_pipe.split('#').next().unwrap_or("").trim();
+                if !target.is_empty() {
+                    links.push(target.to_string());
+                }
+            }
+        }
+    }
+
+    KnowledgeEntry {
+        path: path.to_string(),
+        title: title.unwrap_or_else(|| knowledge_title_from_path(path)),
+        tags: knowledge_dedup(tags),
+        links: knowledge_dedup(links),
+    }
+}
+
+/// 扫描工作区 Markdown 文件的标题、标签与双链，供知识卡片与关系图使用。
+#[tauri::command]
+pub(crate) fn workspace_knowledge(
+    root: String,
+    grants: tauri::State<'_, Grants>,
+) -> Result<Vec<KnowledgeEntry>, String> {
+    let raw = PathBuf::from(&root);
+    if is_remote_or_device_path(&raw) {
+        return Err(format!("{}: 不支持网络或设备路径", raw.display()));
+    }
+    let canonical = raw
+        .canonicalize()
+        .map_err(|error| format!("{}: {error}", raw.display()))?;
+    if !canonical.is_dir() {
+        return Err(format!("{}: 不是文件夹", canonical.display()));
+    }
+    grants.ensure_readable_dir(&canonical)?;
+    let mut entries = Vec::new();
+    for file in collect_workspace_files(&canonical) {
+        let Ok(metadata) = fs::metadata(&file) else {
+            continue;
+        };
+        if !metadata.is_file() || metadata.len() > WORKSPACE_SEARCH_MAX_BYTES {
+            continue;
+        }
+        let Ok(contents) = fs::read_to_string(&file) else {
+            continue;
+        };
+        entries.push(parse_knowledge_entry(&file.to_string_lossy(), &contents));
+    }
+    entries.sort_by(|left, right| left.path.cmp(&right.path));
+    Ok(entries)
+}

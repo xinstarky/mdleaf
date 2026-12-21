@@ -1,0 +1,12 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "types": ["node"],
+    "noEmit": true,
+    "paths": {
+      "@mdleaf/core": ["../core/src/index.ts"],
+      "@mdleaf/plugins": ["../plugins/src/index.ts"]
+    }
+  },
+  "include": ["src", "test"]
+}

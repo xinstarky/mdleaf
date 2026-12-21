@@ -1,0 +1,596 @@
+import { t } from '../shared/i18n.js';
+
+type Invoke = <T = unknown>(command: string, args?: Record<string, unknown>) => Promise<T>;
+type Listen = (name: string, handler: (event: { payload: unknown }) => void) => Promise<unknown>;
+
+interface DragDropPayload {
+  type?: string;
+  paths?: unknown;
+}
+interface WebviewHandle {
+  onDragDropEvent?: (handler: (event: { payload?: DragDropPayload }) => void) => Promise<unknown>;
+}
+interface WindowHandle {
+  minimize?: () => Promise<void>;
+  toggleMaximize?: () => Promise<void>;
+  isMaximized?: () => Promise<boolean>;
+  setFullscreen?: (fullscreen: boolean) => Promise<void>;
+  setAlwaysOnTop?: (alwaysOnTop: boolean) => Promise<void>;
+  isFullscreen?: () => Promise<boolean>;
+  setTheme?: (theme: 'light' | 'dark' | null) => Promise<void>;
+  theme?: () => Promise<'light' | 'dark' | null>;
+  onThemeChanged?: (handler: (event: { payload?: unknown }) => void) => Promise<unknown>;
+  onResized?: (handler: () => void) => Promise<unknown>;
+}
+interface TauriGlobal {
+  __TAURI__?: {
+    core?: { invoke?: Invoke };
+    event?: { listen?: Listen };
+    webview?: { getCurrentWebview?: () => WebviewHandle | null | undefined };
+    window?: { getCurrentWindow?: () => WindowHandle | null | undefined };
+  };
+}
+
+interface FileFilter {
+  name: string;
+  extensions: string[];
+}
+
+const MARKDOWN_FILTER: FileFilter[] = [
+  { name: 'Markdown', extensions: ['md', 'markdown', 'mdx', 'txt'] },
+];
+export const HTML_FILTER: FileFilter[] = [{ name: 'HTML', extensions: ['html', 'htm'] }];
+
+const invoke = (): Invoke | null => {
+  const fn = (window as TauriGlobal).__TAURI__?.core?.invoke;
+  return typeof fn === 'function' ? fn : null;
+};
+
+/** 运行在 Tauri 壳里时走原生文件对话框与读写，浏览器里仍走 File System Access API */
+export function inDesktop(): boolean {
+  return invoke() !== null;
+}
+
+interface DesktopFile {
+  path: string;
+  name: string;
+  contents: string;
+}
+
+export function nameOf(path: string): string {
+  return path.split(/[\\/]/u).pop() ?? path;
+}
+
+export function directoryOf(path: string): string {
+  const index = Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\'));
+  return index >= 0 ? path.slice(0, index) : '';
+}
+
+export function joinPath(directory: string, relative: string): string {
+  if (directory === '') return relative;
+  const separator = directory.includes('\\') && !directory.includes('/') ? '\\' : '/';
+  // 剥掉 . 与 .. 段：拼出来的路径必须留在文档目录里。
+  // 绝对路径与符号链接不靠这里挡，Rust 侧 read_binary 有目录授权范围。
+  const cleaned = relative
+    .split(/[/\\]/u)
+    .filter((segment) => segment !== '' && segment !== '.' && segment !== '..')
+    .join(separator);
+  return `${directory.replace(/[\\/]+$/u, '')}${separator}${cleaned}`;
+}
+
+/** 另存为的过滤器种类，由 Rust 固定成两组白名单 */
+function saveKind(filters: FileFilter[]): 'html' | 'markdown' {
+  return filters.some((filter) => filter.extensions.includes('html')) ? 'html' : 'markdown';
+}
+
+export async function desktopOpen(): Promise<DesktopFile | null> {
+  const call = invoke();
+  if (call === null) return null;
+  // 对话框由 Rust 弹：只有用户在原生对话框里真的选过的目录才会被授权，
+  // 页面上的脚本无法用任意路径扩表，也就无法把 read_text 当文件读取接口用。
+  const picked = await call<string | null>('pick_open_path');
+  if (typeof picked !== 'string' || picked === '') return null;
+  const contents = await call<string>('read_text', { path: picked });
+  return { path: picked, name: nameOf(picked), contents: String(contents ?? '') };
+}
+
+/** 弹出原生文件夹选择框；目录由 Rust 侧授权为读写工作区 */
+export async function desktopPickFolder(): Promise<string | null> {
+  const call = invoke();
+  if (call === null) return null;
+  const picked = await call<string | null>('pick_folder_path');
+  return typeof picked === 'string' && picked !== '' ? picked : null;
+}
+
+/** 弹出原生文件夹选择框选父目录，并在其中创建名为 name 的工作区文件夹，返回新目录路径 */
+export async function desktopCreateWorkspace(name: string): Promise<string | null> {
+  const call = invoke();
+  if (call === null) return null;
+  const created = await call<string | null>('pick_new_workspace_path', { name });
+  return typeof created === 'string' && created !== '' ? created : null;
+}
+
+export async function desktopListWorkspace(root: string): Promise<string[]> {
+  const call = invoke();
+  if (call === null) throw new Error(t('当前不是桌面环境'));
+  const listed = await call<unknown>('list_workspace_markdown', { root });
+  if (!Array.isArray(listed)) return [];
+  return listed.filter((entry): entry is string => typeof entry === 'string');
+}
+
+export async function desktopListWorkspaceDirs(root: string): Promise<string[]> {
+  const call = invoke();
+  if (call === null) throw new Error(t('当前不是桌面环境'));
+  const listed = await call<unknown>('list_workspace_dirs', { root });
+  if (!Array.isArray(listed)) return [];
+  return listed.filter((entry): entry is string => typeof entry === 'string');
+}
+
+export interface KnowledgeEntry {
+  path: string;
+  title: string;
+  tags: string[];
+  links: string[];
+}
+
+export async function desktopWorkspaceKnowledge(root: string): Promise<KnowledgeEntry[]> {
+  const call = invoke();
+  if (call === null) throw new Error(t('当前不是桌面环境'));
+  const found = await call<unknown>('workspace_knowledge', { root });
+  if (!Array.isArray(found)) return [];
+  const entries: KnowledgeEntry[] = [];
+  for (const item of found) {
+    if (typeof item !== 'object' || item === null) continue;
+    const record = item as Record<string, unknown>;
+    const { path, title, tags, links } = record;
+    if (typeof path !== 'string' || typeof title !== 'string') continue;
+    entries.push({
+      path,
+      title,
+      tags: Array.isArray(tags) ? tags.filter((tag): tag is string => typeof tag === 'string') : [],
+      links: Array.isArray(links)
+        ? links.filter((link): link is string => typeof link === 'string')
+        : [],
+    });
+  }
+  return entries;
+}
+
+export async function desktopCreateWorkspaceFile(
+  root: string,
+  path: string,
+  contents = '',
+): Promise<void> {
+  const call = invoke();
+  if (call === null) throw new Error(t('当前不是桌面环境'));
+  await call('workspace_create_file', { root, path, contents });
+}
+
+export async function desktopCreateWorkspaceDir(root: string, path: string): Promise<void> {
+  const call = invoke();
+  if (call === null) throw new Error(t('当前不是桌面环境'));
+  await call('workspace_create_dir', { root, path });
+}
+
+export async function desktopRenameWorkspaceEntry(
+  root: string,
+  from: string,
+  to: string,
+): Promise<void> {
+  const call = invoke();
+  if (call === null) throw new Error(t('当前不是桌面环境'));
+  await call('workspace_rename_entry', { root, from, to });
+}
+
+export async function desktopDeleteWorkspaceEntry(root: string, path: string): Promise<void> {
+  const call = invoke();
+  if (call === null) throw new Error(t('当前不是桌面环境'));
+  await call('workspace_delete_entry', { root, path });
+}
+
+export interface FileStamp {
+  modifiedMs: number;
+  size: number;
+}
+
+export async function desktopFileStamp(path: string): Promise<FileStamp | null> {
+  const call = invoke();
+  if (call === null) return null;
+  try {
+    const stamp = await call<unknown>('file_stamp', { path });
+    if (typeof stamp !== 'object' || stamp === null) return null;
+    const record = stamp as Record<string, unknown>;
+    const rawModified = record.modified_ms ?? record.modifiedMs;
+    const size = record.size;
+    if (typeof rawModified !== 'number' || !Number.isFinite(rawModified)) return null;
+    if (typeof size !== 'number' || !Number.isFinite(size)) return null;
+    return { modifiedMs: rawModified, size };
+  } catch {
+    return null;
+  }
+}
+
+export interface WorkspaceSearchMatch {
+  path: string;
+  line: number;
+  preview: string;
+}
+
+export interface WorkspaceSearchOptions {
+  query: string;
+  caseSensitive: boolean;
+  regex: boolean;
+  wholeWord: boolean;
+  fileFilter: string;
+}
+
+export interface WorkspaceReplaceResult {
+  filesChanged: number;
+  replacements: number;
+  files: string[];
+}
+
+export async function desktopSearchWorkspace(
+  root: string,
+  options: WorkspaceSearchOptions,
+): Promise<WorkspaceSearchMatch[]> {
+  const call = invoke();
+  if (call === null) throw new Error(t('当前不是桌面环境'));
+  const found = await call<unknown>('search_workspace', {
+    root,
+    query: options.query,
+    caseSensitive: options.caseSensitive,
+    regex: options.regex,
+    wholeWord: options.wholeWord,
+    fileFilter: options.fileFilter,
+  });
+  if (!Array.isArray(found)) return [];
+  const matches: WorkspaceSearchMatch[] = [];
+  for (const entry of found) {
+    if (typeof entry !== 'object' || entry === null) continue;
+    const record = entry as Record<string, unknown>;
+    const { path, line, preview } = record;
+    if (typeof path !== 'string' || typeof preview !== 'string') continue;
+    if (typeof line !== 'number' || !Number.isFinite(line) || line <= 0) continue;
+    matches.push({ path, line, preview });
+  }
+  return matches;
+}
+
+export async function desktopReplaceWorkspace(
+  root: string,
+  options: WorkspaceSearchOptions,
+  replacement: string,
+): Promise<WorkspaceReplaceResult> {
+  const call = invoke();
+  if (call === null) throw new Error(t('当前不是桌面环境'));
+  const result = await call<unknown>('replace_workspace', {
+    root,
+    query: options.query,
+    replacement,
+    caseSensitive: options.caseSensitive,
+    regex: options.regex,
+    wholeWord: options.wholeWord,
+    fileFilter: options.fileFilter,
+  });
+  const record =
+    typeof result === 'object' && result !== null ? (result as Record<string, unknown>) : {};
+  const rawFilesChanged = record.filesChanged ?? record.files_changed;
+  const rawReplacements = record.replacements;
+  const rawFiles = Array.isArray(record.files) ? record.files : [];
+  return {
+    filesChanged:
+      typeof rawFilesChanged === 'number' && Number.isFinite(rawFilesChanged) ? rawFilesChanged : 0,
+    replacements:
+      typeof rawReplacements === 'number' && Number.isFinite(rawReplacements) ? rawReplacements : 0,
+    files: rawFiles.filter((entry): entry is string => typeof entry === 'string'),
+  };
+}
+
+export async function desktopRead(path: string): Promise<DesktopFile> {
+  const call = invoke();
+  if (call === null) throw new Error(t('当前不是桌面环境'));
+  const contents = await call<string>('read_text', { path });
+  return { path, name: nameOf(path), contents: String(contents ?? '') };
+}
+
+export async function desktopSave(
+  path: string | null,
+  contents: string,
+  suggestedName: string = t('未命名.md'),
+  filters: FileFilter[] = MARKDOWN_FILTER,
+): Promise<string | null> {
+  const call = invoke();
+  if (call === null) return null;
+  let target = path;
+  if (target === null) {
+    // 同上：保存路径也来自 Rust 侧的原生对话框，顺带让 Rust 补齐缺失的扩展名
+    const picked = await call<string | null>('pick_save_path', {
+      kind: saveKind(filters),
+      defaultName: suggestedName,
+    });
+    if (typeof picked !== 'string' || picked === '') return null;
+    target = picked;
+  }
+  await call('write_text', { path: target, contents });
+  return target;
+}
+
+export async function desktopReadBinary(path: string): Promise<Uint8Array> {
+  const call = invoke();
+  if (call === null) throw new Error(t('当前不是桌面环境'));
+  const bytes = await call<number[]>('read_binary', { path });
+  return Uint8Array.from(bytes);
+}
+
+export async function desktopSaveDocument(
+  defaultName: string,
+  bytes: Uint8Array,
+  kind: 'docx' | 'epub',
+): Promise<string | null> {
+  const call = invoke();
+  if (call === null) return null;
+  const picked = await call<string | null>('pick_save_path', { kind, defaultName });
+  if (typeof picked !== 'string' || picked === '') return null;
+  await call('write_document_binary', { path: picked, bytes: Array.from(bytes) });
+  return picked;
+}
+
+export async function desktopWriteText(path: string, contents: string): Promise<void> {
+  const call = invoke();
+  if (call === null) throw new Error(t('当前不是桌面环境'));
+  await call('write_text', { path, contents });
+}
+
+export async function desktopHtmlToPdf(html: string, pdfPath: string): Promise<void> {
+  const call = invoke();
+  if (call === null) throw new Error(t('当前不是桌面环境'));
+  await call('html_to_pdf', { html, pdfPath });
+}
+
+export async function desktopWriteBinary(path: string, bytes: Uint8Array): Promise<void> {
+  const call = invoke();
+  if (call === null) throw new Error(t('当前不是桌面环境'));
+  await call('write_binary', { path, bytes: Array.from(bytes) });
+}
+
+export async function desktopBinaryExists(path: string): Promise<boolean> {
+  const call = invoke();
+  if (call === null) return false;
+  try {
+    return (await call<boolean>('binary_exists', { path })) === true;
+  } catch {
+    return false;
+  }
+}
+
+export async function desktopRenameBinary(from: string, to: string): Promise<void> {
+  const call = invoke();
+  if (call === null) throw new Error(t('当前不是桌面环境'));
+  await call('rename_binary', { from, to });
+}
+
+/** 桌面端走 Tauri 剪贴板插件，避免 WebView 的剪贴板权限提示 */
+export async function desktopReadClipboard(): Promise<string> {
+  const call = invoke();
+  if (call === null) throw new Error(t('当前不是桌面环境'));
+  return String((await call<string>('plugin:clipboard-manager|read_text')) ?? '');
+}
+
+export async function desktopWriteClipboard(text: string): Promise<void> {
+  const call = invoke();
+  if (call === null) throw new Error(t('当前不是桌面环境'));
+  await call('plugin:clipboard-manager|write_text', { text });
+}
+
+/** 首次启动时命令行里的 Markdown 路径（双击文件关联或 `mdleaf.exe note.md`） */
+export async function desktopInitialFile(): Promise<string | null> {
+  const call = invoke();
+  if (call === null) return null;
+  const path = await call<string | null>('initial_file');
+  return typeof path === 'string' && path !== '' ? path : null;
+}
+
+/** 用系统凭据加密敏感设置（Windows 为当前用户 DPAPI），返回 Base64 密文 */
+export async function desktopSecretProtect(plaintext: string): Promise<string | null> {
+  const call = invoke();
+  if (call === null) return null;
+  try {
+    const value = await call<string>('secret_protect', { plaintext });
+    return typeof value === 'string' ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+/** 还原系统凭据加密的敏感设置；失败或来自其他用户/机器时返回 null */
+export async function desktopSecretUnprotect(ciphertext: string): Promise<string | null> {
+  const call = invoke();
+  if (call === null) return null;
+  try {
+    const value = await call<string>('secret_unprotect', { ciphertext });
+    return typeof value === 'string' ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+/** 启动冒烟：前端初始化完成后通知桌面壳（仅 --smoke-test 启动时生效） */
+export function desktopSignalReady(): void {
+  const call = invoke();
+  if (call === null) return;
+  void Promise.resolve(call('smoke_ready')).catch(() => undefined);
+}
+
+export async function openExternal(url: string): Promise<void> {
+  const target = url.trim();
+  if (!/^(https?:|mailto:)/iu.test(target)) throw new Error(t('只允许打开 http(s) / mailto 链接'));
+  const call = invoke();
+  if (call === null) {
+    window.open(target, '_blank', 'noopener,noreferrer');
+    return;
+  }
+  await call('open_external', { url: target });
+}
+
+/** 订阅 Tauri 原生文件拖放；浏览器里由 DOM 的 drop 事件处理 */
+export function desktopOnFileDrop(handler: (paths: string[]) => void): void {
+  const webview = (window as TauriGlobal).__TAURI__?.webview?.getCurrentWebview?.();
+  if (webview?.onDragDropEvent === undefined) return;
+  void webview.onDragDropEvent((event) => {
+    const payload = event.payload;
+    if (payload?.type !== 'drop' || !Array.isArray(payload.paths)) return;
+    const paths = payload.paths.filter((path): path is string => typeof path === 'string');
+    if (paths.length > 0) handler(paths);
+  });
+}
+
+/** 订阅 Rust 侧发来的事件（原生菜单项点击、窗口关闭请求走这里） */
+export function desktopListen(name: string, handler: (payload: unknown) => void): void {
+  const listen = (window as TauriGlobal).__TAURI__?.event?.listen;
+  if (typeof listen !== 'function') return;
+  void listen(name, (event) => handler(event.payload));
+}
+
+function tauriWindow(): WindowHandle | null {
+  return (window as TauriGlobal).__TAURI__?.window?.getCurrentWindow?.() ?? null;
+}
+
+/** 自定义标题栏的窗口操作 */
+export function desktopMinimize(): void {
+  void tauriWindow()?.minimize?.();
+}
+
+export function desktopToggleMaximize(): void {
+  void tauriWindow()?.toggleMaximize?.();
+}
+
+export async function desktopIsMaximized(): Promise<boolean> {
+  return (await tauriWindow()?.isMaximized?.()) ?? false;
+}
+
+export async function desktopSetFullscreen(fullscreen: boolean): Promise<void> {
+  await tauriWindow()?.setFullscreen?.(fullscreen);
+}
+
+export async function desktopIsFullscreen(): Promise<boolean> {
+  return (await tauriWindow()?.isFullscreen?.()) ?? false;
+}
+
+export async function desktopSetAlwaysOnTop(enabled: boolean): Promise<void> {
+  if (!inDesktop()) return;
+  await tauriWindow()?.setAlwaysOnTop?.(enabled);
+}
+
+/**
+ * 让系统标题栏/边框与页面主题一致（无边框窗口下影响 DWM 描边和系统对话框）。
+ * 传 null 表示跟随系统，避免把窗口主题锁死而阻断系统的深浅色自动切换。
+ */
+export async function desktopSetWindowTheme(theme: 'light' | 'dark' | null): Promise<void> {
+  await tauriWindow()?.setTheme?.(theme);
+}
+
+/** 读取窗口当前实际生效的深浅色（跟随系统时为操作系统主题） */
+export async function desktopWindowTheme(): Promise<'light' | 'dark' | null> {
+  const theme = await tauriWindow()?.theme?.();
+  return theme === 'light' || theme === 'dark' ? theme : null;
+}
+
+/** 监听系统深浅色变化（桌面端比 CSS 媒体查询更可靠） */
+export function desktopOnThemeChanged(handler: (theme: 'light' | 'dark') => void): void {
+  const handle = tauriWindow();
+  if (handle?.onThemeChanged === undefined) return;
+  void handle.onThemeChanged((event) => {
+    if (event.payload === 'light' || event.payload === 'dark') handler(event.payload);
+  });
+}
+
+export function desktopOnResized(handler: () => void): void {
+  void tauriWindow()?.onResized?.(handler);
+}
+
+export async function quitApp(): Promise<void> {
+  const call = invoke();
+  if (call === null) return;
+  await call('quit_app');
+}
+
+export type DesktopUpdateMode = 'portable' | 'installed';
+export type DesktopUpdateKind = 'portable' | 'installer';
+
+/** 当前程序是便携版还是 NSIS 安装版，决定应用内更新使用便携版替换还是安装包覆盖 */
+export async function desktopUpdateMode(): Promise<DesktopUpdateMode> {
+  const call = invoke();
+  if (call === null) throw new Error(t('当前不是桌面环境'));
+  const mode = await call<string>('update_target_mode');
+  return mode === 'installed' ? 'installed' : 'portable';
+}
+
+/** 在应用内下载更新文件到临时目录，并由 Rust 校验大小与 SHA-256 */
+export async function desktopDownloadUpdate(
+  url: string,
+  size: number,
+  sha256: string,
+): Promise<void> {
+  const call = invoke();
+  if (call === null) throw new Error(t('当前不是桌面环境'));
+  await call('download_update', { url, size, sha256 });
+}
+
+/** 退出后由后台脚本覆盖安装或替换当前程序并重新启动 */
+export async function desktopInstallUpdate(kind: DesktopUpdateKind): Promise<void> {
+  const call = invoke();
+  if (call === null) throw new Error(t('当前不是桌面环境'));
+  await call('install_update', { kind });
+}
+
+/** 隐藏主窗口到系统托盘（不退出应用），由托盘图标或菜单恢复 */
+export async function desktopHideWindow(): Promise<void> {
+  const call = invoke();
+  if (call === null) return;
+  await call('hide_main_window');
+}
+
+/** 同步原生托盘菜单与窗口标题到当前界面语言（英文界面不再显示中文原生文案） */
+export async function desktopSetUiLanguage(language: 'zh' | 'en'): Promise<void> {
+  const call = invoke();
+  if (call === null) return;
+  try {
+    await call('set_ui_language', { language });
+  } catch {
+    /* 旧版桌面壳不认识该命令时忽略，界面主体仍可切换语言 */
+  }
+}
+
+export interface LanShareInfo {
+  url: string;
+  localUrl: string;
+  port: number;
+}
+
+/** 在系统临时目录创建并授权一个用于局域网分享的静态站点目录 */
+export async function desktopCreateShareTempDir(): Promise<string> {
+  const call = invoke();
+  if (call === null) throw new Error(t('当前不是桌面环境'));
+  const dir = await call<string>('create_share_temp_dir');
+  return String(dir ?? '');
+}
+
+export async function desktopStartLanShare(root: string): Promise<LanShareInfo> {
+  const call = invoke();
+  if (call === null) throw new Error(t('当前不是桌面环境'));
+  const raw = await call<unknown>('start_lan_share', { root });
+  const record = typeof raw === 'object' && raw !== null ? (raw as Record<string, unknown>) : {};
+  const rawUrl = record.url ?? record.url_url ?? record.urlUrl;
+  const url = typeof rawUrl === 'string' ? rawUrl : '';
+  const rawLocal = record.localUrl ?? record.local_url;
+  const localUrl = typeof rawLocal === 'string' ? rawLocal : url;
+  const port = typeof record.port === 'number' && Number.isFinite(record.port) ? record.port : 0;
+  return { url, localUrl, port };
+}
+
+export async function desktopStopLanShare(): Promise<void> {
+  const call = invoke();
+  if (call === null) return;
+  await call('stop_lan_share');
+}

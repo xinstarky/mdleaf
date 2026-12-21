@@ -1,0 +1,36 @@
+{
+  "name": "@mdleaf/plugins",
+  "version": "1.0.0",
+  "description": "Official plugins for the Mdleaf Markdown compiler",
+  "license": "MIT",
+  "author": "xinstarky",
+  "keywords": [
+    "markdown",
+    "commonmark",
+    "gfm",
+    "plugin",
+    "mdleaf"
+  ],
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist"
+  ],
+  "sideEffects": false,
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "build": "tsdown",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@mdleaf/core": "workspace:*"
+  }
+}

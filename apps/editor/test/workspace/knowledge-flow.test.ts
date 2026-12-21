@@ -1,0 +1,88 @@
+// @vitest-environment happy-dom
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { installDomFixture } from '../dom-fixture.js';
+
+installDomFixture();
+
+const { createKnowledgeFlow } = await import('../../src/workspace/knowledge-flow.js');
+
+interface TauriGlobal {
+  __TAURI__?: {
+    core?: { invoke?: (command: string, args?: Record<string, unknown>) => Promise<unknown> };
+  };
+}
+
+afterEach(() => {
+  delete (window as unknown as TauriGlobal).__TAURI__;
+  vi.useRealTimers();
+});
+
+describe('knowledge-flow', () => {
+  it('非桌面环境清空索引并通知面板', async () => {
+    const setIndex = vi.fn();
+    const flow = createKnowledgeFlow({
+      getWorkspaceController: () => ({ root: () => '/workspace' }) as never,
+      getCurrentPath: () => '/workspace/a.md',
+      setKnowledgePanelIndex: setIndex,
+      openKnowledgeGraphDialog: vi.fn(),
+    });
+    await flow.refreshKnowledgeIndex();
+    expect(flow.getIndex()).toBeNull();
+    expect(flow.getRoot()).toBeNull();
+    expect(setIndex).toHaveBeenCalledWith(null);
+  });
+
+  it('桌面端加载工作区知识索引并在根目录变化时丢弃过期结果', async () => {
+    let root = '/workspace';
+    const resolver: { resolve?: (value: unknown) => void } = {};
+    const invoke = vi.fn((command: string) => {
+      if (command === 'workspace_knowledge') {
+        return new Promise((resolve) => {
+          resolver.resolve = resolve;
+        });
+      }
+      return Promise.resolve(null);
+    });
+    (window as unknown as TauriGlobal).__TAURI__ = { core: { invoke } };
+    const setIndex = vi.fn();
+    const flow = createKnowledgeFlow({
+      getWorkspaceController: () => ({ root: () => root }) as never,
+      getCurrentPath: () => null,
+      setKnowledgePanelIndex: setIndex,
+      openKnowledgeGraphDialog: vi.fn(),
+    });
+    const pending = flow.refreshKnowledgeIndex();
+    await Promise.resolve();
+    root = '/other';
+    resolver.resolve?.([{ path: '/workspace/a.md', title: 'A', tags: [], links: [] }]);
+    await pending;
+    expect(flow.getIndex()).toBeNull();
+    expect(setIndex).not.toHaveBeenCalled();
+
+    root = '/workspace';
+    invoke.mockImplementation(async () => [
+      { path: '/workspace/a.md', title: 'A', tags: ['tag'], links: [] },
+    ]);
+    await flow.refreshKnowledgeIndex();
+    expect(flow.getRoot()).toBe('/workspace');
+    expect(flow.getIndex()?.entries).toHaveLength(1);
+    expect(setIndex).toHaveBeenLastCalledWith(flow.getIndex());
+  });
+
+  it('scheduleKnowledgeRefresh 延迟 400ms 刷新', async () => {
+    vi.useFakeTimers();
+    const setIndex = vi.fn();
+    const flow = createKnowledgeFlow({
+      getWorkspaceController: () => null,
+      getCurrentPath: () => null,
+      setKnowledgePanelIndex: setIndex,
+      openKnowledgeGraphDialog: vi.fn(),
+    });
+    flow.scheduleKnowledgeRefresh();
+    expect(setIndex).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(399);
+    expect(setIndex).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(setIndex).toHaveBeenCalledWith(null);
+  });
+});
