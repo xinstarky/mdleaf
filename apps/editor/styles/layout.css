@@ -1036,16 +1036,19 @@ body.sidebar-resizing .panes {
 
 .sidebar-dock {
   flex: 0 0 auto;
-  max-height: 56%;
+  height: 190px;
+  max-height: 45%;
   overflow-y: auto;
   overscroll-behavior: contain;
   display: flex;
   flex-direction: column;
   gap: 10px;
   margin-top: 12px;
+  padding-right: 2px;
 }
 
 .frontmatter-card {
+  flex: 0 0 auto;
   margin: 0 6px;
   padding: 8px 10px;
   border: 1px solid var(--line);

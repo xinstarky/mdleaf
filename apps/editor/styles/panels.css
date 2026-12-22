@@ -1653,6 +1653,7 @@ html[data-focus="on"] .ai-chat-compose {
 
 /* ---------- 知识卡片 ---------- */
 .knowledge-card {
+  flex: 0 0 auto;
   margin: 0 6px;
   padding: 8px 10px;
   border: 1px solid var(--line);

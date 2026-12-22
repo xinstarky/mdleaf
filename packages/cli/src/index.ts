@@ -18,7 +18,7 @@ import { lintMessage } from './lint-messages.js';
 export type { CliIo } from './io.js';
 export type { LinkIssue, LinkIssueKind } from './links.js';
 
-export const VERSION = '1.1.0';
+export const VERSION = '1.1.1';
 
 export const USAGE = `mdleaf — 轻量 Markdown 编译器
 
