@@ -2,7 +2,7 @@
 
 [中文](README.md) · English
 
-Current version: **v1.0.1** · See [CHANGELOG.md](CHANGELOG.md) for the changelog.
+Current version: **v1.1.0** · See [CHANGELOG.md](CHANGELOG.md) for the changelog.
 
 Mdleaf is a local-first Markdown toolchain, open source under the MIT License:
 
@@ -18,7 +18,7 @@ Repository: <https://github.com/xinstarky/mdleaf>
 ```text
 packages/core      @mdleaf/core      kernel (tokenizer → AST → transforms → renderer → sanitizer)
 packages/plugins   @mdleaf/plugins   official plugins
-packages/cli       @mdleaf/cli       mdleaf CLI (html / ast)
+packages/cli       @mdleaf/cli       mdleaf CLI (html / ast / lint / fmt / check-links)
 apps/editor        @mdleaf/editor    split-pane editor shared by browser and desktop
 apps/desktop       @mdleaf/desktop   Tauri 2 desktop shell
 tooling/                             spec corpus runners, no-DOM guard, benchmarks, static server, and release scripts
@@ -68,10 +68,14 @@ CLI (inside the repository, run `pnpm build` first, then `pnpm --filter @mdleaf/
 mdleaf html README.md --gfm --out docs/
 mdleaf html note.md --gfm --plugin container --plugin footnote --watch --out note.html
 mdleaf ast note.md --pretty
+mdleaf lint notes/*.md                 # same rules as the editor; exit code 1 on warnings
+mdleaf lint note.md --json             # machine-readable output for CI or scripts
+mdleaf fmt note.md                     # to stdout; --write edits in place; --check only checks
+mdleaf check-links notes/*.md          # local links, images, in-page anchors, and [[wiki links]]
 cat note.md | mdleaf html --html allow --no-sanitize   # trusted content only
 ```
 
-With a single input, `--out` is treated as a filename; with multiple inputs, it is treated as a directory. `--plugin` can be repeated. Use `--html allow` and `--no-sanitize` only for fully trusted content.
+With a single input, `--out` is treated as a filename; with multiple inputs, it is treated as a directory. `--plugin` can be repeated. Use `--html allow` and `--no-sanitize` only for fully trusted content. `fmt` only applies safe automatic fixes (spacing after heading `#` and blockquote `>`, collapsing consecutive blank lines, trimming leading/trailing blank lines), leaves fenced code untouched, and preserves CRLF and hard line breaks. `check-links` enables GFM and `wikilink` by default and validates `#heading` anchors in any Markdown file it can read.
 
 ## Editor highlights
 
@@ -100,7 +104,7 @@ See [CHANGELOG.md](CHANGELOG.md) or the source for implementation details and th
 
 ## Tests and metrics
 
-- `pnpm test`: 131 test files and 1470 cases, covering the full CommonMark comparison, the official GFM corpus gate, and incremental-vs-full parsing comparison tests. `pnpm test:e2e` adds 37 Playwright browser end-to-end flows.
+- `pnpm test`: 132 test files and 1508 cases, covering the full CommonMark comparison, the official GFM corpus gate, incremental-vs-full parsing comparison tests, and the CLI's lint / fmt / check-links commands. `pnpm test:e2e` adds 37 Playwright browser end-to-end flows.
 - CommonMark exact match rate: **652/652 (100%)**. With GFM enabled, it is 641/652: 5 cases come from Autolinks (GFM semantics differ) and 6 from tagfilter (the `<` of nine raw tags is escaped). Disabling tagfilter brings it back to 647/652; `gfm-spec.test.ts` pins this attribution case by case.
 - Official GFM corpora (`pnpm gfm:corpus`, also run by `pnpm test`): `gfm-spec.txt` is **661/670** and `gfm-extensions.txt` is **23/30**. The counting rules follow the cmark-gfm upstream corpora and official runner semantics: exactly 32 backticks open a block, example numbers increment before checking `disabled`, `→` becomes a TAB on both sides, `<IGNORE>` counts as passing, `--no-normalize` requires exact equality, and extensions are enabled per example based on the fence tag. These numbers are **not** a certification of GitHub production behavior, and `spec.txt` is based on CommonMark **0.29** (the remaining 9 Emphasis differences come from that version gap). Every remaining failure and its reason are recorded in `tooling/test-utils/fixtures/gfm-exclusions.json`.
 - 255 named entities are built in (not the full HTML5 set); spec runs deliberately use `sanitize: false`.

@@ -1,9 +1,10 @@
 #!/usr/bin/env node
-import { mkdirSync, readFileSync, watch, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, watch, writeFileSync } from 'node:fs';
 import { basename, dirname } from 'node:path';
 import { type CliIo, run } from './index.js';
 
 const io: CliIo = {
+  exists: (path) => existsSync(path),
   readFile: (path) => readFileSync(path, 'utf8'),
   writeFile: (path, data) => {
     mkdirSync(dirname(path), { recursive: true });

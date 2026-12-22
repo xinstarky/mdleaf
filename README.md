@@ -2,7 +2,7 @@
 
 [English](README.en.md) · 中文
 
-当前版本：**v1.0.1**，变更记录见 [CHANGELOG.md](CHANGELOG.md)。
+当前版本：**v1.1.0**，变更记录见 [CHANGELOG.md](CHANGELOG.md)。
 
 Mdleaf 是一套以 MIT 许可证开源、本地优先的 Markdown 工具链：
 
@@ -18,7 +18,7 @@ Mdleaf 是一套以 MIT 许可证开源、本地优先的 Markdown 工具链：
 ```text
 packages/core      @mdleaf/core      内核（分词 → AST → transform → 渲染 → 消毒）
 packages/plugins   @mdleaf/plugins   官方插件
-packages/cli       @mdleaf/cli       Mdleaf 命令行（html / ast）
+packages/cli       @mdleaf/cli       Mdleaf 命令行（html / ast / lint / fmt / check-links）
 apps/editor        @mdleaf/editor    双栏编辑器（浏览器与桌面共用同一份代码）
 apps/desktop       @mdleaf/desktop   Tauri 2 桌面壳
 tooling/                             语料跑测、无 DOM 护栏、基准测试、静态服务器与发布脚本
@@ -68,10 +68,14 @@ CLI（在仓库内先运行 `pnpm build`，再使用 `pnpm --filter @mdleaf/cli 
 mdleaf html README.md --gfm --out docs/
 mdleaf html note.md --gfm --plugin container --plugin footnote --watch --out note.html
 mdleaf ast note.md --pretty
+mdleaf lint notes/*.md                 # 与编辑器相同的格式检查规则；有警告时退出码 1
+mdleaf lint note.md --json             # 结构化输出，便于 CI 或脚本消费
+mdleaf fmt note.md                     # 输出到标准输出；--write 原地写回；--check 仅检查
+mdleaf check-links notes/*.md          # 检查本地链接、图片、页内锚点与 [[双链]]
 cat note.md | mdleaf html --html allow --no-sanitize   # 仅限完全可信内容
 ```
 
-使用 `--out` 时，单个输入会被当作文件名，多个输入则会被当作输出目录；`--plugin` 可以重复指定；`--html allow` 和 `--no-sanitize` 只能在内容完全可信时使用。
+使用 `--out` 时，单个输入会被当作文件名，多个输入则会被当作输出目录；`--plugin` 可以重复指定；`--html allow` 和 `--no-sanitize` 只能在内容完全可信时使用。`fmt` 只做可安全自动处理的修改（补全标题与引用后的空格、折叠连续空行、去首尾空行），不改动代码围栏内的内容并保留 CRLF 与行尾硬换行；`check-links` 默认启用 GFM 与 `wikilink`，并会在读取到的 Markdown 文件中检查 `#小节` 锚点。
 
 ## 编辑器功能
 
@@ -100,7 +104,7 @@ cat note.md | mdleaf html --html allow --no-sanitize   # 仅限完全可信内�
 
 ## 测试与指标
 
-- `pnpm test`：包含 131 个测试文件、1470 个用例，涵盖 CommonMark 全量比对、GFM 官方语料门禁与增量解析对比测试；`pnpm test:e2e` 另外运行 37 条 Playwright 浏览器端到端流程。
+- `pnpm test`：包含 132 个测试文件、1508 个用例，涵盖 CommonMark 全量比对、GFM 官方语料门禁、增量解析对比测试以及 CLI 的 lint / fmt / check-links；`pnpm test:e2e` 另外运行 37 条 Playwright 浏览器端到端流程。
 - CommonMark 精确一致率为 **652/652（100%）**。启用 GFM 后为 641/652：其中 5 例来自 Autolinks（GFM 语义不同），6 例来自 tagfilter（九个原始标签的 `<` 被转义）；关闭 tagfilter 后恢复为 647/652，`gfm-spec.test.ts` 对每一例的归属都做了锁定。
 - GFM 官方语料（`pnpm gfm:corpus`，`pnpm test` 也会运行）：`gfm-spec.txt` 为 **661/670**，`gfm-extensions.txt` 为 **23/30**。统计口径遵循 cmark-gfm 上游语料和官方 runner 的语义：恰好 32 个反引号才算开块、示例编号先自增再判断 `disabled`、`→` 两侧都替换为 TAB、`<IGNORE>` 视为通过、`--no-normalize` 要求精确相等、按围栏标注逐例启用扩展。这**并不**代表对 GitHub 生产环境的行为认证，而且 `spec.txt` 基于 CommonMark **0.29**（剩余 9 例 Emphasis 差异来自版本不同）。所有剩余失败及原因都记录在 `tooling/test-utils/fixtures/gfm-exclusions.json` 中。
 - 内置 255 个命名实体（不是完整的 HTML5 集合）；规范跑测特意使用 `sanitize: false`。
