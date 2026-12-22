@@ -156,6 +156,42 @@ test('滚动同步在编辑区与预览区双向生效', async ({ page }) => {
   await expect.poll(() => pane.evaluate((el) => el.scrollTop)).toBeGreaterThan(200);
 });
 
+test('滚动内容时左侧大纲同步高亮对应小节', async ({ page }) => {
+  await fillSections(page, 60);
+  // 等输入引起的跟随锁与平滑滚动结束，避免覆盖测试里的手动滚动
+  await page.waitForTimeout(250);
+  const pane = page.locator('#preview-pane');
+  const scroller = page.locator('.cm-scroller');
+  const active = page.locator('.outline-item.active');
+
+  const scrollPreviewTo = async (index: number): Promise<void> => {
+    await pane.evaluate((el, target) => {
+      const heading = [...el.querySelectorAll('h2')].find(
+        (node) => node.textContent?.trim().replace(/#$/u, '') === `章节 ${target}`,
+      );
+      if (heading === undefined) throw new Error('heading missing');
+      const top =
+        el.scrollTop + heading.getBoundingClientRect().top - el.getBoundingClientRect().top - 120;
+      el.scrollTo({ top, behavior: 'instant' });
+    }, index);
+  };
+
+  // 预览滚动，编辑区跟随，大纲高亮对应标题
+  await scrollPreviewTo(30);
+  await expect(active).toHaveText('章节 30');
+  await expect.poll(() => scroller.evaluate((el) => el.scrollTop)).toBeGreaterThan(500);
+
+  // 编辑区滚回顶部，大纲跟随编辑区参考线
+  await scroller.evaluate((el) => el.scrollTo({ top: 0, behavior: 'instant' }));
+  await expect(active).toHaveText('章节 1');
+
+  // 仅预览模式下滚动预览也会更新大纲
+  await page.locator('.segmented [data-view="preview"]').click();
+  await expect(page.locator('body')).toHaveAttribute('data-view', 'preview');
+  await scrollPreviewTo(45);
+  await expect(active).toHaveText('章节 45');
+});
+
 test('键盘翻页滚动编辑区时预览只跟随滚动后的位置', async ({ page }) => {
   await fillSections(page, 30);
   await page.keyboard.press('Control+Home');

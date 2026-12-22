@@ -18,6 +18,8 @@ export interface SyncHandle {
   followScroll(): void;
   /** 预览滚动时把编辑器定位到对应位置 */
   previewToEditor(): void;
+  /** 当前预览滚动是否由编辑器同步或平滑跟随驱动（而不是用户直接滚动） */
+  isPreviewScrollDriven(): boolean;
   /** 预览可视区参考线对应的源码偏移；预览不可见或没有锚点时返回 null */
   previewOffsetAtReference(): number | null;
   /** 把给定源码偏移滚动到预览的可视区（默认对齐到 15% 参考线） */
@@ -517,6 +519,7 @@ export function createSync(targets: SyncTargets): SyncHandle {
     followCaret,
     followScroll: editorToPreview,
     previewToEditor,
+    isPreviewScrollDriven: isSelfPreviewScroll,
     previewOffsetAtReference,
     scrollPreviewToOffset,
     scrollEditorToOffset,

@@ -38,7 +38,7 @@ function makeDeps() {
       outlineContextEntries: vi.fn(() => []),
       globalContextEntries: vi.fn(() => [{ label: 'global', run: vi.fn() }]),
     },
-    outlineView: { collapsed: new Set<string>(), render: vi.fn() },
+    outlineView: { collapsed: new Set<string>(), render: vi.fn(), updateActive: vi.fn() },
     contextMenu: { open: vi.fn(), close: vi.fn(), isOpen: vi.fn(() => false) },
     windowControls: {
       toggleFullscreen: vi.fn(async () => undefined),
@@ -138,6 +138,8 @@ beforeEach(() => {
   deps.setView.mockClear();
   deps.startPresentation.mockClear();
   deps.sidebarResize.syncBounds.mockClear();
+  deps.outlineView.render.mockClear();
+  deps.outlineView.updateActive.mockClear();
 });
 
 describe('event-bindings', () => {
@@ -189,5 +191,30 @@ describe('event-bindings', () => {
     dialog.dispatchEvent(new Event('close'));
     expect(focusSpy).toHaveBeenCalledTimes(1);
     focusSpy.mockRestore();
+  });
+
+  it('预览区滚动时按参考线更新大纲，同步驱动的滚动不重复推断', () => {
+    const previewPane = document.getElementById('preview-pane');
+    if (previewPane === null) throw new Error('preview pane missing');
+    const mockSync = {
+      isPreviewScrollDriven: vi.fn(() => false),
+      previewOffsetAtReference: vi.fn(() => 42 as number | null),
+      previewToEditor: vi.fn(),
+    };
+    const original = deps.getSync;
+    deps.getSync = (() => mockSync) as unknown as typeof deps.getSync;
+    try {
+      previewPane.dispatchEvent(new Event('scroll'));
+      expect(deps.outlineView.updateActive).toHaveBeenCalledWith(42);
+      expect(mockSync.previewToEditor).toHaveBeenCalledTimes(1);
+
+      deps.outlineView.updateActive.mockClear();
+      mockSync.isPreviewScrollDriven.mockReturnValue(true);
+      previewPane.dispatchEvent(new Event('scroll'));
+      expect(deps.outlineView.updateActive).not.toHaveBeenCalled();
+      expect(mockSync.previewToEditor).toHaveBeenCalledTimes(2);
+    } finally {
+      deps.getSync = original;
+    }
   });
 });

@@ -2,7 +2,7 @@
 
 [English](README.en.md) · 中文
 
-当前版本：**v1.4.0**，变更记录见 [CHANGELOG.md](CHANGELOG.md)。
+当前版本：**v1.4.1**，变更记录见 [CHANGELOG.md](CHANGELOG.md)。
 
 Mdleaf 是一套以 MIT 许可证开源、本地优先的 Markdown 工具链：
 
@@ -81,7 +81,7 @@ cat note.md | mdleaf html --html allow --no-sanitize   # 仅限完全可信内�
 
 - **编辑与预览**：基于 CodeMirror 6，提供编辑、分栏、预览三种视图；预览按顶层块增量更新，并复用未变化的 DOM；支持 KaTeX 公式、Mermaid 图表、代码高亮与复制。
 - **多标签与会话**：支持多标签编辑、命令面板、专注模式、跨启动会话恢复、自动保存、最近文件和关闭确认。
-- **大纲与侧栏**：侧栏宽度可调，支持大纲跳转与筛选、文档信息与知识卡片、编辑区与预览区滚动同步；状态栏显示字数、行数、任务清单与写作目标进度。
+- **大纲与侧栏**：侧栏宽度可调，支持大纲跳转与筛选、滚动时大纲自动跟随当前小节、文档信息与知识卡片、编辑区与预览区滚动同步；状态栏显示字数、行数、任务清单与写作目标进度。
 - **文档信息（Frontmatter）**：可视化编辑标题、标签、日期和自定义字段；保留注释与未知字段，写回时只产生最小 diff，并可撤销。
 - **表格与 CSV**：可视化增删行列、逐列设置对齐方式、转义管道符；可将 CSV 文本转换为 GFM 表格插入文档，支持预览与撤销。
 - **补全与检查**：输入 `:` 触发片段补全；实时检查标题空格、空标题、层级跳跃、未闭合围栏、空链接、引用空格与连续空行，问题以波浪线标出，并可跳转定位。
@@ -104,7 +104,7 @@ cat note.md | mdleaf html --html allow --no-sanitize   # 仅限完全可信内�
 
 ## 测试与指标
 
-- `pnpm test`：包含 134 个测试文件、1527 个用例，涵盖 CommonMark 全量比对、GFM 官方语料门禁、增量解析对比测试以及 CLI 的 lint / fmt / check-links；`pnpm test:e2e` 另外运行 37 条 Playwright 浏览器端到端流程。
+- `pnpm test`：包含 134 个测试文件、1529 个用例，涵盖 CommonMark 全量比对、GFM 官方语料门禁、增量解析对比测试以及 CLI 的 lint / fmt / check-links；`pnpm test:e2e` 另外运行 38 条 Playwright 浏览器端到端流程。
 - CommonMark 精确一致率为 **652/652（100%）**。启用 GFM 后为 641/652：其中 5 例来自 Autolinks（GFM 语义不同），6 例来自 tagfilter（九个原始标签的 `<` 被转义）；关闭 tagfilter 后恢复为 647/652，`gfm-spec.test.ts` 对每一例的归属都做了锁定。
 - GFM 官方语料（`pnpm gfm:corpus`，`pnpm test` 也会运行）：`gfm-spec.txt` 为 **661/670**，`gfm-extensions.txt` 为 **23/30**。统计口径遵循 cmark-gfm 上游语料和官方 runner 的语义：恰好 32 个反引号才算开块、示例编号先自增再判断 `disabled`、`→` 两侧都替换为 TAB、`<IGNORE>` 视为通过、`--no-normalize` 要求精确相等、按围栏标注逐例启用扩展。这**并不**代表对 GitHub 生产环境的行为认证，而且 `spec.txt` 基于 CommonMark **0.29**（剩余 9 例 Emphasis 差异来自版本不同）。所有剩余失败及原因都记录在 `tooling/test-utils/fixtures/gfm-exclusions.json` 中。
 - 内置 255 个命名实体（不是完整的 HTML5 集合）；规范跑测特意使用 `sanitize: false`。

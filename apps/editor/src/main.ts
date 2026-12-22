@@ -225,7 +225,7 @@ import { createKnowledgeFlow } from './workspace/knowledge-flow.js';
 import { renderRecentList } from './workspace/recent-view.js';
 import { createSaveFlow } from './workspace/save-flow.js';
 import { createSessionScheduler } from './workspace/session-scheduler.js';
-import { createSync, type SyncHandle } from './workspace/sync.js';
+import { createSync, REFERENCE_FRACTION, type SyncHandle } from './workspace/sync.js';
 import {
   syncActiveTabMeta as applyActiveTabMeta,
   buildWorkspaceSession,
@@ -478,6 +478,8 @@ const editor: EditorHandle = createEditor({
   onScroll: () => {
     cancelCaretFollow();
     if (suppressEditorFollow) return;
+    // 滚动内容时按参考线处的源码位置高亮大纲；大纲跳转等程序化滚动由上方标记忽略
+    outlineView.updateActive(editor.getVisibleOffset(REFERENCE_FRACTION));
     if (settings.syncScroll) sync?.followScroll();
   },
   onSave: () => void saveFile(),

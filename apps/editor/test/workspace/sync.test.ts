@@ -388,6 +388,18 @@ describe('sync', () => {
     expect(ctx.pane.scrollTop).toBe(0);
   });
 
+  it('标记由编辑器同步驱动的预览滚动', () => {
+    const ctx = setup();
+    expect(ctx.sync.isPreviewScrollDriven()).toBe(false);
+
+    ctx.editor.getCursor.mockReturnValue(50);
+    ctx.sync.followCaret();
+    expect(ctx.sync.isPreviewScrollDriven()).toBe(true);
+
+    vi.advanceTimersByTime(101);
+    expect(ctx.sync.isPreviewScrollDriven()).toBe(false);
+  });
+
   it('隐藏的预览或编辑器不参与滚动同步和位置换算', () => {
     const ctx = setup();
     ctx.pane.getBoundingClientRect = () => rect(0, 0);

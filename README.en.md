@@ -2,7 +2,7 @@
 
 [中文](README.md) · English
 
-Current version: **v1.4.0** · See [CHANGELOG.md](CHANGELOG.md) for the changelog.
+Current version: **v1.4.1** · See [CHANGELOG.md](CHANGELOG.md) for the changelog.
 
 Mdleaf is a local-first Markdown toolchain, open source under the MIT License:
 
@@ -81,7 +81,7 @@ With a single input, `--out` is treated as a filename; with multiple inputs, it 
 
 - **Editing and preview**: CodeMirror 6 with edit, split, and preview views. The preview updates incrementally by top-level block and reuses unchanged DOM. Supports KaTeX math, Mermaid diagrams, syntax highlighting, and code copy.
 - **Tabs and sessions**: multi-tab editing, a command palette, focus mode, session restore across restarts, autosave, recent files, and close confirmation.
-- **Outline and sidebar**: a resizable sidebar, outline navigation and filtering, document info and knowledge cards, and editor/preview scroll sync. The status bar shows word and line counts, task-list progress, and writing-goal progress.
+- **Outline and sidebar**: a resizable sidebar, outline navigation and filtering, automatic outline tracking while scrolling, document info and knowledge cards, and editor/preview scroll sync. The status bar shows word and line counts, task-list progress, and writing-goal progress.
 - **Document info (frontmatter)**: visually edit the title, tags, date, and custom fields while preserving comments and unknown fields; writes produce a minimal diff and can be undone.
 - **Tables and CSV**: visually add or remove rows and columns, set per-column alignment, and escape pipes; convert CSV text into a GFM table and insert it with live preview and undo.
 - **Completion and linting**: type `:` to trigger snippet completion. Live checks cover heading spacing, empty headings, skipped heading levels, unclosed fences, empty links, blockquote spacing, and consecutive blank lines, with squiggles and jump-to-issue.
@@ -104,7 +104,7 @@ See [CHANGELOG.md](CHANGELOG.md) or the source for implementation details and th
 
 ## Tests and metrics
 
-- `pnpm test`: 134 test files and 1527 cases, covering the full CommonMark comparison, the official GFM corpus gate, incremental-vs-full parsing comparison tests, and the CLI's lint / fmt / check-links commands. `pnpm test:e2e` adds 37 Playwright browser end-to-end flows.
+- `pnpm test`: 134 test files and 1529 cases, covering the full CommonMark comparison, the official GFM corpus gate, incremental-vs-full parsing comparison tests, and the CLI's lint / fmt / check-links commands. `pnpm test:e2e` adds 38 Playwright browser end-to-end flows.
 - CommonMark exact match rate: **652/652 (100%)**. With GFM enabled, it is 641/652: 5 cases come from Autolinks (GFM semantics differ) and 6 from tagfilter (the `<` of nine raw tags is escaped). Disabling tagfilter brings it back to 647/652; `gfm-spec.test.ts` pins this attribution case by case.
 - Official GFM corpora (`pnpm gfm:corpus`, also run by `pnpm test`): `gfm-spec.txt` is **661/670** and `gfm-extensions.txt` is **23/30**. The counting rules follow the cmark-gfm upstream corpora and official runner semantics: exactly 32 backticks open a block, example numbers increment before checking `disabled`, `→` becomes a TAB on both sides, `<IGNORE>` counts as passing, `--no-normalize` requires exact equality, and extensions are enabled per example based on the fence tag. These numbers are **not** a certification of GitHub production behavior, and `spec.txt` is based on CommonMark **0.29** (the remaining 9 Emphasis differences come from that version gap). Every remaining failure and its reason are recorded in `tooling/test-utils/fixtures/gfm-exclusions.json`.
 - 255 named entities are built in (not the full HTML5 set); spec runs deliberately use `sanitize: false`.

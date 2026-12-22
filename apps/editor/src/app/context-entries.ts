@@ -399,6 +399,8 @@ export function createContextEntries(deps: ContextEntriesDeps): ContextEntries {
       sync.scrollPreviewToOffset(item.offset, 0);
       deps.editor.focus();
     } else {
+      // 仅编辑或分栏未同步时也要跳过滚动触发的大纲回写，避免跳到文档末尾标题后被参考线改回上一节
+      deps.suppressEditorFollowBriefly();
       deps.editor.scrollToOffset(item.offset);
       deps.editor.focus();
     }

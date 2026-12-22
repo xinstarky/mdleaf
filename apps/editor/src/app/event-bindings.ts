@@ -604,7 +604,14 @@ export function bindMainEvents(deps: EventBindingsDeps): void {
   previewPane.addEventListener(
     'scroll',
     () => {
-      if (deps.getSettings().syncScroll) deps.getSync()?.previewToEditor();
+      const sync = deps.getSync();
+      // 由编辑器同步驱动的预览滚动不重复推断大纲，避免平滑跟随过程中高亮来回跳；
+      // 用户直接滚动预览（包括关闭滚动同步或仅预览视图）时按预览参考线更新大纲。
+      if (sync !== null && !sync.isPreviewScrollDriven()) {
+        const offset = sync.previewOffsetAtReference();
+        if (offset !== null) deps.outlineView.updateActive(offset);
+      }
+      if (deps.getSettings().syncScroll) sync?.previewToEditor();
     },
     { passive: true },
   );
