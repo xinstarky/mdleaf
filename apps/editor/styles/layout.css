@@ -1036,8 +1036,7 @@ body.sidebar-resizing .panes {
 
 .sidebar-dock {
   flex: 0 0 auto;
-  height: 190px;
-  max-height: 45%;
+  max-height: min(190px, 45%);
   overflow-y: auto;
   overscroll-behavior: contain;
   display: flex;
