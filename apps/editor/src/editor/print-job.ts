@@ -20,13 +20,16 @@ export interface PrintJobOptions {
   submitButton: HTMLButtonElement;
   submitLabel: HTMLElement;
   modeButtons: readonly HTMLButtonElement[];
+  orientationButtons: readonly HTMLButtonElement[];
   panels: readonly HTMLElement[];
   printerSelect: HTMLSelectElement;
+  refreshButton: HTMLButtonElement;
   copiesInput: HTMLInputElement;
   emptyHint: HTMLElement;
   errorMessageEl: HTMLElement;
   getFileName: () => string;
   getOrientation: () => PrintOrientation;
+  setOrientation: (orientation: PrintOrientation) => void;
   listPrinters: () => Promise<PrinterList>;
   beforeJob: () => () => void;
   printToPrinter: (printerName: string, copies: number, landscape: boolean) => Promise<void>;
@@ -66,8 +69,10 @@ export function createPrintJob(options: PrintJobOptions): PrintJob {
     submitButton,
     submitLabel,
     modeButtons,
+    orientationButtons,
     panels,
     printerSelect,
+    refreshButton,
     copiesInput,
     emptyHint,
     errorMessageEl,
@@ -75,11 +80,25 @@ export function createPrintJob(options: PrintJobOptions): PrintJob {
 
   let mode: PrintJobMode = 'printer';
   let busy = false;
+  let loading = false;
   let busyLabel = '打印';
   let hasPrinters = false;
+  let rememberedPrinter: string | null = null;
+  let rememberedCopies = 1;
+  let lastMode: PrintJobMode | null = null;
 
   function setError(message: string | null): void {
     errorMessageEl.textContent = message ?? '';
+  }
+
+  function syncOrientation(): void {
+    const landscape = options.getOrientation() === 'landscape';
+    paperLabel.textContent = t(landscape ? 'A4 · 横向' : 'A4 · 纵向');
+    for (const button of orientationButtons) {
+      const active = button.dataset.printJobOrientation === (landscape ? 'landscape' : 'portrait');
+      button.classList.toggle('is-active', active);
+      button.setAttribute('aria-pressed', String(active));
+    }
   }
 
   function applyControls(): void {
@@ -87,21 +106,26 @@ export function createPrintJob(options: PrintJobOptions): PrintJob {
       const active = button.dataset.printJobMode === mode;
       button.classList.toggle('is-active', active);
       button.setAttribute('aria-selected', String(active));
-      button.disabled = busy || (!hasPrinters && button.dataset.printJobMode === 'printer');
+      button.disabled = busy || loading || (!hasPrinters && button.dataset.printJobMode === 'printer');
     }
     for (const panel of panels) {
       panel.hidden = panel.dataset.printJobPanel !== mode;
     }
+    for (const button of orientationButtons) {
+      button.disabled = busy || loading;
+    }
     submitLabel.textContent = busy ? t(busyLabel) : t(mode === 'printer' ? '打印' : '保存为 PDF');
-    submitButton.disabled = busy || (mode === 'printer' && !hasPrinters);
+    submitButton.disabled = busy || loading || (mode === 'printer' && !hasPrinters);
     closeButton.disabled = busy;
     cancelButton.disabled = busy;
-    printerSelect.disabled = busy;
-    copiesInput.disabled = busy;
+    printerSelect.disabled = busy || loading;
+    refreshButton.disabled = busy || loading;
+    copiesInput.disabled = busy || loading;
   }
 
-  function setMode(next: PrintJobMode): void {
+  function setMode(next: PrintJobMode, remember = false): void {
     mode = next;
+    if (remember) lastMode = next;
     applyControls();
   }
 
@@ -111,47 +135,72 @@ export function createPrintJob(options: PrintJobOptions): PrintJob {
     applyControls();
   }
 
-  async function loadPrinters(): Promise<void> {
-    printerSelect.replaceChildren();
-    emptyHint.hidden = true;
-    let result: PrinterList = { printers: [], defaultPrinter: null };
+  async function loadPrinters(initial: boolean): Promise<void> {
+    loading = true;
+    applyControls();
+    let result: PrinterList | null = null;
     try {
       result = await options.listPrinters();
     } catch (error) {
       setError(errorMessage(error));
     }
-    for (const name of result.printers) {
-      const option = document.createElement('option');
-      option.value = name;
-      option.textContent = name;
-      printerSelect.append(option);
-    }
-    hasPrinters = result.printers.length > 0;
-    if (!hasPrinters) {
+    if (result !== null) {
+      const previous = initial ? '' : printerSelect.value;
+      hasPrinters = result.printers.length > 0;
+      printerSelect.replaceChildren();
+      if (hasPrinters) {
+        for (const name of result.printers) {
+          const option = document.createElement('option');
+          option.value = name;
+          option.textContent = name;
+          printerSelect.append(option);
+        }
+        const candidates: Array<string | null> = [
+          previous,
+          rememberedPrinter,
+          result.defaultPrinter,
+        ];
+        const chosen = candidates.find(
+          (name): name is string => name !== null && result.printers.includes(name),
+        );
+        printerSelect.value = chosen ?? result.printers[0] ?? '';
+        emptyHint.hidden = true;
+      } else {
+        emptyHint.hidden = false;
+      }
+    } else if (initial) {
+      hasPrinters = false;
+      printerSelect.replaceChildren();
       emptyHint.hidden = false;
-      return;
     }
-    const preferred =
-      result.defaultPrinter !== null && result.printers.includes(result.defaultPrinter)
-        ? result.defaultPrinter
-        : result.printers[0];
-    printerSelect.value = preferred ?? '';
+    loading = false;
+    applyControls();
   }
 
   async function open(): Promise<void> {
     busy = false;
+    loading = false;
     hasPrinters = false;
     setError(null);
     documentLabel.textContent = t(options.getFileName());
-    paperLabel.textContent = t(
-      options.getOrientation() === 'landscape' ? 'A4 · 横向' : 'A4 · 纵向',
-    );
-    copiesInput.value = '1';
-    setBusy(false);
-    setMode('printer');
-    await loadPrinters();
-    setMode(hasPrinters ? 'printer' : 'pdf');
+    copiesInput.value = String(rememberedCopies);
+    syncOrientation();
+    mode = lastMode === 'pdf' ? 'pdf' : 'printer';
+    const placeholder = document.createElement('option');
+    placeholder.value = '';
+    placeholder.textContent = t('正在读取打印机…');
+    printerSelect.replaceChildren(placeholder);
+    emptyHint.hidden = true;
+    applyControls();
     if (!dialog.open) dialog.showModal();
+    submitButton.focus();
+    await loadPrinters(true);
+    const nextMode: PrintJobMode = !hasPrinters
+      ? 'pdf'
+      : lastMode === 'pdf'
+        ? 'pdf'
+        : 'printer';
+    setMode(nextMode);
     submitButton.focus();
   }
 
@@ -170,6 +219,9 @@ export function createPrintJob(options: PrintJobOptions): PrintJob {
     const copies = Math.min(99, Math.max(1, Number.isFinite(parsed) ? parsed : 1));
     copiesInput.value = String(copies);
     const landscape = options.getOrientation() === 'landscape';
+    rememberedPrinter = printerName;
+    rememberedCopies = copies;
+    lastMode = 'printer';
     setError(null);
     setBusy(true, '正在打印…');
     const cleanup = options.beforeJob();
@@ -188,6 +240,7 @@ export function createPrintJob(options: PrintJobOptions): PrintJob {
 
   async function runPdfJob(): Promise<void> {
     const landscape = options.getOrientation() === 'landscape';
+    lastMode = 'pdf';
     setError(null);
     let pdfPath: string | null = null;
     try {
@@ -218,7 +271,7 @@ export function createPrintJob(options: PrintJobOptions): PrintJob {
 
   form.addEventListener('submit', (event) => {
     event.preventDefault();
-    if (busy) return;
+    if (busy || loading) return;
     if (mode === 'printer') {
       void runPrinterJob();
     } else {
@@ -228,14 +281,32 @@ export function createPrintJob(options: PrintJobOptions): PrintJob {
 
   for (const button of modeButtons) {
     button.addEventListener('click', () => {
-      if (busy) return;
+      if (busy || loading) return;
       const value = button.dataset.printJobMode;
       if (value !== 'printer' && value !== 'pdf') return;
       if (value === 'printer' && !hasPrinters) return;
       setError(null);
-      setMode(value);
+      setMode(value, true);
     });
   }
+
+  for (const button of orientationButtons) {
+    button.addEventListener('click', () => {
+      if (busy || loading) return;
+      const value = button.dataset.printJobOrientation;
+      if (value !== 'portrait' && value !== 'landscape') return;
+      options.setOrientation(value);
+      syncOrientation();
+    });
+  }
+
+  refreshButton.addEventListener('click', () => {
+    if (busy || loading) return;
+    setError(null);
+    void loadPrinters(false).then(() => {
+      if (!hasPrinters && mode === 'printer') setMode('pdf');
+    });
+  });
 
   closeButton.addEventListener('click', close);
   cancelButton.addEventListener('click', close);

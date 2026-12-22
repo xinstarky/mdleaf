@@ -217,6 +217,7 @@ pub(crate) async fn print_to_printer(
             .with_webview(move |webview| unsafe {
                 use webview2_com::Microsoft::Web::WebView2::Win32::{
                     ICoreWebView2PrintSettings2, ICoreWebView2_16,
+                    COREWEBVIEW2_PRINT_COLLATION_COLLATED,
                     COREWEBVIEW2_PRINT_STATUS_PRINTER_UNAVAILABLE,
                     COREWEBVIEW2_PRINT_STATUS_SUCCEEDED,
                 };
@@ -242,6 +243,9 @@ pub(crate) async fn print_to_printer(
                     settings2
                         .SetCopies(copies)
                         .map_err(|error| error.to_string())?;
+                    settings2
+                        .SetCollation(COREWEBVIEW2_PRINT_COLLATION_COLLATED)
+                        .map_err(|error| error.to_string())?;
                     let handler = PrintCompletedHandler::create(Box::new(move |error, status| {
                         let outcome = match (error, status) {
                             (Err(error), _) => Err(format!("打印失败：{error}")),
@@ -253,7 +257,9 @@ pub(crate) async fn print_to_printer(
                             {
                                 Err("找不到所选打印机".to_string())
                             }
-                            (Ok(()), _) => Err("打印失败".to_string()),
+                            (Ok(()), _) => {
+                                Err("打印机未能完成打印，请检查打印机状态后重试".to_string())
+                            }
                         };
                         let _ = done_tx.send(outcome);
                         Ok(())

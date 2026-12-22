@@ -115,6 +115,10 @@ export const printJobPanels: HTMLElement[] = [
   ...document.querySelectorAll<HTMLElement>('[data-print-job-panel]'),
 ];
 export const printJobPrinter: HTMLSelectElement = byId<HTMLSelectElement>('print-job-printer');
+export const printJobRefresh: HTMLButtonElement = byId<HTMLButtonElement>('print-job-refresh');
+export const printJobOrientationButtons: HTMLButtonElement[] = [
+  ...document.querySelectorAll<HTMLButtonElement>('[data-print-job-orientation]'),
+];
 export const printJobCopies: HTMLInputElement = byId<HTMLInputElement>('print-job-copies');
 export const printJobEmpty: HTMLElement = byId<HTMLElement>('print-job-empty');
 export const printJobError: HTMLElement = byId<HTMLElement>('print-job-error');

@@ -49,6 +49,10 @@ const NATIVE_ERROR_RULES: ReadonlyArray<readonly [RegExp, string]> = [
   [/^保存 PDF 失败：(.+)$/u, 'Failed to save PDF: $1'],
   [/^未选择打印机$/u, 'No printer selected'],
   [/^找不到所选打印机$/u, 'Selected printer not found'],
+  [
+    /^打印机未能完成打印，请检查打印机状态后重试$/u,
+    'The printer could not finish printing. Check the printer status and try again.',
+  ],
   [/^无法列出打印机：(.+)$/u, 'Could not list printers: $1'],
   [/^打印失败：(.+)$/u, 'Print failed: $1'],
   [/^打印失败$/u, 'Print failed'],

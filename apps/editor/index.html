@@ -937,11 +937,23 @@
         <button type="button" class="print-job-tab is-active" role="tab" data-print-job-mode="printer" aria-selected="true">发送到打印机</button>
         <button type="button" class="print-job-tab" role="tab" data-print-job-mode="pdf" aria-selected="false">保存为 PDF</button>
       </div>
+      <div class="print-job-option-row">
+        <span class="print-job-option-label">纸张方向</span>
+        <div class="print-orientation print-job-orientation" role="group" aria-label="纸张方向">
+          <button type="button" class="print-orientation-button is-active" data-print-job-orientation="portrait" aria-pressed="true">纵向</button>
+          <button type="button" class="print-orientation-button" data-print-job-orientation="landscape" aria-pressed="false">横向</button>
+        </div>
+      </div>
       <section class="print-job-panel" data-print-job-panel="printer">
-        <label class="field">
-          <span>打印机</span>
-          <select id="print-job-printer"></select>
-        </label>
+        <div class="field">
+          <label for="print-job-printer">打印机</label>
+          <div class="print-job-printer-row">
+            <select id="print-job-printer"></select>
+            <button type="button" id="print-job-refresh" class="icon-button print-job-refresh" aria-label="刷新打印机列表" title="刷新打印机列表">
+              <span data-icon="refresh" data-icon-size="14"></span>
+            </button>
+          </div>
+        </div>
         <label class="field print-job-copies">
           <span>份数</span>
           <input id="print-job-copies" type="number" min="1" max="99" step="1" value="1" inputmode="numeric" />

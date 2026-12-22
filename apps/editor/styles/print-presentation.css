@@ -331,6 +331,41 @@
   cursor: not-allowed;
 }
 
+.print-job-option-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.print-job-option-label {
+  color: var(--fg-muted);
+  font-size: 12px;
+  font-weight: 550;
+}
+
+.print-job-orientation {
+  flex-shrink: 0;
+}
+
+.print-job-printer-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.print-job-printer-row select {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.print-job-refresh {
+  flex: 0 0 auto;
+  width: 34px;
+  height: 34px;
+}
+
 .print-job-panel[hidden] {
   display: none;
 }

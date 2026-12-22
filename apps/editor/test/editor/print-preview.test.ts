@@ -81,6 +81,12 @@ describe('print-preview', () => {
     expect(landscape.getAttribute('aria-pressed')).toBe('false');
     expect(document.getElementById('print-page-style')?.textContent).toContain('A4 portrait');
 
+    printPreview.setOrientation('landscape');
+    expect(sheet.dataset.orientation).toBe('landscape');
+    expect(meta.textContent).toBe('A4 · 横向');
+    printPreview.setOrientation('portrait');
+    expect(sheet.dataset.orientation).toBe('portrait');
+
     landscape.dispatchEvent(new Event('click'));
     expect(sheet.dataset.orientation).toBe('landscape');
     expect(meta.textContent).toBe('A4 · 横向');

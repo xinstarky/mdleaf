@@ -26,13 +26,18 @@ function setup(overrides: Partial<PrintJobOptions> = {}) {
   pdfPanel.dataset.printJobPanel = 'pdf';
   pdfPanel.hidden = true;
   const printerSelect = document.createElement('select');
+  const refreshButton = document.createElement('button');
+  const portrait = document.createElement('button');
+  portrait.dataset.printJobOrientation = 'portrait';
+  const landscape = document.createElement('button');
+  landscape.dataset.printJobOrientation = 'landscape';
   const copiesInput = document.createElement('input');
   copiesInput.value = '1';
   const emptyHint = document.createElement('p');
   emptyHint.hidden = true;
   const errorMessageEl = document.createElement('p');
-  form.append(printerMode, pdfMode, printerPanel, pdfPanel, submitButton);
-  printerPanel.append(printerSelect, copiesInput);
+  form.append(printerMode, pdfMode, portrait, landscape, printerPanel, pdfPanel, submitButton);
+  printerPanel.append(printerSelect, refreshButton, copiesInput);
   dialog.append(form);
   document.body.append(dialog);
 
@@ -42,6 +47,9 @@ function setup(overrides: Partial<PrintJobOptions> = {}) {
     printers: ['HP LaserJet', 'Microsoft Print to PDF'],
     defaultPrinter: 'Microsoft Print to PDF',
   }));
+  const setOrientation = vi.fn((next: 'portrait' | 'landscape') => {
+    orientation = next;
+  });
   const beforeJob = vi.fn(() => cleanup);
   const printToPrinter = vi.fn(async () => {});
   const pickPdfPath = vi.fn(async (defaultName: string) => `C:\\out\\${defaultName}`);
@@ -58,13 +66,16 @@ function setup(overrides: Partial<PrintJobOptions> = {}) {
     submitButton,
     submitLabel,
     modeButtons: [printerMode, pdfMode],
+    orientationButtons: [portrait, landscape],
     panels: [printerPanel, pdfPanel],
     printerSelect,
+    refreshButton,
     copiesInput,
     emptyHint,
     errorMessageEl,
     getFileName: () => 'note.md',
     getOrientation: () => orientation,
+    setOrientation,
     listPrinters,
     beforeJob,
     printToPrinter,
@@ -91,19 +102,20 @@ function setup(overrides: Partial<PrintJobOptions> = {}) {
     printerPanel,
     pdfPanel,
     printerSelect,
+    refreshButton,
+    portrait,
+    landscape,
     copiesInput,
     emptyHint,
     errorMessageEl,
     cleanup,
     listPrinters,
+    setOrientation,
     beforeJob,
     printToPrinter,
     pickPdfPath,
     printToPdf,
     onDone,
-    setOrientation: (value: 'portrait' | 'landscape') => {
-      orientation = value;
-    },
   };
 }
 
@@ -256,5 +268,71 @@ describe('print-job', () => {
     expect(closeButton.disabled).toBe(true);
     deferred.resolve();
     await flush();
+  });
+
+  it('在打印窗口内切换纸张方向，并同步到打印任务', async () => {
+    const { job, landscape, paperLabel, form, printToPrinter, setOrientation } = setup();
+    await job.open();
+
+    expect(paperLabel.textContent).toBe('A4 · 纵向');
+    expect(landscape.getAttribute('aria-pressed')).toBe('false');
+    landscape.dispatchEvent(new Event('click'));
+    expect(setOrientation).toHaveBeenCalledWith('landscape');
+    expect(paperLabel.textContent).toBe('A4 · 横向');
+    expect(landscape.getAttribute('aria-pressed')).toBe('true');
+
+    form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    await flush();
+    expect(printToPrinter).toHaveBeenCalledWith('Microsoft Print to PDF', 1, true);
+  });
+
+  it('刷新打印机列表并保留当前选择；刷新为空时回退到保存为 PDF', async () => {
+    const listPrinters = vi
+      .fn<PrintJobOptions['listPrinters']>()
+      .mockResolvedValueOnce({
+        printers: ['HP LaserJet', 'Microsoft Print to PDF'],
+        defaultPrinter: 'Microsoft Print to PDF',
+      })
+      .mockResolvedValueOnce({
+        printers: ['New Printer', 'HP LaserJet'],
+        defaultPrinter: 'New Printer',
+      })
+      .mockResolvedValueOnce({ printers: [], defaultPrinter: null });
+    const { job, refreshButton, printerSelect, pdfMode, printerMode } = setup({ listPrinters });
+    await job.open();
+    expect(printerSelect.value).toBe('Microsoft Print to PDF');
+    printerSelect.value = 'HP LaserJet';
+
+    refreshButton.dispatchEvent(new Event('click'));
+    await flush();
+    expect([...printerSelect.options].map((option) => option.value)).toEqual([
+      'New Printer',
+      'HP LaserJet',
+    ]);
+    expect(printerSelect.value).toBe('HP LaserJet');
+
+    refreshButton.dispatchEvent(new Event('click'));
+    await flush();
+    expect(printerMode.disabled).toBe(true);
+    expect(pdfMode.classList.contains('is-active')).toBe(true);
+  });
+
+  it('记住上次使用的打印机、份数与输出方式', async () => {
+    const { job, form, printerSelect, copiesInput, cancelButton, pdfMode, printerMode } = setup();
+    await job.open();
+    printerSelect.value = 'HP LaserJet';
+    copiesInput.value = '2';
+    form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    await flush();
+
+    await job.open();
+    expect(printerSelect.value).toBe('HP LaserJet');
+    expect(copiesInput.value).toBe('2');
+    expect(printerMode.classList.contains('is-active')).toBe(true);
+
+    pdfMode.dispatchEvent(new Event('click'));
+    cancelButton.dispatchEvent(new Event('click'));
+    await job.open();
+    expect(pdfMode.classList.contains('is-active')).toBe(true);
   });
 });

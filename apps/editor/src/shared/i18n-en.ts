@@ -276,6 +276,10 @@ export const EN: Record<string, string> = {
   '将按当前纸张大小与方向生成 PDF，并保存到你选择的位置。':
     'Generates a PDF using the current paper size and orientation and saves it to the location you choose.',
   '正在打印…': 'Printing…',
+  '正在读取打印机…': 'Loading printers…',
+  刷新打印机列表: 'Refresh printer list',
+  '打印机未能完成打印，请检查打印机状态后重试':
+    'The printer could not finish printing. Check the printer status and try again.',
   '正在生成 PDF…': 'Generating PDF…',
   '已发送到打印机：{printer}': 'Sent to printer: {printer}',
   '已保存 PDF：{name}': 'PDF saved: {name}',

@@ -29,6 +29,7 @@ export interface PrintPreview {
   open(): Promise<void>;
   applyOrientation(): void;
   getOrientation(): PrintOrientation;
+  setOrientation(orientation: PrintOrientation): void;
   /** 生成仅供打印管道使用的干净文档，返回清理函数 */
   preparePrintDocument(): () => void;
   close(): void;
@@ -93,6 +94,11 @@ export function createPrintPreview(options: PrintPreviewOptions): PrintPreview {
         ? '@page { size: A4 landscape; margin: 12mm 14mm 14mm; }'
         : '@page { size: A4 portrait; margin: 16mm 15mm 18mm; }',
     );
+  }
+
+  function setOrientation(next: PrintOrientation): void {
+    orientation = next;
+    applyOrientation();
   }
 
   /** Mermaid 在深色主题下会内联深色配色；打印纸张始终是浅色，这里换成浅色 */
@@ -223,6 +229,7 @@ export function createPrintPreview(options: PrintPreviewOptions): PrintPreview {
     open,
     applyOrientation,
     getOrientation: () => orientation,
+    setOrientation,
     preparePrintDocument,
     close: () => dialog.close(),
   };
