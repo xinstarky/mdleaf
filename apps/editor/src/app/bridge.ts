@@ -342,15 +342,51 @@ export async function desktopWriteText(path: string, contents: string): Promise<
   await call('write_text', { path, contents });
 }
 
-/** 桌面端弹出系统打印对话框；返回 false 时由调用方退回 window.print() */
-export async function desktopShowSystemPrint(): Promise<boolean> {
+export interface DesktopPrinterList {
+  printers: string[];
+  defaultPrinter: string | null;
+}
+
+/** 列出本机打印机（桌面端） */
+export async function desktopListPrinters(): Promise<DesktopPrinterList> {
   const call = invoke();
-  if (call === null) return false;
-  try {
-    return (await call<boolean>('show_system_print_dialog')) === true;
-  } catch {
-    return false;
-  }
+  if (call === null) return { printers: [], defaultPrinter: null };
+  const raw = await call<unknown>('list_printers');
+  const record = typeof raw === 'object' && raw !== null ? (raw as Record<string, unknown>) : {};
+  const printers = Array.isArray(record.printers)
+    ? record.printers.filter((entry): entry is string => typeof entry === 'string')
+    : [];
+  const defaultPrinter =
+    typeof record.defaultPrinter === 'string' && record.defaultPrinter !== ''
+      ? record.defaultPrinter
+      : null;
+  return { printers, defaultPrinter };
+}
+
+/** 桌面端静默打印到指定打印机 */
+export async function desktopPrintToPrinter(
+  printerName: string,
+  copies: number,
+  landscape: boolean,
+): Promise<void> {
+  const call = invoke();
+  if (call === null) throw new Error(t('当前不是桌面环境'));
+  await call('print_to_printer', { printerName, copies, landscape });
+}
+
+/** 桌面端选择 PDF 保存位置 */
+export async function desktopPickPdfPath(defaultName: string): Promise<string | null> {
+  const call = invoke();
+  if (call === null) return null;
+  const picked = await call<string | null>('pick_save_path', { kind: 'pdf', defaultName });
+  return typeof picked === 'string' && picked !== '' ? picked : null;
+}
+
+/** 桌面端直接生成 PDF 并写入所选路径 */
+export async function desktopPrintToPdf(pdfPath: string, landscape: boolean): Promise<void> {
+  const call = invoke();
+  if (call === null) throw new Error(t('当前不是桌面环境'));
+  await call('print_to_pdf', { pdfPath, landscape });
 }
 
 export async function desktopHtmlToPdf(html: string, pdfPath: string): Promise<void> {

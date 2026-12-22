@@ -100,6 +100,24 @@ export const printConfirm: HTMLButtonElement = byId<HTMLButtonElement>('print-co
 export const printOrientationButtons: HTMLButtonElement[] = [
   ...document.querySelectorAll<HTMLButtonElement>('[data-print-orientation]'),
 ];
+export const printJobDialog: HTMLDialogElement = byId<HTMLDialogElement>('print-job-dialog');
+export const printJobForm: HTMLFormElement = byId<HTMLFormElement>('print-job-form');
+export const printJobDocument: HTMLElement = byId<HTMLElement>('print-job-document');
+export const printJobPaper: HTMLElement = byId<HTMLElement>('print-job-paper');
+export const printJobClose: HTMLButtonElement = byId<HTMLButtonElement>('print-job-close');
+export const printJobCancel: HTMLButtonElement = byId<HTMLButtonElement>('print-job-cancel');
+export const printJobSubmit: HTMLButtonElement = byId<HTMLButtonElement>('print-job-submit');
+export const printJobSubmitLabel: HTMLElement = byId<HTMLElement>('print-job-submit-label');
+export const printJobModeButtons: HTMLButtonElement[] = [
+  ...document.querySelectorAll<HTMLButtonElement>('[data-print-job-mode]'),
+];
+export const printJobPanels: HTMLElement[] = [
+  ...document.querySelectorAll<HTMLElement>('[data-print-job-panel]'),
+];
+export const printJobPrinter: HTMLSelectElement = byId<HTMLSelectElement>('print-job-printer');
+export const printJobCopies: HTMLInputElement = byId<HTMLInputElement>('print-job-copies');
+export const printJobEmpty: HTMLElement = byId<HTMLElement>('print-job-empty');
+export const printJobError: HTMLElement = byId<HTMLElement>('print-job-error');
 export const tableDialog: HTMLDialogElement = byId<HTMLDialogElement>('table-dialog');
 export const tableForm: HTMLFormElement = byId<HTMLFormElement>('table-form');
 export const tableGrid: HTMLDivElement = byId<HTMLDivElement>('table-grid');

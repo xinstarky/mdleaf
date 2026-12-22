@@ -289,7 +289,8 @@ fn workspace_rename_supports_case_only_renames() {
 fn document_save_filters_use_matching_extensions() {
     assert_eq!(save_filter("docx").unwrap(), ("Word", &["docx"][..]));
     assert_eq!(save_filter("epub").unwrap(), ("EPUB", &["epub"][..]));
-    assert!(save_filter("pdf").is_err());
+    assert_eq!(save_filter("pdf").unwrap(), ("PDF", &["pdf"][..]));
+    assert!(save_filter("unknown").is_err());
 }
 
 #[test]

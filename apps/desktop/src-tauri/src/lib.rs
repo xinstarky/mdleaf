@@ -7,6 +7,7 @@ mod knowledge;
 mod path_security;
 mod pdf;
 mod platform;
+mod printing;
 mod secret;
 mod share;
 mod shell;
@@ -32,6 +33,7 @@ use file_io::{
 use grants::Grants;
 use knowledge::workspace_knowledge;
 use pdf::html_to_pdf;
+use printing::{list_printers, print_to_pdf, print_to_printer};
 use share::{create_share_temp_dir, start_lan_share, stop_lan_share, ShareServer};
 use shell::{
     hide_main_window, initial_file, is_allowed_app_navigation, markdown_path_from_strings,
@@ -39,9 +41,7 @@ use shell::{
     smoke_test_requested, SmokeMode,
 };
 use update::{download_update, install_update, update_target_mode, UpdateDownload};
-use window_state::{
-    load_saved_window_state, resolve_window_geometry, show_system_print_dialog, WorkArea,
-};
+use window_state::{load_saved_window_state, resolve_window_geometry, WorkArea};
 use workspace_fs::{
     file_stamp, list_workspace_dirs, list_workspace_markdown, pick_folder_path,
     pick_new_workspace_path, workspace_create_dir, workspace_create_file, workspace_delete_entry,
@@ -212,7 +212,9 @@ pub fn run() {
             write_binary,
             write_document_binary,
             html_to_pdf,
-            show_system_print_dialog,
+            list_printers,
+            print_to_printer,
+            print_to_pdf,
             binary_exists,
             rename_binary,
             open_external,

@@ -83,6 +83,7 @@ const CHROME_SELECTORS = [
   '#settings-dialog',
   '#shortcuts-dialog',
   '#print-dialog',
+  '#print-job-dialog',
   '#table-dialog',
   '#csv-dialog',
   '#link-dialog',

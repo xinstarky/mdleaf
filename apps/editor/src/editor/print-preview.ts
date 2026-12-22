@@ -5,7 +5,7 @@ import { t } from '../shared/i18n.js';
 import { toast } from '../ui/toast.js';
 import { type PreviewOptions, renderAllMermaid } from './preview.js';
 
-type PrintOrientation = 'portrait' | 'landscape';
+export type PrintOrientation = 'portrait' | 'landscape';
 
 export interface PrintPreviewOptions {
   getFileName: () => string;
@@ -20,14 +20,18 @@ export interface PrintPreviewOptions {
   cancelButton: HTMLElement;
   confirmButton: HTMLButtonElement;
   orientationButtons: readonly HTMLButtonElement[];
-  /** 桌面端原生系统打印对话框；未提供或返回 false 时退回 window.print() */
-  showSystemPrint?: () => Promise<boolean>;
+  /** 桌面端确认后打开应用内打印窗口；未提供时退回浏览器打印 */
+  onConfirm?: () => void;
   onBeforeOpen: () => void;
 }
 
 export interface PrintPreview {
   open(): Promise<void>;
   applyOrientation(): void;
+  getOrientation(): PrintOrientation;
+  /** 生成仅供打印管道使用的干净文档，返回清理函数 */
+  preparePrintDocument(): () => void;
+  close(): void;
 }
 
 /**
@@ -61,7 +65,7 @@ function setPrintPageRule(rule: string): void {
   element.textContent = rule;
 }
 
-/** 应用内打印预览：A4 纵向/横向、干净副本与系统打印。 */
+/** 应用内打印预览：A4 纵向/横向、干净副本与打印文档准备。 */
 export function createPrintPreview(options: PrintPreviewOptions): PrintPreview {
   const {
     dialog,
@@ -138,7 +142,7 @@ export function createPrintPreview(options: PrintPreviewOptions): PrintPreview {
 
   async function open(): Promise<void> {
     options.onBeforeOpen();
-    if (typeof window.print !== 'function') {
+    if (options.onConfirm === undefined && typeof window.print !== 'function') {
       toast(t('当前环境不支持打印'), 'error');
       return;
     }
@@ -151,70 +155,57 @@ export function createPrintPreview(options: PrintPreviewOptions): PrintPreview {
     confirmButton.focus();
   }
 
-  async function startPrint(): Promise<void> {
-    const content = sheet.innerHTML;
-    if (content === '') {
-      void open();
-      return;
-    }
-
-    dialog.close();
-    printDocument.innerHTML = content;
+  /** 把当前预览副本放进只供打印媒体显示的容器，返回幂等清理函数 */
+  function preparePrintDocument(): () => void {
+    printDocument.innerHTML = sheet.innerHTML;
     printDocument.dataset.orientation = orientation;
     document.body.classList.add('printing');
 
     // 隐私承诺：打印结果不包含自定义主题 CSS。自定义样式挂在主文档 <head> 上，
-    // 克隆预览不会带走它，但 window.print() 会按整页样式表渲染，所以打印期间临时禁用。
+    // 克隆预览不会带走它，但打印会按整页样式表渲染，所以打印期间临时禁用。
     const customThemeNode = document.getElementById(CUSTOM_THEME_STYLE_ID);
     const customThemeStyle = customThemeNode instanceof HTMLStyleElement ? customThemeNode : null;
     const customThemeWasDisabled = customThemeStyle?.disabled ?? false;
     if (customThemeStyle !== null) customThemeStyle.disabled = true;
 
     let cleaned = false;
-    let focusTimer: number | undefined;
-    const cleanup = (): void => {
+    return () => {
       if (cleaned) return;
       cleaned = true;
-      window.removeEventListener('afterprint', cleanup);
-      window.removeEventListener('focus', onFocus);
-      window.removeEventListener('pointerdown', cleanup, true);
-      window.removeEventListener('keydown', cleanup, true);
-      if (focusTimer !== undefined) window.clearTimeout(focusTimer);
       if (customThemeStyle !== null) customThemeStyle.disabled = customThemeWasDisabled;
       document.body.classList.remove('printing');
       printDocument.innerHTML = '';
       printDocument.removeAttribute('data-orientation');
     };
-    // 系统打印对话框关闭后窗口重新获得焦点；WebView 未派发 afterprint 时兜底清理
-    const onFocus = (): void => {
-      if (focusTimer !== undefined) window.clearTimeout(focusTimer);
-      focusTimer = window.setTimeout(cleanup, 1200);
-    };
-    window.addEventListener('afterprint', cleanup);
-    window.addEventListener('focus', onFocus);
-    // 最后兜底：若对话框关闭后上述事件都未触发，用户下一次操作时恢复界面
-    window.addEventListener('pointerdown', cleanup, true);
-    window.addEventListener('keydown', cleanup, true);
+  }
 
-    try {
-      let nativeShown = false;
-      if (options.showSystemPrint !== undefined) {
-        try {
-          nativeShown = await options.showSystemPrint();
-        } catch {
-          nativeShown = false;
-        }
-      }
-      if (!nativeShown) window.print();
-    } catch (error) {
+  /** 浏览器环境（或未接应用内打印窗口时）退回 window.print() */
+  function startBrowserPrint(): void {
+    if (sheet.innerHTML === '') {
+      void open();
+      return;
+    }
+    const cleanup = preparePrintDocument();
+    const onAfterPrint = (): void => {
       cleanup();
+      window.removeEventListener('afterprint', onAfterPrint);
+    };
+    window.addEventListener('afterprint', onAfterPrint);
+    try {
+      window.print();
+    } catch (error) {
+      onAfterPrint();
       toast(t('打开打印对话框失败：{error}', { error: errorMessage(error) }), 'error');
     }
   }
 
   cancelButton.addEventListener('click', () => dialog.close());
   confirmButton.addEventListener('click', () => {
-    void startPrint();
+    if (options.onConfirm !== undefined) {
+      options.onConfirm();
+      return;
+    }
+    startBrowserPrint();
   });
   dialog.addEventListener('close', () => {
     sheet.innerHTML = '';
@@ -228,5 +219,11 @@ export function createPrintPreview(options: PrintPreviewOptions): PrintPreview {
     });
   }
 
-  return { open, applyOrientation };
+  return {
+    open,
+    applyOrientation,
+    getOrientation: () => orientation,
+    preparePrintDocument,
+    close: () => dialog.close(),
+  };
 }

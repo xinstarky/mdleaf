@@ -7,17 +7,20 @@ import {
   desktopFileStamp,
   desktopInitialFile,
   desktopListen,
+  desktopListPrinters,
   desktopListWorkspace,
   desktopListWorkspaceDirs,
   desktopOnFileDrop,
   desktopPickFolder,
+  desktopPickPdfPath,
+  desktopPrintToPdf,
+  desktopPrintToPrinter,
   desktopRead,
   desktopRenameWorkspaceEntry,
   desktopReplaceWorkspace,
   desktopSearchWorkspace,
   desktopSecretProtect,
   desktopSecretUnprotect,
-  desktopShowSystemPrint,
   desktopSignalReady,
   inDesktop,
   nameOf,
@@ -43,6 +46,7 @@ import { createLinkDialog } from './editor/link-dialog.js';
 import { createOutlineView } from './editor/outline-view.js';
 import { createPresentation } from './editor/presentation.js';
 import { decoratePresentationSlide, type PreviewOptions } from './editor/preview.js';
+import { createPrintJob, type PrintJob } from './editor/print-job.js';
 import { createPrintPreview } from './editor/print-preview.js';
 import { createRenderController, describeRenderError } from './editor/render-controller.js';
 import { createSpeechController, markdownToSpeech, type SpeechState } from './editor/speech.js';
@@ -124,6 +128,20 @@ import {
   printConfirm,
   printDialog,
   printDocumentEl,
+  printJobCancel,
+  printJobClose,
+  printJobCopies,
+  printJobDialog,
+  printJobDocument,
+  printJobEmpty,
+  printJobError,
+  printJobForm,
+  printJobModeButtons,
+  printJobPanels,
+  printJobPaper,
+  printJobPrinter,
+  printJobSubmit,
+  printJobSubmitLabel,
   printMeta,
   printOrientationButtons,
   printSheet,
@@ -614,6 +632,7 @@ const windowLifecycle = createWindowLifecycle({
 const { requestQuit, handleWindowClose, closeRecent, closeHeading, closePopovers } =
   windowLifecycle;
 
+let printJob: PrintJob | null = null;
 const printPreview = createPrintPreview({
   getFileName: () => fileName,
   preview: previewEl,
@@ -627,9 +646,42 @@ const printPreview = createPrintPreview({
   cancelButton: printCancel,
   confirmButton: printConfirm,
   orientationButtons: printOrientationButtons,
-  showSystemPrint: desktopShowSystemPrint,
+  ...(inDesktop()
+    ? {
+        onConfirm: () => {
+          void printJob?.open();
+        },
+      }
+    : {}),
   onBeforeOpen: closePopovers,
 });
+printJob = inDesktop()
+  ? createPrintJob({
+      dialog: printJobDialog,
+      form: printJobForm,
+      documentLabel: printJobDocument,
+      paperLabel: printJobPaper,
+      closeButton: printJobClose,
+      cancelButton: printJobCancel,
+      submitButton: printJobSubmit,
+      submitLabel: printJobSubmitLabel,
+      modeButtons: printJobModeButtons,
+      panels: printJobPanels,
+      printerSelect: printJobPrinter,
+      copiesInput: printJobCopies,
+      emptyHint: printJobEmpty,
+      errorMessageEl: printJobError,
+      getFileName: () => fileName,
+      getOrientation: () => printPreview.getOrientation(),
+      listPrinters: desktopListPrinters,
+      beforeJob: () => printPreview.preparePrintDocument(),
+      printToPrinter: (printerName, copies, landscape) =>
+        desktopPrintToPrinter(printerName, copies, landscape),
+      pickPdfPath: desktopPickPdfPath,
+      printToPdf: desktopPrintToPdf,
+      onDone: () => printPreview.close(),
+    })
+  : null;
 
 const confirmPrompt = createConfirmDialog({
   dialog: confirmDialog,

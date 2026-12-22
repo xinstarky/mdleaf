@@ -26,6 +26,7 @@ pub(crate) fn save_filter(kind: &str) -> Result<(&'static str, &'static [&'stati
         "html" => Ok(("HTML", &HTML_EXTENSIONS)),
         "docx" => Ok(("Word", &["docx"])),
         "epub" => Ok(("EPUB", &["epub"])),
+        "pdf" => Ok(("PDF", &["pdf"])),
         other => Err(format!("未知的保存类型: {other}")),
     }
 }
