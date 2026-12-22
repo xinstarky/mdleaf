@@ -4,7 +4,7 @@ import type { PreviewOptions } from '../../src/editor/preview.js';
 import { createPrintPreview } from '../../src/editor/print-preview.js';
 import { fakeDialog } from '../helpers.js';
 
-function setup(theme: 'light' | 'dark' = 'light') {
+function setup(theme: 'light' | 'dark' = 'light', showSystemPrint?: () => Promise<boolean>) {
   const { dialog, showModal, close } = fakeDialog();
 
   const sheet = document.createElement('div');
@@ -42,6 +42,7 @@ function setup(theme: 'light' | 'dark' = 'light') {
     cancelButton,
     confirmButton,
     orientationButtons: [portrait, landscape],
+    ...(showSystemPrint === undefined ? {} : { showSystemPrint }),
     onBeforeOpen,
   });
 
@@ -64,6 +65,7 @@ function setup(theme: 'light' | 'dark' = 'light') {
 }
 
 afterEach(() => {
+  vi.useRealTimers();
   document.body.replaceChildren();
   vi.restoreAllMocks();
 });
@@ -120,6 +122,62 @@ describe('print-preview', () => {
     expect(document.body.classList.contains('printing')).toBe(false);
     expect(printDocument.innerHTML).toBe('');
     expect(printDocument.hasAttribute('data-orientation')).toBe(false);
+  });
+
+  it('桌面端优先打开系统打印对话框，不调用 window.print', async () => {
+    const print = vi.fn();
+    window.print = print;
+    const showSystemPrint = vi.fn(async () => true);
+    const { printPreview, confirmButton, printDocument } = setup('light', showSystemPrint);
+    await printPreview.open();
+
+    confirmButton.dispatchEvent(new Event('click'));
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(showSystemPrint).toHaveBeenCalledTimes(1);
+    expect(print).not.toHaveBeenCalled();
+    expect(document.body.classList.contains('printing')).toBe(true);
+    expect(printDocument.innerHTML).not.toBe('');
+
+    window.dispatchEvent(new Event('afterprint'));
+    expect(document.body.classList.contains('printing')).toBe(false);
+    expect(printDocument.innerHTML).toBe('');
+  });
+
+  it('系统打印不可用或报错时退回 window.print', async () => {
+    const print = vi.fn();
+    window.print = print;
+    const { printPreview, confirmButton } = setup('light', async () => {
+      throw new Error('unsupported');
+    });
+    await printPreview.open();
+
+    confirmButton.dispatchEvent(new Event('click'));
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(print).toHaveBeenCalledTimes(1);
+    expect(document.body.classList.contains('printing')).toBe(true);
+    window.dispatchEvent(new Event('afterprint'));
+  });
+
+  it('系统打印未触发 afterprint 时，窗口重新聚焦后兜底清理', async () => {
+    window.print = vi.fn();
+    vi.useFakeTimers();
+    const { printPreview, confirmButton, printDocument } = setup('light', async () => true);
+    await printPreview.open();
+
+    confirmButton.dispatchEvent(new Event('click'));
+    await Promise.resolve();
+    expect(document.body.classList.contains('printing')).toBe(true);
+
+    window.dispatchEvent(new Event('focus'));
+    vi.advanceTimersByTime(1199);
+    expect(document.body.classList.contains('printing')).toBe(true);
+    vi.advanceTimersByTime(1);
+    expect(document.body.classList.contains('printing')).toBe(false);
+    expect(printDocument.innerHTML).toBe('');
   });
 
   it('取消按钮关闭对话框', () => {

@@ -342,6 +342,17 @@ export async function desktopWriteText(path: string, contents: string): Promise<
   await call('write_text', { path, contents });
 }
 
+/** 桌面端弹出系统打印对话框；返回 false 时由调用方退回 window.print() */
+export async function desktopShowSystemPrint(): Promise<boolean> {
+  const call = invoke();
+  if (call === null) return false;
+  try {
+    return (await call<boolean>('show_system_print_dialog')) === true;
+  } catch {
+    return false;
+  }
+}
+
 export async function desktopHtmlToPdf(html: string, pdfPath: string): Promise<void> {
   const call = invoke();
   if (call === null) throw new Error(t('当前不是桌面环境'));

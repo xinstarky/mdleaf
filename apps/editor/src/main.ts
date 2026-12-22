@@ -17,6 +17,7 @@ import {
   desktopSearchWorkspace,
   desktopSecretProtect,
   desktopSecretUnprotect,
+  desktopShowSystemPrint,
   desktopSignalReady,
   inDesktop,
   nameOf,
@@ -626,6 +627,7 @@ const printPreview = createPrintPreview({
   cancelButton: printCancel,
   confirmButton: printConfirm,
   orientationButtons: printOrientationButtons,
+  showSystemPrint: desktopShowSystemPrint,
   onBeforeOpen: closePopovers,
 });
 

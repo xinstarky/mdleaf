@@ -39,7 +39,9 @@ use shell::{
     smoke_test_requested, SmokeMode,
 };
 use update::{download_update, install_update, update_target_mode, UpdateDownload};
-use window_state::{load_saved_window_state, resolve_window_geometry, WorkArea};
+use window_state::{
+    load_saved_window_state, resolve_window_geometry, show_system_print_dialog, WorkArea,
+};
 use workspace_fs::{
     file_stamp, list_workspace_dirs, list_workspace_markdown, pick_folder_path,
     pick_new_workspace_path, workspace_create_dir, workspace_create_file, workspace_delete_entry,
@@ -210,6 +212,7 @@ pub fn run() {
             write_binary,
             write_document_binary,
             html_to_pdf,
+            show_system_print_dialog,
             binary_exists,
             rename_binary,
             open_external,

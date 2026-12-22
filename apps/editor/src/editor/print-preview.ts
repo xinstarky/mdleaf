@@ -20,6 +20,8 @@ export interface PrintPreviewOptions {
   cancelButton: HTMLElement;
   confirmButton: HTMLButtonElement;
   orientationButtons: readonly HTMLButtonElement[];
+  /** 桌面端原生系统打印对话框；未提供或返回 false 时退回 window.print() */
+  showSystemPrint?: () => Promise<boolean>;
   onBeforeOpen: () => void;
 }
 
@@ -149,7 +151,7 @@ export function createPrintPreview(options: PrintPreviewOptions): PrintPreview {
     confirmButton.focus();
   }
 
-  function startPrint(): void {
+  async function startPrint(): Promise<void> {
     const content = sheet.innerHTML;
     if (content === '') {
       void open();
@@ -168,17 +170,42 @@ export function createPrintPreview(options: PrintPreviewOptions): PrintPreview {
     const customThemeWasDisabled = customThemeStyle?.disabled ?? false;
     if (customThemeStyle !== null) customThemeStyle.disabled = true;
 
+    let cleaned = false;
+    let focusTimer: number | undefined;
     const cleanup = (): void => {
+      if (cleaned) return;
+      cleaned = true;
+      window.removeEventListener('afterprint', cleanup);
+      window.removeEventListener('focus', onFocus);
+      window.removeEventListener('pointerdown', cleanup, true);
+      window.removeEventListener('keydown', cleanup, true);
+      if (focusTimer !== undefined) window.clearTimeout(focusTimer);
       if (customThemeStyle !== null) customThemeStyle.disabled = customThemeWasDisabled;
       document.body.classList.remove('printing');
       printDocument.innerHTML = '';
       printDocument.removeAttribute('data-orientation');
-      window.removeEventListener('afterprint', cleanup);
+    };
+    // 系统打印对话框关闭后窗口重新获得焦点；WebView 未派发 afterprint 时兜底清理
+    const onFocus = (): void => {
+      if (focusTimer !== undefined) window.clearTimeout(focusTimer);
+      focusTimer = window.setTimeout(cleanup, 1200);
     };
     window.addEventListener('afterprint', cleanup);
+    window.addEventListener('focus', onFocus);
+    // 最后兜底：若对话框关闭后上述事件都未触发，用户下一次操作时恢复界面
+    window.addEventListener('pointerdown', cleanup, true);
+    window.addEventListener('keydown', cleanup, true);
 
     try {
-      window.print();
+      let nativeShown = false;
+      if (options.showSystemPrint !== undefined) {
+        try {
+          nativeShown = await options.showSystemPrint();
+        } catch {
+          nativeShown = false;
+        }
+      }
+      if (!nativeShown) window.print();
     } catch (error) {
       cleanup();
       toast(t('打开打印对话框失败：{error}', { error: errorMessage(error) }), 'error');
@@ -186,7 +213,9 @@ export function createPrintPreview(options: PrintPreviewOptions): PrintPreview {
   }
 
   cancelButton.addEventListener('click', () => dialog.close());
-  confirmButton.addEventListener('click', startPrint);
+  confirmButton.addEventListener('click', () => {
+    void startPrint();
+  });
   dialog.addEventListener('close', () => {
     sheet.innerHTML = '';
   });
