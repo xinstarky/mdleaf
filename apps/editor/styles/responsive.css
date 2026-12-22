@@ -1,0 +1,138 @@
+/* ============ 响应式 ============ */
+@media (max-width: 1180px) {
+  .formatbar,
+  .appbar-center {
+    display: none;
+  }
+
+  .status-center {
+    display: none;
+  }
+}
+
+@media (max-width: 980px) {
+  .titlebar-name {
+    display: none;
+  }
+
+  .titlebar-brand {
+    gap: 0;
+    padding-right: 8px;
+  }
+
+  .titlebar .doc-button {
+    max-width: 180px;
+  }
+
+  .shell {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .outline-panel {
+    position: fixed;
+    top: calc(var(--titlebar-h) + var(--appbar-h));
+    bottom: var(--statusbar-h);
+    left: 0;
+    z-index: 40;
+    width: var(--outline-width);
+    max-width: calc(100vw - 64px);
+    overflow: hidden;
+    border-right: 1px solid var(--line);
+    background: var(--surface);
+    box-shadow: var(--shadow-lg);
+    transform: translateX(-100%);
+    transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .outline-resizer {
+    display: none;
+  }
+
+  body.outline-open .outline-panel {
+    transform: none;
+  }
+
+  .workspace-tree,
+  .workspace-search-results {
+    max-height: 34vh;
+  }
+}
+
+@media (max-width: 820px) {
+  .appbar {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .appbar-right {
+    gap: 2px;
+  }
+
+  .status-left .status-sep,
+  #cursor-pos {
+    display: none;
+  }
+
+  .panes {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: calc(var(--split-left) - 3px) 6px minmax(0, 1fr);
+  }
+
+  body[data-view="edit"] .panes,
+  body[data-view="preview"] .panes {
+    grid-template-rows: minmax(0, 1fr);
+  }
+
+  .divider {
+    cursor: row-resize;
+  }
+
+  .divider::after {
+    inset: -3px 0;
+  }
+
+  body.resizing {
+    cursor: row-resize;
+  }
+
+  .backdrop {
+    inset: calc(var(--titlebar-h) + var(--appbar-h)) 0 var(--statusbar-h);
+  }
+
+  .outline-panel {
+    top: calc(var(--titlebar-h) + var(--appbar-h));
+  }
+}
+
+@media (max-width: 620px) {
+  .doc-name {
+    max-width: 130px;
+  }
+
+  #eol {
+    display: none;
+  }
+
+  .markdown-body {
+    padding-left: 18px;
+    padding-right: 18px;
+  }
+
+  .shortcut-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .preview-toolbar {
+    padding: 7px 12px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

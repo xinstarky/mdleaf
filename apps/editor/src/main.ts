@@ -1,7 +1,4 @@
-import { createAiChat } from './ai/ai-chat.js';
-import { type AiApplyMode, type AiScopeLabel, createAiDialog } from './ai/ai-dialog.js';
 import { createAiFlow } from './ai/ai-flow.js';
-import { createPromptTemplateDialog } from './ai/prompt-template-dialog.js';
 import {
   desktopCreateWorkspace,
   desktopCreateWorkspaceDir,
@@ -17,61 +14,40 @@ import {
   desktopRead,
   desktopRenameWorkspaceEntry,
   desktopReplaceWorkspace,
-  desktopSave,
   desktopSearchWorkspace,
   desktopSecretProtect,
   desktopSecretUnprotect,
   desktopSignalReady,
-  desktopStopLanShare,
   inDesktop,
   nameOf,
-  openExternal,
 } from './app/bridge.js';
-import { createClipboardActions, writeClipboard } from './app/clipboard.js';
+import { createClipboardActions } from './app/clipboard.js';
 import { createContextEntries } from './app/context-entries.js';
+import { createEditorDialogs } from './app/editor-dialogs.js';
 import { bindMainEvents } from './app/event-bindings.js';
+import { createExportDialogs } from './app/export-dialogs.js';
 import { createMenuRoutes } from './app/menu-routes.js';
 import { createPaletteCommands } from './app/palette-commands.js';
-import {
-  loadRecent,
-  type RecentFile,
-  removeRecent,
-  renameRecent,
-  sampleDocument,
-} from './app/state.js';
+import { loadRecent, type RecentFile, sampleDocument } from './app/state.js';
+import { createTranslateAiDialogs } from './app/translate-ai-dialogs.js';
 import { createViewLayout } from './app/view-layout.js';
 import { createWindowLifecycle } from './app/window-lifecycle.js';
-import { createCsvDialog } from './editor/csv-dialog.js';
-import { csvToMarkdownTable } from './editor/csv-table.js';
-import { createDocTemplateDialog } from './editor/doc-template-dialog.js';
 import { listDocTemplates } from './editor/doc-templates.js';
 import { createEditor, type EditorCommand, type EditorHandle } from './editor/editor.js';
 import { createFrontmatterForm } from './editor/frontmatter-form.js';
 import { minimalEdit } from './editor/frontmatter-model.js';
-import { createImageRenameDialog } from './editor/image-rename-dialog.js';
 import { createImageTools } from './editor/image-tools.js';
+import { offsetForLine } from './editor/line-offset.js';
 import { createLinkDialog } from './editor/link-dialog.js';
-import { createLintDialog } from './editor/lint-dialog.js';
-import { lintMarkdown } from './editor/markdown-lint.js';
 import { createOutlineView } from './editor/outline-view.js';
 import { createPresentation } from './editor/presentation.js';
-import {
-  decoratePresentationSlide,
-  decoratePreviewNodes,
-  type PreviewOptions,
-} from './editor/preview.js';
+import { decoratePresentationSlide, type PreviewOptions } from './editor/preview.js';
 import { createPrintPreview } from './editor/print-preview.js';
 import { createRenderController, describeRenderError } from './editor/render-controller.js';
 import { createSpeechController, markdownToSpeech, type SpeechState } from './editor/speech.js';
 import { createStatusBar } from './editor/status-bar.js';
 import { createTableEditor } from './editor/table-dialog.js';
-import { createBatchExportDialog } from './export/batch-export-dialog.js';
-import { downloadFile } from './export/export.js';
 import { createExportFlows } from './export/export-flows.js';
-import { createExportThemeDialog } from './export/export-theme-dialog.js';
-import { createLanShareDialog } from './export/lan-share-dialog.js';
-import { createStaticSiteDialog } from './export/static-site-dialog.js';
-import { createKnowledgeGraphDialog } from './knowledge/knowledge-graph-dialog.js';
 import { createKnowledgePanel } from './knowledge/knowledge-panel.js';
 import {
   hydrateDesktopSecrets as restoreDesktopSecrets,
@@ -90,55 +66,6 @@ import { createSettingsPrompt } from './settings/settings-prompt.js';
 import { createSettingsUi } from './settings/settings-ui.js';
 import { createSerialQueue } from './shared/async-queue.js';
 import {
-  aiApply,
-  aiCancel,
-  aiChatClear,
-  aiChatClose,
-  aiChatDocName,
-  aiChatEmpty,
-  aiChatInput,
-  aiChatJump,
-  aiChatMessages,
-  aiChatPanel,
-  aiChatResizer,
-  aiChatSend,
-  aiChatStatus,
-  aiChatStop,
-  aiChatSuggestions,
-  aiClose,
-  aiCopy,
-  aiDialog,
-  aiDiff,
-  aiError,
-  aiLoading,
-  aiMeta,
-  aiNewTab,
-  aiResult,
-  aiResultActions,
-  aiResultPreview,
-  aiResultTitle,
-  aiRetry,
-  aiRun,
-  aiRunActions,
-  aiSource,
-  aiSourceLabel,
-  aiSourceText,
-  aiViewDiff,
-  aiViewResult,
-  aiViewTabs,
-  batchCancel,
-  batchClose,
-  batchDialog,
-  batchError,
-  batchExportCancel,
-  batchExportClose,
-  batchExportDialog,
-  batchExportFormat,
-  batchExportRun,
-  batchLanguage,
-  batchList,
-  batchRun,
-  batchSelectAll,
   commandDialog,
   commandInput,
   commandList,
@@ -147,74 +74,20 @@ import {
   confirmMessage,
   confirmOk,
   confirmTitle,
-  csvCancel,
-  csvClose,
-  csvDialog,
-  csvError,
-  csvHeader,
-  csvInput,
-  csvInsert,
-  csvPreview,
   cursorPos,
   dirtyDot,
   divider,
-  docTemplateCancel,
-  docTemplateClose,
-  docTemplateDialog,
-  docTemplateFields,
-  docTemplateRun,
-  docTemplateSelect,
   editorHost,
   emptyEditor,
   emptyPreview,
   eolEl,
-  exportThemeCancel,
-  exportThemeClose,
-  exportThemeDialog,
-  exportThemeFooter,
-  exportThemeHeader,
-  exportThemePaper,
-  exportThemeRun,
-  exportThemeSelect,
-  exportThemeToc,
   fileNameEl,
   frontmatterCard,
   frontmatterEl,
   gfmBadge,
-  historyBody,
-  historyCancel,
-  historyClear,
-  historyClose,
-  historyCopy,
-  historyDialog,
-  historyEmpty,
-  historyList,
-  historyMeta,
-  historyPreview,
-  historyRestore,
   imageInput,
-  imageRenameCancel,
-  imageRenameClose,
-  imageRenameDialog,
-  imageRenameError,
-  imageRenameForm,
-  imageRenameInput,
   knowledgeBody,
   knowledgeCard,
-  knowledgeGraphCanvas,
-  knowledgeGraphClose,
-  knowledgeGraphCloseAction,
-  knowledgeGraphDialog,
-  knowledgeGraphExport,
-  lanShareClose,
-  lanShareCopy,
-  lanShareDialog,
-  lanShareLocalUrl,
-  lanShareOpen,
-  lanShareStatus,
-  lanShareStop,
-  lanShareUrl,
-  lanShareUrls,
   lightbox,
   lightboxClose,
   lightboxImage,
@@ -225,12 +98,6 @@ import {
   linkText,
   linkTitle,
   linkUrl,
-  lintCancel,
-  lintClose,
-  lintDialog,
-  lintEmpty,
-  lintList,
-  lintMeta,
   menubar,
   menuGroups,
   menuRows,
@@ -251,13 +118,7 @@ import {
   presentationProgressBar,
   presentationSlide,
   previewEl,
-  previewExportBilingual,
-  previewOriginalButton,
   previewPane,
-  previewRetranslate,
-  previewTranslatedButton,
-  previewTranslateLang,
-  previewTranslationStatus,
   printCancel,
   printConfirm,
   printDialog,
@@ -266,33 +127,10 @@ import {
   printOrientationButtons,
   printSheet,
   printTitle,
-  promptCancel,
-  promptClose,
-  promptConfirm,
-  promptDialog,
-  promptError,
-  promptForm,
-  promptInput,
-  promptLabel,
-  promptTemplateCancel,
-  promptTemplateClose,
-  promptTemplateDialog,
-  promptTemplatePreview,
-  promptTemplateRun,
-  promptTemplateSelect,
-  promptTitle,
   recentList,
   saveStateEl,
   settingsDialog,
   shortcutsDialog,
-  staticSiteCancel,
-  staticSiteClose,
-  staticSiteDialog,
-  staticSiteHome,
-  staticSiteRun,
-  staticSiteTemplate,
-  staticSiteTitle,
-  staticSiteToc,
   statsEl,
   syncBadge,
   tabbar,
@@ -304,40 +142,6 @@ import {
   tableForm,
   tableGrid,
   tableSummary,
-  translateApiKeyInput,
-  translateApiKeyToggle,
-  translateApply,
-  translateBaseUrlInput,
-  translateCancel,
-  translateClose,
-  translateConfigStatus,
-  translateCopy,
-  translateDialog,
-  translateError,
-  translateFetchModelsButton,
-  translateForm,
-  translateLanguage,
-  translateLoading,
-  translateModelInput,
-  translateModelToggle,
-  translateNewTab,
-  translatePresetButtons,
-  translateResult,
-  translateResultActions,
-  translateResultPreview,
-  translateResultTitle,
-  translateRetry,
-  translateRun,
-  translateRunActions,
-  translateScopeDocument,
-  translateScopeMeta,
-  translateScopeSelection,
-  translateSource,
-  translateSourceLabel,
-  translateSourceText,
-  translateStatus,
-  translateTestButton,
-  translateTestStatus,
   ttsBar,
   ttsPause,
   ttsStatus,
@@ -365,31 +169,14 @@ import {
 import { errorMessage } from './shared/errors.js';
 import { resolveUiLanguage, setUiLanguage, t, translateStaticDom } from './shared/i18n.js';
 import { hydrateIcons } from './shared/icons.js';
-import { isPathSameOrInside, renamePathPrefix, sameFsPath } from './shared/paths.js';
+import { sameFsPath } from './shared/paths.js';
 import { readLocal, removeLocal, writeLocal } from './shared/storage.js';
-import { createBatchTranslateDialog } from './translation/batch-translate-dialog.js';
-import { createPreviewTranslation } from './translation/preview-translation.js';
-import { createTranslateDialog } from './translation/translate-dialog.js';
 import { createTranslateFlow } from './translation/translate-flow.js';
-import { createTranslateSettings } from './translation/translate-settings.js';
-import {
-  COMMON_LANGUAGES,
-  CUSTOM_PROVIDER_ID,
-  type TranslationProvider,
-  translateMarkdown,
-  translationConfigured,
-} from './translation/translation.js';
-import {
-  getCachedTranslation,
-  setCachedTranslation,
-  translationCacheSignature,
-} from './translation/translation-cache.js';
 import { createCommandPalette } from './ui/command-palette.js';
 import { createConfirmDialog } from './ui/confirm-dialog.js';
 import { createContextMenu } from './ui/context-menu.js';
-import { createLanguageCombobox, type LanguageCombobox } from './ui/language-combobox.js';
 import { createMenuController } from './ui/menu-controller.js';
-import { createPromptDialog } from './ui/prompt-dialog.js';
+import { createNotice } from './ui/notice.js';
 import { createSidebarResize } from './ui/sidebar-resize.js';
 import { createSplitDrag } from './ui/split-drag.js';
 import { toast } from './ui/toast.js';
@@ -402,18 +189,11 @@ import {
   type ExternalFileWatch,
 } from './workspace/external-file-watch.js';
 import { createWorkspaceFileFlow } from './workspace/file-flow.js';
-import {
-  addHistorySnapshot,
-  clearHistorySnapshots,
-  getHistorySnapshot,
-  type HistoryKind,
-  historyKeyForTab,
-  listHistorySnapshots,
-  renameHistoryKeys,
-} from './workspace/history.js';
-import { createHistoryDialog } from './workspace/history-dialog.js';
+import { createHistoryScheduler } from './workspace/history-scheduler.js';
 import { createKnowledgeFlow } from './workspace/knowledge-flow.js';
 import { renderRecentList } from './workspace/recent-view.js';
+import { createSaveFlow } from './workspace/save-flow.js';
+import { createSessionScheduler } from './workspace/session-scheduler.js';
 import { createSync, type SyncHandle } from './workspace/sync.js';
 import {
   syncActiveTabMeta as applyActiveTabMeta,
@@ -424,10 +204,7 @@ import {
 } from './workspace/tab-session.js';
 import { createTabsView } from './workspace/tab-view.js';
 import { createWorkspaceController, type WorkspaceController } from './workspace/workspace.js';
-
-function isAbort(error: unknown): boolean {
-  return error instanceof Error && error.name === 'AbortError';
-}
+import { createWorkspaceSync } from './workspace/workspace-sync.js';
 
 /* ---------------- 状态 ---------------- */
 
@@ -507,8 +284,6 @@ let activeTabId = '';
 let tabCounter = 0;
 let tabSwitchToken = 0;
 
-let sessionTimer = 0;
-let historyTimer = 0;
 const tabOperationQueue = createSerialQueue();
 const tabApplyQueue = createSerialQueue();
 let recentFiles: RecentFile[] = loadRecent();
@@ -949,483 +724,57 @@ function newFromTemplateFlow(): void {
   docTemplateDialogBox.open(templates);
 }
 
-const translateModelOptions: string[] = [];
-let modelPicker: LanguageCombobox | null = null;
-
-function initLanguagePickers(): void {
-  for (const wrapper of document.querySelectorAll<HTMLElement>(
-    '.language-picker:not(.model-picker)',
-  )) {
-    const input = wrapper.querySelector<HTMLInputElement>('input');
-    const toggle = wrapper.querySelector<HTMLButtonElement>('.language-picker-toggle');
-    if (input === null || toggle === null) continue;
-    createLanguageCombobox({ input, toggle, languages: COMMON_LANGUAGES });
-  }
-}
-
-function initModelPicker(): void {
-  modelPicker = createLanguageCombobox({
-    input: translateModelInput,
-    toggle: translateModelToggle,
-    languages: translateModelOptions,
-    emptyMessage: () =>
-      translateModelOptions.length === 0
-        ? t('尚未获取模型，可点击「获取模型」或直接输入模型 ID')
-        : t('没有匹配的模型，可直接输入自定义模型'),
-  });
-}
-
-const previewTranslationRaw = createPreviewTranslation({
-  elements: {
-    originalButton: previewOriginalButton,
-    translatedButton: previewTranslatedButton,
-    languageInput: previewTranslateLang,
-    statusEl: previewTranslationStatus,
-    retryButton: previewRetranslate,
-    exportButton: previewExportBilingual,
-  },
-  getSource: () => editor.getValue(),
-  getTarget: () => translateFlow.currentTargetLanguage(),
-  setTarget: (target) => {
-    settings.translateTarget = target;
-    persistSettings();
-    settingsUi.syncSettingsUI();
-  },
-  isConfigured: () => translationConfigured(translateFlow.translationConfig()),
-  onNotConfigured: translateFlow.promptTranslationSetup,
-  translate: (text, target, signal) =>
-    translateMarkdown({
-      config: translateFlow.translationConfig(),
-      targetLanguage: target,
-      text,
-      signal,
-    }),
-  renderTranslated: translateFlow.renderTranslatedPreview,
-  renderOriginal: translateFlow.renderOriginalPreview,
-  notify: (message, kind) => toast(message, kind ?? 'info', kind === 'error' ? 4200 : 2400),
-  getCachedTranslation: (source, target) =>
-    getCachedTranslation(
-      source,
-      target,
-      translationCacheSignature(translateFlow.translationConfig()),
-    ),
-  storeTranslation: (source, target, markdown) =>
-    setCachedTranslation(
-      source,
-      target,
-      translationCacheSignature(translateFlow.translationConfig()),
-      markdown,
-    ),
-  onExport: () => void exportFlows.exportBilingual(),
+const translateAiDialogs = createTranslateAiDialogs({
+  editor,
+  getSettings: () => settings,
+  persistSettings: () => persistSettings(),
+  syncSettingsUi: () => settingsUi.syncSettingsUI(),
+  getTranslateFlow: () => translateFlow,
+  getAiFlow: () => aiFlow,
+  getFileName: () => fileName,
+  getPreviewOptions: () => previewOptions(),
+  confirmAsk: (message, okText, title) => confirmPrompt.ask(message, okText, title),
+  showDocument: (name, contents, path, handle, persisted) =>
+    showDocument(name, contents, path, handle, persisted),
+  exportBilingual: () => void exportFlows.exportBilingual(),
 });
-const previewTranslation = previewTranslationRaw;
+const {
+  previewTranslation,
+  translateDialogBox,
+  batchDialogBox,
+  translateSettingsController,
+  aiDialogBox,
+  promptTemplateDialogBox,
+  aiChatBox,
+  openAiChat,
+  initLanguagePickers,
+  initModelPicker,
+} = translateAiDialogs;
 
-const translateDialogBox = createTranslateDialog({
-  elements: {
-    dialog: translateDialog,
-    closeButton: translateClose,
-    form: translateForm,
-    languageInput: translateLanguage,
-    scopeSelectionInput: translateScopeSelection,
-    scopeDocumentInput: translateScopeDocument,
-    scopeMetaEl: translateScopeMeta,
-    sourceEl: translateSource,
-    sourceLabelEl: translateSourceLabel,
-    sourceTextEl: translateSourceText,
-    statusEl: translateStatus,
-    errorEl: translateError,
-    loadingEl: translateLoading,
-    resultEl: translateResult,
-    resultTitleEl: translateResultTitle,
-    resultPreviewEl: translateResultPreview,
-    runActionsEl: translateRunActions,
-    actionsEl: translateResultActions,
-    cancelButton: translateCancel,
-    runButton: translateRun,
-    retryButton: translateRetry,
-    copyButton: translateCopy,
-    newTabButton: translateNewTab,
-    applyButton: translateApply,
-  },
-  getSelectedText: () => editor.getSelectedText(),
-  getDocumentText: () => editor.getValue(),
-  getDefaultTarget: () => translateFlow.currentTargetLanguage(),
-  getConfig: () => translateFlow.translationConfig(),
-  renderMarkdown: (markdown) => translateFlow.renderMarkdownSafeUiFragment(markdown),
-  copyText: (text) => translateFlow.copyTranslationText(text),
-  onApply: (text, scope) => translateFlow.applyTranslatedText(text, scope),
-  onOpenInNewTab: (text, target) => void translateFlow.openTranslatedInNewTab(text, target),
-  onTargetUsed: (target) => translateFlow.rememberTranslateTarget(target),
-  notify: (message, kind) => toast(message, kind ?? 'info'),
+const exportDialogs = createExportDialogs({ getExportFlows: () => exportFlows });
+const { batchExportDialogBox, staticSiteDialogBox, lanShareDialogBox, exportThemedDocument } =
+  exportDialogs;
+
+const editorDialogs = createEditorDialogs({
+  editor,
+  getTranslateFlow: () => translateFlow,
+  createDocumentFromTemplate: (template, content, title) =>
+    createDocumentFromTemplate(template, content, title),
+  captureHistoryForActive: (kind) => captureHistoryForActive(kind),
+  getActiveHistoryKey: () => activeHistoryKey(),
+  getFileName: () => fileName,
+  confirmAsk: (message, okText, title) => confirmPrompt.ask(message, okText, title),
+  openPath: (path) => openPath(path),
 });
-
-const batchDialogBox = createBatchTranslateDialog({
-  elements: {
-    dialog: batchDialog,
-    closeButton: batchClose,
-    languageInput: batchLanguage,
-    selectAllInput: batchSelectAll,
-    listEl: batchList,
-    errorEl: batchError,
-    cancelButton: batchCancel,
-    runButton: batchRun,
-  },
-  translate: (text, target, signal) =>
-    translateMarkdown({
-      config: translateFlow.translationConfig(),
-      targetLanguage: target,
-      text,
-      signal,
-    }),
-  onTranslated: async (tab, markdown, target) => {
-    await showDocument(translateFlow.translatedFileNameFor(tab.name, target), markdown, null, null);
-  },
-  onTargetUsed: (target) => translateFlow.rememberTranslateTarget(target),
-  notify: (message, kind) => toast(message, kind ?? 'info', kind === 'error' ? 4200 : 2400),
-});
-
-const exportThemeDialogBox = createExportThemeDialog({
-  elements: {
-    dialog: exportThemeDialog,
-    closeButton: exportThemeClose,
-    select: exportThemeSelect,
-    tocCheckbox: exportThemeToc,
-    headerInput: exportThemeHeader,
-    footerInput: exportThemeFooter,
-    paperSelect: exportThemePaper,
-    cancelButton: exportThemeCancel,
-    runButton: exportThemeRun,
-  },
-  onExport: (config) => void exportFlows.exportDocument(config),
-});
-
-const batchExportDialogBox = createBatchExportDialog({
-  elements: {
-    dialog: batchExportDialog,
-    formatSelect: batchExportFormat,
-    closeButton: batchExportClose,
-    cancelButton: batchExportCancel,
-    runButton: batchExportRun,
-  },
-  onExport: (format) => void exportFlows.runBatchExport(format),
-});
-
-const staticSiteDialogBox = createStaticSiteDialog({
-  elements: {
-    dialog: staticSiteDialog,
-    closeButton: staticSiteClose,
-    titleInput: staticSiteTitle,
-    templateSelect: staticSiteTemplate,
-    tocCheckbox: staticSiteToc,
-    homeCheckbox: staticSiteHome,
-    cancelButton: staticSiteCancel,
-    runButton: staticSiteRun,
-  },
-  onRun: (config) => {
-    void exportFlows.runStaticSiteExport(config);
-  },
-});
-
-const lanShareDialogBox = createLanShareDialog({
-  elements: {
-    dialog: lanShareDialog,
-    closeButton: lanShareClose,
-    statusEl: lanShareStatus,
-    urlsEl: lanShareUrls,
-    urlInput: lanShareUrl,
-    localUrlInput: lanShareLocalUrl,
-    copyButton: lanShareCopy,
-    openButton: lanShareOpen,
-    stopButton: lanShareStop,
-  },
-  copyText: (text) => writeClipboard(text),
-  openUrl: (url) => {
-    void openExternal(url).catch((error: unknown) => {
-      toast(t('无法打开链接：{error}', { error: errorMessage(error) }), 'error', 3200);
-    });
-  },
-  onStop: () => {
-    exportFlows.invalidateLanShare();
-    void desktopStopLanShare()
-      .then(() => lanShareDialogBox.close())
-      .catch(() => lanShareDialogBox.close());
-  },
-  notify: (message, kind) => toast(message, kind ?? 'info'),
-});
-
-const imageRenameDialogBox = createImageRenameDialog({
-  dialog: imageRenameDialog,
-  form: imageRenameForm,
-  input: imageRenameInput,
-  error: imageRenameError,
-  closeButton: imageRenameClose,
-  cancelButton: imageRenameCancel,
-});
-
-const promptDialogBox = createPromptDialog({
-  dialog: promptDialog,
-  form: promptForm,
-  title: promptTitle,
-  label: promptLabel,
-  input: promptInput,
-  error: promptError,
-  closeButton: promptClose,
-  cancelButton: promptCancel,
-  confirmButton: promptConfirm,
-});
-
-function exportThemedDocument(): void {
-  exportThemeDialogBox.open();
-}
-
-let translateSettingsController: ReturnType<typeof createTranslateSettings> | null = null;
-
-translateSettingsController = createTranslateSettings({
-  elements: {
-    presetButtons: translatePresetButtons,
-    baseUrlInput: translateBaseUrlInput,
-    modelInput: translateModelInput,
-    apiKeyInput: translateApiKeyInput,
-    apiKeyToggle: translateApiKeyToggle,
-    configStatus: translateConfigStatus,
-    testButton: translateTestButton,
-    fetchModelsButton: translateFetchModelsButton,
-    testStatus: translateTestStatus,
-    dialog: settingsDialog,
-  },
-  applyPreset: (provider: TranslationProvider, model: string) => {
-    settings.translateProvider = provider.id;
-    settings.translateBaseUrl = provider.baseUrl;
-    settings.translateModel = model.trim();
-    // 切换服务商时控制器会清空旧 Key 的输入框，这里同步持久化
-    if (translateApiKeyInput.value === '') settings.translateApiKey = '';
-    persistSettings();
-    settingsUi.syncSettingsUI();
-  },
-  applyCustom: (baseUrl: string, model: string) => {
-    settings.translateProvider = CUSTOM_PROVIDER_ID;
-    settings.translateBaseUrl = baseUrl.trim();
-    settings.translateModel = model.trim();
-    persistSettings();
-    settingsUi.syncSettingsUI();
-  },
-  getProviderId: () => settings.translateProvider,
-  getTarget: () => translateFlow.currentTargetLanguage(),
-  onModelOptionsChange: (models) => {
-    translateModelOptions.length = 0;
-    translateModelOptions.push(...models);
-  },
-  onModelsFetched: () => {
-    modelPicker?.open();
-  },
-});
-
-const aiDialogBox = createAiDialog({
-  elements: {
-    dialog: aiDialog,
-    closeButton: aiClose,
-    metaEl: aiMeta,
-    sourceEl: aiSource,
-    sourceLabelEl: aiSourceLabel,
-    sourceTextEl: aiSourceText,
-    loadingEl: aiLoading,
-    errorEl: aiError,
-    resultEl: aiResult,
-    resultTitleEl: aiResultTitle,
-    viewTabs: aiViewTabs,
-    viewResult: aiViewResult,
-    viewDiff: aiViewDiff,
-    resultPreviewEl: aiResultPreview,
-    diffEl: aiDiff,
-    runActionsEl: aiRunActions,
-    actionsEl: aiResultActions,
-    cancelButton: aiCancel,
-    runButton: aiRun,
-    retryButton: aiRetry,
-    copyButton: aiCopy,
-    newTabButton: aiNewTab,
-    applyButton: aiApply,
-  },
-  getConfig: () => translateFlow.translationConfig(),
-  renderMarkdown: (markdown) => translateFlow.renderMarkdownSafeUiFragment(markdown),
-  copyText: (text) => writeClipboard(text),
-  onApply: (text, applyMode) => aiFlow.applyAiResult(text, applyMode),
-  onOpenInNewTab: (text, actionKey) => void aiFlow.openAiResultInNewTab(text, actionKey),
-  notify: (message, kind) => toast(message, kind ?? 'info'),
-});
-
-const promptTemplateDialogBox = createPromptTemplateDialog({
-  elements: {
-    dialog: promptTemplateDialog,
-    closeButton: promptTemplateClose,
-    select: promptTemplateSelect,
-    preview: promptTemplatePreview,
-    cancelButton: promptTemplateCancel,
-    runButton: promptTemplateRun,
-  },
-  onRun: (template) => {
-    const selected = editor.getSelectedText();
-    const hasSelection = selected.trim() !== '';
-    const text = hasSelection ? selected : editor.getValue();
-    const scopeLabel: AiScopeLabel = hasSelection ? 'selection' : 'document';
-    const applyMode: AiApplyMode = hasSelection ? 'replace-selection' : 'replace-document';
-    if (text.trim() === '') {
-      toast(t('编辑区为空，没有可写作的内容'), 'info', 2400);
-      return;
-    }
-    aiDialogBox.open({ template, text, scopeLabel, applyMode });
-  },
-});
-
-const docTemplateDialogBox = createDocTemplateDialog({
-  elements: {
-    dialog: docTemplateDialog,
-    closeButton: docTemplateClose,
-    select: docTemplateSelect,
-    fields: docTemplateFields,
-    cancelButton: docTemplateCancel,
-    runButton: docTemplateRun,
-  },
-  onRun: (template, content, title) => {
-    createDocumentFromTemplate(template, content, title);
-  },
-});
-
-const aiChatBox = createAiChat({
-  panel: aiChatPanel,
-  messagesEl: aiChatMessages,
-  inputEl: aiChatInput,
-  sendButton: aiChatSend,
-  stopButton: aiChatStop,
-  clearButton: aiChatClear,
-  closeButton: aiChatClose,
-  statusEl: aiChatStatus,
-  emptyEl: aiChatEmpty,
-  suggestionsEl: aiChatSuggestions,
-  jumpButton: aiChatJump,
-  resizerEl: aiChatResizer,
-  docNameEl: aiChatDocName,
-  getDocumentName: () => fileName,
-  confirmClear: () => confirmPrompt.ask(t('确认清空当前对话吗？'), t('清空'), t('清空对话')),
-  returnFocus: () => editor.focus(),
-  ensureReady: () => aiFlow.ensureAiServiceConfigured(),
-  getDocumentText: () => editor.getValue(),
-  getConfig: () => translateFlow.translationConfig(),
-  renderAssistant: (markdown, container) => {
-    container.innerHTML = translateFlow.renderMarkdownSafeUiFragment(markdown);
-    decoratePreviewNodes([container], previewOptions());
-  },
-  notify: (message, kind) => toast(message, kind ?? 'info'),
-});
-
-function openAiChat(): void {
-  if (!aiFlow.ensureAiServiceConfigured()) return;
-  aiChatBox.open();
-}
-
-const csvDialogBox = createCsvDialog({
-  elements: {
-    dialog: csvDialog,
-    closeButton: csvClose,
-    input: csvInput,
-    headerInput: csvHeader,
-    errorEl: csvError,
-    previewEl: csvPreview,
-    cancelButton: csvCancel,
-    insertButton: csvInsert,
-  },
-  convert: (text, header) => csvToMarkdownTable(text, { header }),
-  renderMarkdown: (markdown) => translateFlow.renderMarkdownSafeUiFragment(markdown),
-  onInsert: (table) => {
-    editor.replaceSelection(table);
-    toast(t('已插入表格'), 'success');
-  },
-});
-
-const lintDialogBox = createLintDialog({
-  elements: {
-    dialog: lintDialog,
-    closeButton: lintClose,
-    metaEl: lintMeta,
-    emptyEl: lintEmpty,
-    listEl: lintList,
-    cancelButton: lintCancel,
-  },
-  getIssues: () => lintMarkdown(editor.getValue()),
-  onJump: (issue) => {
-    editor.view.dispatch({
-      selection: { anchor: issue.from, head: issue.to },
-      scrollIntoView: true,
-    });
-    editor.focus();
-  },
-});
-
-const historyDialogBox = createHistoryDialog({
-  elements: {
-    dialog: historyDialog,
-    closeButton: historyClose,
-    metaEl: historyMeta,
-    emptyEl: historyEmpty,
-    bodyEl: historyBody,
-    listEl: historyList,
-    previewEl: historyPreview,
-    clearButton: historyClear,
-    cancelButton: historyCancel,
-    copyButton: historyCopy,
-    restoreButton: historyRestore,
-  },
-  listSnapshots: (docKey) => listHistorySnapshots(docKey),
-  loadSnapshot: (id) => getHistorySnapshot(id),
-  renderMarkdown: (markdown) => translateFlow.renderMarkdownUiFragment(markdown),
-  copyText: (text) => writeClipboard(text),
-  onRestore: (content) => {
-    captureHistoryForActive('before-restore');
-    editor.replaceDocument(content);
-    toast(t('已恢复历史版本，可用 Ctrl+Z 撤销'), 'success');
-  },
-  onClear: async (docKey) => {
-    const ok = await confirmPrompt.ask(
-      t('确定清除当前文档的全部历史版本吗？此操作无法撤销。'),
-      t('清除历史'),
-      t('清除历史版本'),
-    );
-    if (!ok) return false;
-    try {
-      await clearHistorySnapshots(docKey);
-    } catch (error) {
-      toast(t('清除历史版本失败：{error}', { error: errorMessage(error) }), 'error', 4200);
-      return false;
-    }
-    toast(t('已清除历史版本'), 'success');
-    return true;
-  },
-  notify: (message, kind) => toast(message, kind ?? 'info'),
-});
-
-async function openHistoryDialog(): Promise<void> {
-  const docKey = activeHistoryKey();
-  try {
-    await addHistorySnapshot(docKey, editor.getValue(), 'auto');
-  } catch {
-    /* 快照写入失败时仍打开历史面板 */
-  }
-  historyDialogBox.open({ docKey, title: fileName });
-}
-
-const knowledgeGraphDialogBox = createKnowledgeGraphDialog({
-  elements: {
-    dialog: knowledgeGraphDialog,
-    closeButton: knowledgeGraphClose,
-    closeAction: knowledgeGraphCloseAction,
-    canvas: knowledgeGraphCanvas,
-    exportButton: knowledgeGraphExport,
-  },
-  onOpenFile: (path) => {
-    knowledgeGraphDialogBox.close();
-    void openPath(path);
-  },
-});
+const {
+  imageRenameDialogBox,
+  promptDialogBox,
+  docTemplateDialogBox,
+  csvDialogBox,
+  lintDialogBox,
+  knowledgeGraphDialogBox,
+  openHistoryDialog,
+} = editorDialogs;
 
 function openLinkDialog(): void {
   linkDialogBox.open();
@@ -1557,55 +906,21 @@ function activeTab(): TabState | undefined {
 
 /* ---------------- 本地历史版本 ---------------- */
 
-function activeHistoryKey(): string {
-  const tab = activeTab();
-  return historyKeyForTab(tab ?? { path: currentPath, id: activeTabId });
-}
-
-function captureHistoryForActive(kind: HistoryKind): void {
-  void addHistorySnapshot(activeHistoryKey(), editor.getValue(), kind).catch(() => undefined);
-}
-
-function captureHistoryForTab(
-  tab: { path: string | null; id: string; contents: string },
-  kind: HistoryKind,
-): void {
-  void addHistorySnapshot(historyKeyForTab(tab), tab.contents, kind).catch(() => undefined);
-}
-
-function cancelHistorySnapshot(): void {
-  if (historyTimer !== 0) {
-    clearTimeout(historyTimer);
-    historyTimer = 0;
-  }
-}
-
-function scheduleHistorySnapshot(): void {
-  cancelHistorySnapshot();
-  historyTimer = window.setTimeout(() => {
-    historyTimer = 0;
-    captureHistoryForActive('auto');
-  }, HISTORY_SNAPSHOT_DELAY_MS);
-}
-
-function captureHistoryForExit(): Promise<void> {
-  cancelHistorySnapshot();
-  const jobs: Promise<unknown>[] = [];
-  for (const tab of tabs) {
-    if (tab.id === activeTabId) {
-      jobs.push(
-        addHistorySnapshot(
-          historyKeyForTab({ path: currentPath, id: tab.id }),
-          editor.getValue(),
-          'auto',
-        ),
-      );
-    } else {
-      jobs.push(addHistorySnapshot(historyKeyForTab(tab), tab.contents, 'auto'));
-    }
-  }
-  return Promise.allSettled(jobs).then(() => undefined);
-}
+const historyScheduler = createHistoryScheduler({
+  delayMs: HISTORY_SNAPSHOT_DELAY_MS,
+  getActiveTab: () => activeTab(),
+  getFallbackTab: () => ({ path: currentPath, id: activeTabId }),
+  getActiveContents: () => editor.getValue(),
+  getTabs: () => tabs,
+});
+const {
+  activeKey: activeHistoryKey,
+  captureForActive: captureHistoryForActive,
+  captureForTab: captureHistoryForTab,
+  cancel: cancelHistorySnapshot,
+  schedule: scheduleHistorySnapshot,
+  captureForExit: captureHistoryForExit,
+} = historyScheduler;
 
 /** 把当前编辑器里的元数据写回活动标签；不复制正文，避免每次输入都 O(n) */
 function syncActiveTabMeta(): void {
@@ -1651,44 +966,21 @@ function sessionHandles(): Record<string, FileSystemFileHandle> {
   return collectSessionHandles(tabs);
 }
 
-let sessionFailureReported = false;
+const sessionScheduler = createSessionScheduler({
+  delayMs: 450,
+  snapshot: () => sessionSnapshot(),
+  handles: () => sessionHandles(),
+  save: (snapshot, handles) => saveSession(snapshot, handles),
+  onFailure: () => toast(t('会话无法写入本地存储，请及时手动保存文件'), 'warning', 6000),
+});
+const { schedule: scheduleSession, cancel: cancelSession } = sessionScheduler;
 
-function scheduleSession(): void {
-  if (sessionTimer !== 0) clearTimeout(sessionTimer);
-  sessionTimer = window.setTimeout(() => {
-    sessionTimer = 0;
-    const snapshot = sessionSnapshot();
-    const handles = sessionHandles();
-    void saveSession(snapshot, handles).then((saved) => {
-      if (saved || sessionFailureReported) return;
-      sessionFailureReported = true;
-      toast(t('会话无法写入本地存储，请及时手动保存文件'), 'warning', 6000);
-    });
-  }, 450);
-}
-
-interface NoticeAction {
-  label: string;
-  run: () => void;
-}
-
-type NoticeTone = 'danger' | 'info';
-
-let noticeActionHandler: (() => void) | null = null;
-
-function showNotice(message: string, action?: NoticeAction, tone: NoticeTone = 'danger'): void {
-  noticeText.textContent = message;
-  notice.dataset.tone = tone;
-  noticeActionHandler = action?.run ?? null;
-  if (action === undefined) {
-    noticeAction.hidden = true;
-    noticeAction.textContent = '';
-  } else {
-    noticeAction.textContent = action.label;
-    noticeAction.hidden = false;
-  }
-  notice.hidden = false;
-}
+const noticeController = createNotice({
+  container: notice,
+  text: noticeText,
+  action: noticeAction,
+});
+const { show: showNotice } = noticeController;
 
 /* ---------------- 统计与状态栏 ---------------- */
 
@@ -1785,10 +1077,7 @@ const settingsUi = createSettingsUi({
 
 function cancelTimers(): void {
   renderController.cancelScheduledRender();
-  if (sessionTimer !== 0) {
-    clearTimeout(sessionTimer);
-    sessionTimer = 0;
-  }
+  cancelSession();
   autosave.cancel();
   cancelHistorySnapshot();
 }
@@ -2088,166 +1377,53 @@ const {
 /* ---------------- 文件夹工作区 ---------------- */
 
 function jumpToLine(line: number): void {
-  const value = editor.getValue();
-  const lines = value.split('\n');
-  const requested = Number.isFinite(line) ? Math.trunc(line) : 1;
-  const target = Math.min(Math.max(requested, 1), lines.length);
-  let offset = 0;
-  for (let index = 0; index < target - 1; index += 1) {
-    offset += (lines[index]?.length ?? 0) + 1;
-  }
+  const offset = offsetForLine(editor.getValue(), line);
   editor.setCursor(offset);
   editor.scrollToOffset(offset);
   editor.focus();
 }
 
-function handleWorkspacePathRename(from: string, to: string): void {
-  for (const tab of tabs) {
-    if (tab.path === null || !isPathSameOrInside(tab.path, from)) continue;
-    const nextPath = renamePathPrefix(tab.path, from, to);
-    tab.path = nextPath;
-    tab.name = nameOf(nextPath);
-  }
-  if (currentPath !== null && isPathSameOrInside(currentPath, from)) {
-    currentPath = renamePathPrefix(currentPath, from, to);
-    fileName = nameOf(currentPath);
-    updateFileName();
-  } else {
-    syncActiveTabMeta();
-    renderTabs();
-  }
-  scheduleSession();
-  workspaceController?.setActiveFile(currentPath);
-  externalWatch?.forget(from);
-  if (currentPath !== null) void externalWatch?.noteSaved(currentPath);
-  void renameHistoryKeys(from, to).catch(() => undefined);
-  recentFiles = renameRecent(from, to);
-  renderRecentList(recentList, recentFiles, inDesktop());
-}
-
-async function handleWorkspacePathDeleteNow(deletedPath: string): Promise<void> {
-  const affected = tabs.filter(
-    (tab) => tab.path !== null && isPathSameOrInside(tab.path, deletedPath),
-  );
-  externalWatch?.forget(deletedPath);
-  for (const tab of affected) {
-    if (tab.path !== null) externalWatch?.forget(tab.path);
-  }
-  recentFiles = removeRecent(deletedPath);
-  renderRecentList(recentList, recentFiles, inDesktop());
-  if (affected.length === 0) {
-    renderTabs();
-    scheduleSession();
-    return;
-  }
-  const activeIndex = tabs.findIndex((tab) => tab.id === activeTabId);
-  let retainedDirty = false;
-  for (const tab of affected) {
-    const isActive = tab.id === activeTabId;
-    const tabDirty = isActive ? dirty : tab.dirty;
-    if (tabDirty) {
-      retainedDirty = true;
-      tab.path = null;
-      tab.handle = null;
-      tab.persisted = false;
-      if (isActive) {
-        autosave.cancel();
-        currentPath = null;
-        currentHandle = null;
-        persistedToFile = false;
-        updateFileName();
-        statusBar.updateSaveState();
-      }
-      continue;
-    }
-    const index = tabs.indexOf(tab);
-    if (index >= 0) tabs.splice(index, 1);
-  }
-  if (retainedDirty) {
-    toast(t('文件已被删除，未保存的修改保留在标签页中'), 'warning', 4200);
-  }
-  const activeStillExists = tabs.some((tab) => tab.id === activeTabId);
-  if (activeStillExists) {
-    renderTabs();
-    scheduleSession();
-  } else {
-    const next = tabs[Math.min(activeIndex, tabs.length - 1)];
-    if (next === undefined) {
-      const fresh = createTabRecord('未命名.md', '', null, null, false);
-      tabs.push(fresh);
-      await applyTab(fresh, true);
-    } else {
-      await applyTab(next, false);
-    }
-  }
-  const root = workspaceController?.root() ?? null;
-  if (currentPath !== null && root !== null && isPathSameOrInside(currentPath, root)) {
-    workspaceController?.setActiveFile(currentPath);
-  } else {
-    workspaceController?.setActiveFile(null);
-  }
-}
-
-function handleWorkspacePathDelete(deletedPath: string): Promise<void> {
-  return tabOperationQueue(() => handleWorkspacePathDeleteNow(deletedPath));
-}
-
-/** 批量替换后刷新已打开的标签：清洁标签重新读取，脏标签保留并提示。 */
-async function handleWorkspaceFilesReplaced(paths: readonly string[]): Promise<void> {
-  let hadDirty = false;
-  for (const path of paths) {
-    for (const tab of tabs) {
-      if (
-        tab.path === null ||
-        !isPathSameOrInside(path, tab.path) ||
-        !isPathSameOrInside(tab.path, path)
-      ) {
-        continue;
-      }
-      const activeNow = tab.id === activeTabId;
-      if (activeNow ? dirty : tab.dirty) {
-        hadDirty = true;
-        continue;
-      }
-      let file: Awaited<ReturnType<typeof desktopRead>>;
-      try {
-        file = await desktopRead(path);
-      } catch {
-        continue;
-      }
-      const stillActive = tab.id === activeTabId;
-      if (stillActive && dirty) {
-        hadDirty = true;
-        continue;
-      }
-      if (stillActive) {
-        cancelTimers();
-        editor.setDoc(file.contents);
-        dirty = false;
-        persistedToFile = true;
-        renderController.clearPreviousSource();
-        tab.contents = file.contents;
-        tab.dirty = false;
-        tab.editorState = undefined;
-        updateFileName();
-        renderController.renderNow();
-        statusBar.updateSaveState();
-      } else {
-        tab.contents = file.contents;
-        tab.editorState = undefined;
-        tab.dirty = false;
-      }
-      void externalWatch?.noteSaved(path);
-    }
-  }
-  if (hadDirty) {
-    toast(t('部分已打开的文件有未保存修改，未自动刷新，请手动检查'), 'warning', 4200);
-  }
-  renderTabs();
-  scheduleSession();
-  if (inDesktop() && workspaceController?.root() != null)
-    void knowledgeFlow.refreshKnowledgeIndex();
-}
+const workspaceSync = createWorkspaceSync({
+  getTabs: () => tabs,
+  getActiveTabId: () => activeTabId,
+  getDirty: () => dirty,
+  setDirty: (value) => {
+    dirty = value;
+  },
+  getCurrentPath: () => currentPath,
+  setCurrentPath: (path) => {
+    currentPath = path;
+  },
+  setCurrentHandle: (handle) => {
+    currentHandle = handle;
+  },
+  setPersistedToFile: (value) => {
+    persistedToFile = value;
+  },
+  getRecentFiles: () => recentFiles,
+  setRecentFiles: (files) => {
+    recentFiles = files;
+  },
+  getWorkspaceController: () => workspaceController,
+  getExternalWatch: () => externalWatch,
+  cancelAutosave: () => autosave.cancel(),
+  cancelTimers: () => cancelTimers(),
+  updateFileName: () => updateFileName(),
+  syncActiveTabMeta: () => syncActiveTabMeta(),
+  renderTabs: () => renderTabs(),
+  scheduleSession: () => scheduleSession(),
+  updateSaveState: () => statusBar.updateSaveState(),
+  createTab: (name, contents, path, handle, persisted) =>
+    createTabRecord(name, contents, path, handle, persisted),
+  applyTab: (tab, resetHistory) => applyTab(tab, resetHistory),
+  enqueue: (operation) => tabOperationQueue(operation),
+  editor,
+  clearPreviousSource: () => renderController.clearPreviousSource(),
+  renderNow: () => renderController.renderNow(),
+  refreshKnowledge: () => knowledgeFlow.refreshKnowledgeIndex(),
+});
+const { handleWorkspacePathRename, handleWorkspacePathDelete, handleWorkspaceFilesReplaced } =
+  workspaceSync;
 
 workspaceController = createWorkspaceController({
   panel: workspacePanel,
@@ -2383,117 +1559,49 @@ async function createWorkspaceFlow(): Promise<void> {
   );
 }
 
-function markSaved(savedContents: string, silent: boolean): void {
-  dirty = editor.getValue() !== savedContents;
-  if (!dirty) autosave.cancel();
-  persistedToFile = true;
-  syncActiveTabMeta();
-  statusBar.updateSaveState();
-  renderTabs();
-  scheduleSession();
-  if (inDesktop() && currentPath !== null) void externalWatch?.noteSaved(currentPath);
-  if (inDesktop() && workspaceController?.root() != null && currentPath !== null) {
-    knowledgeFlow.scheduleKnowledgeRefresh();
-  }
-  if (!silent) captureHistoryForActive('save');
-  if (!silent) toast(t('已保存'), 'success');
-}
-
-async function saveAsInternal(contents: string, silent: boolean): Promise<boolean> {
-  if (inDesktop()) {
-    const target = await desktopSave(null, contents, fileName);
-    if (target === null) return false;
-    currentPath = target;
-    currentHandle = null;
-    fileName = nameOf(target);
-    updateFileName();
-    markSaved(contents, silent);
-    rememberRecent(target, fileName);
-    return true;
-  }
-
-  const picker = saveFilePicker();
-  if (picker !== null) {
-    const handle = await picker({
-      suggestedName: fileName,
-      types: [
-        {
-          description: 'Markdown',
-          accept: { 'text/markdown': ['.md', '.markdown', '.mdx'], 'text/plain': ['.txt'] },
-        },
-      ],
-    });
-    await writeHandle(handle, contents);
+const saveFlow = createSaveFlow({
+  editor,
+  getFileName: () => fileName,
+  setFileName: (name) => {
+    fileName = name;
+  },
+  getCurrentPath: () => currentPath,
+  setCurrentPath: (path) => {
+    currentPath = path;
+  },
+  getCurrentHandle: () => currentHandle,
+  setCurrentHandle: (handle) => {
     currentHandle = handle;
-    currentPath = null;
-    fileName = handle.name;
-    updateFileName();
-    markSaved(contents, silent);
-    return true;
-  }
-
-  downloadFile(fileName, contents, 'text/markdown');
-  markSaved(contents, silent);
-  if (!silent) toast(t('已下载 Markdown 文件'), 'success');
-  return true;
-}
-
-async function saveFile(silent = false): Promise<boolean> {
-  if (saving) return false;
-  const contents = editor.getValue();
-
-  if (!inDesktop() && currentHandle === null && saveFilePicker() === null) {
-    downloadFile(fileName, contents, 'text/markdown');
-    markSaved(contents, silent);
-    if (!silent) toast(t('已下载 Markdown 文件'), 'success');
-    return true;
-  }
-
-  saving = true;
-  statusBar.updateSaveState();
-  try {
-    if (inDesktop()) {
-      const target = await desktopSave(currentPath, contents, fileName);
-      if (target === null) return false;
-      currentPath = target;
-      currentHandle = null;
-      fileName = nameOf(target);
-      updateFileName();
-      markSaved(contents, silent);
-      rememberRecent(target, fileName);
-      return true;
-    }
-    if (currentHandle !== null) {
-      await writeHandle(currentHandle, contents);
-      markSaved(contents, silent);
-      return true;
-    }
-    return await saveAsInternal(contents, silent);
-  } catch (error) {
-    toast(t('保存失败：{error}', { error: errorMessage(error) }), 'error', 4200);
-    return false;
-  } finally {
-    saving = false;
+  },
+  setDirty: (value) => {
+    dirty = value;
+  },
+  setPersistedToFile: (value) => {
+    persistedToFile = value;
+  },
+  isSaving: () => saving,
+  setSaving: (value) => {
+    saving = value;
+  },
+  updateFileName: () => updateFileName(),
+  updateSaveState: () => statusBar.updateSaveState(),
+  onPersistedChange: () => {
+    syncActiveTabMeta();
     statusBar.updateSaveState();
-  }
-}
-
-async function saveAs(): Promise<boolean> {
-  if (saving) return false;
-  saving = true;
-  statusBar.updateSaveState();
-  const contents = editor.getValue();
-  try {
-    return await saveAsInternal(contents, false);
-  } catch (error) {
-    if (!isAbort(error))
-      toast(t('保存失败：{error}', { error: errorMessage(error) }), 'error', 4200);
-    return false;
-  } finally {
-    saving = false;
-    statusBar.updateSaveState();
-  }
-}
+    renderTabs();
+    scheduleSession();
+    if (inDesktop() && currentPath !== null) void externalWatch?.noteSaved(currentPath);
+    if (inDesktop() && workspaceController?.root() != null && currentPath !== null) {
+      knowledgeFlow.scheduleKnowledgeRefresh();
+    }
+  },
+  cancelAutosave: () => autosave.cancel(),
+  captureHistorySave: () => captureHistoryForActive('save'),
+  rememberRecent: (path, name) => rememberRecent(path, name),
+  saveFilePicker: () => saveFilePicker(),
+  writeHandle: (handle, contents) => writeHandle(handle, contents),
+});
+const { saveFile, saveAs } = saveFlow;
 
 const exportFlows = createExportFlows({
   getSettings: () => settings,
@@ -2580,10 +1688,8 @@ bindMainEvents({
     recentFiles = files;
   },
   renderRecentList: () => renderRecentList(recentList, recentFiles, inDesktop()),
-  getNoticeActionHandler: () => noticeActionHandler,
-  setNoticeActionHandler: (handler) => {
-    noticeActionHandler = handler;
-  },
+  getNoticeActionHandler: () => noticeController.getActionHandler(),
+  setNoticeActionHandler: (handler) => noticeController.setActionHandler(handler),
   getAllowUnload: () => allowUnload,
   getTranslateSettingsController: () => translateSettingsController,
   getCurrentTargetLanguage: () => translateFlow.currentTargetLanguage(),

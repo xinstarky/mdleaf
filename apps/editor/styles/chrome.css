@@ -1,0 +1,803 @@
+/* ============ 窗口标题栏 ============ */
+.titlebar {
+  position: relative;
+  z-index: 45;
+  flex: 0 0 var(--titlebar-h);
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding-left: 8px;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--surface) 97%, var(--bg)), var(--surface));
+  border-bottom: 1px solid var(--line);
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.titlebar-brand {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex: 0 0 auto;
+  padding-right: 10px;
+  border-right: 1px solid var(--line);
+}
+
+.titlebar-brand .brand-mark {
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  background: url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA1MTIgNTEyIiByb2xlPSJpbWciIGFyaWEtbGFiZWw9Im1kbGVhZiBpY29uIiA+PHJlY3Qgd2lkdGg9IjUxMiIgaGVpZ2h0PSI1MTIiIHJ4PSIxMjIiIGZpbGw9IiMxMjNCMkQiLz48cGF0aCBkPSJNMjMxLjI3IDQ2MS45MVExOTkuMzQgNDYxLjkxIDE3My4yIDQ1MC4zNVExNDcuMDYgNDM4Ljc5IDEyOC4wNyA0MTguMTVRMTA5LjA4IDM5Ny41MSA5OC45IDM2OS40NFE4OC43MSAzNDEuMzcgODguNzEgMzA4LjM1VjI5NS4xNFE4OC43MSAyNjIuMTEgOTguMzUgMjMzLjc3UTEwNy45OCAyMDUuNDIgMTI2LjE0IDE4NC4yM1ExNDQuMyAxNjMuMDQgMTcwLjE3IDE1MS4yMVExOTYuMDQgMTM5LjM3IDIyNy45NiAxMzkuMzdRMjY0Ljg0IDEzOS4zNyAyOTAuOTkgMTU1LjYxUTMxNy4xMyAxNzEuODUgMzMxLjE2IDIwMi42N1EzNDUuMiAyMzMuNDkgMzQ2LjMgMjc3LjUyTDMyMy4xOCAyNjAuNDZWNTAuMjFINDIzLjM2VjQ1MkgzNDQuMVYzMjguNzFIMzU1LjExUTM1NC4wMSAzNjkuNDQgMzM4LjYgMzk5LjQ0UTMyMy4xOCA0MjkuNDMgMjk1Ljk0IDQ0NS42N1EyNjguNjkgNDYxLjkxIDIzMS4yNyA0NjEuOTFaIiBmaWxsPSIjRjVGMUU2Ii8+PHBhdGggZD0iTTI2MS41NCA0MDQuNjdDMjkxLjI2IDM3MC41NCAzMDkuOTcgMzI3LjYxIDMwNS41NyAyNzYuOTdDMzAxLjcyIDIzNi4yNCAyODMuNTYgMjEyLjAzIDI1OS4zNCAyMDMuMjJDMjM1LjEyIDIxMC45MiAyMTUuMzEgMjM2LjI0IDIwOS44IDI3NS44N0MyMDQuMyAzMjUuNDEgMjI1LjIxIDM2OS40NCAyNjEuNTQgNDA0LjY3WiIgZmlsbD0iIzM1OTk1NSIvPjwvc3ZnPg==") center / contain no-repeat;
+  background-color: transparent;
+  transform: translateY(-0.5px);
+  cursor: default;
+}
+
+.titlebar-name {
+  color: var(--fg-muted);
+  font-size: 12.5px;
+  font-weight: 650;
+  letter-spacing: 0.01em;
+  cursor: default;
+}
+
+.titlebar .doc-wrap {
+  flex: 0 1 auto;
+  margin-left: 2px;
+}
+
+.titlebar .doc-button {
+  max-width: 260px;
+  height: 27px;
+  padding: 3px 8px;
+}
+
+.titlebar .doc-name {
+  font-size: 12.5px;
+}
+
+.titlebar .recent-popover {
+  top: calc(100% + 7px);
+}
+
+.titlebar-drag {
+  flex: 1 1 auto;
+  align-self: stretch;
+  min-width: 24px;
+}
+
+/* ============ 应用菜单 ============ */
+.menubar {
+  display: flex;
+  align-items: center;
+  gap: 1px;
+  flex: 0 0 auto;
+  margin-left: 4px;
+}
+
+.menu-group {
+  position: relative;
+}
+
+.menu-trigger {
+  height: 26px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--fg-muted);
+  font-size: 12.5px;
+  font-weight: 500;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+
+.menu-trigger:hover,
+.menu-trigger[aria-expanded="true"] {
+  background: var(--surface-2);
+  color: var(--fg);
+}
+
+.menu-popover {
+  top: calc(100% + 7px);
+  left: 0;
+  min-width: 236px;
+  max-height: calc(100dvh - 64px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 5px;
+  border-radius: 11px;
+  z-index: 70;
+}
+
+/* 含子菜单的 popover 不能裁剪子菜单；子菜单自身也不设高度上限 */
+.menu-popover:has(.menu-sub),
+.menu-popover.menu-sub-popover {
+  overflow: visible;
+  max-height: none;
+}
+
+.menu-sub {
+  position: relative;
+}
+
+/* 用双类选择器压过后面 .popover 的 top / left 声明 */
+.menu-popover.menu-sub-popover {
+  top: -5px;
+  left: calc(100% - 2px);
+  min-width: 200px;
+}
+
+.menu-sub-trigger[aria-expanded="true"] {
+  background: var(--accent-soft);
+  outline: none;
+}
+
+.menu-arrow {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 2px;
+  color: var(--fg-subtle);
+}
+
+.menu-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--fg);
+  font-size: 12.5px;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.menu-row:hover,
+.menu-row:focus-visible {
+  background: var(--accent-soft);
+  outline: none;
+}
+
+.menu-row:focus-visible {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 35%, transparent);
+}
+
+.menu-label {
+  flex: 1 1 auto;
+}
+
+.menu-accel {
+  color: var(--fg-subtle);
+  font-size: 10.5px;
+  letter-spacing: 0.015em;
+}
+
+.menu-check {
+  flex: 0 0 14px;
+  width: 14px;
+  color: var(--accent);
+  font-size: 11px;
+  font-weight: 700;
+  text-align: center;
+}
+
+.menu-row[data-checked="true"] .menu-check::before {
+  content: "✓";
+}
+
+.menu-row[data-menu-view][data-active="true"] .menu-check::before {
+  content: "●";
+  font-size: 8px;
+}
+
+.menu-sep {
+  height: 1px;
+  margin: 5px 8px;
+  background: var(--line);
+}
+
+/* ============ 窗口控制按钮 ============ */
+.window-controls {
+  display: none;
+  align-self: stretch;
+  flex: 0 0 auto;
+  margin-left: 2px;
+}
+
+body[data-desktop="true"] .window-controls {
+  display: flex;
+}
+
+.window-control {
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--fg-muted);
+  transition: background 0.1s ease, color 0.1s ease;
+}
+
+.window-control .icon {
+  stroke-width: 1.3;
+}
+
+.window-control:hover {
+  background: var(--surface-2);
+  color: var(--fg);
+}
+
+.window-control:active {
+  background: var(--surface-3);
+}
+
+.window-control.close:hover {
+  background: #dc2626;
+  color: #fff;
+}
+
+.window-control.close:active {
+  background: #b91c1c;
+}
+
+body:not([data-desktop="true"]) .desktop-only {
+  display: none !important;
+}
+
+/* ============ 标签页 ============ */
+.tabbar {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: flex-end;
+  gap: 3px;
+  min-height: var(--tabbar-h);
+  padding: 5px 12px 0;
+  background: var(--surface-2);
+  border-bottom: 1px solid var(--line);
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+}
+
+.tabbar::-webkit-scrollbar {
+  display: none;
+}
+
+.tabbar:empty {
+  display: none;
+}
+
+.tab {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 auto;
+  max-width: 220px;
+  min-width: 108px;
+  height: 29px;
+  padding: 0 4px 0 12px;
+  border: 1px solid var(--line);
+  border-bottom: none;
+  border-radius: 8px 8px 0 0;
+  color: var(--fg-muted);
+  background: transparent;
+}
+
+.tab.active {
+  color: var(--fg);
+  background: var(--surface);
+  border-color: var(--line-strong);
+}
+
+.tab-main {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+}
+
+.tab-name {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+}
+
+.tab-dirty {
+  flex: 0 0 auto;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+.tab-close {
+  flex: 0 0 auto;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--fg-subtle);
+  font-size: 15px;
+  line-height: 1;
+}
+
+.tab-close:hover {
+  color: var(--fg);
+  background: var(--surface-3);
+}
+
+.tab-close:focus-visible,
+.tab-main:focus-visible,
+.tab-new:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
+}
+
+.tab-new {
+  flex: 0 0 auto;
+  width: 26px;
+  height: 26px;
+  margin-bottom: 2px;
+  padding: 0;
+  border: 1px dashed var(--line-strong);
+  border-radius: 7px;
+  background: transparent;
+  color: var(--fg-muted);
+  font-size: 16px;
+  line-height: 1;
+  transition: color 0.12s ease, border-color 0.12s ease, background 0.12s ease;
+}
+
+.tab-new:hover {
+  color: var(--fg);
+  border-color: var(--accent);
+  background: var(--surface);
+}
+
+/* ============ 表格编辑器 ============ */
+/* 提高优先级，避免后面的通用 .dialog 规则覆盖宽弹窗与零内边距 */
+.dialog.table-dialog {
+  width: min(860px, calc(100vw - 32px));
+  max-width: calc(100vw - 32px);
+  max-height: min(86vh, 760px);
+  padding: 0;
+  overflow: hidden;
+  border-color: var(--line-strong);
+  border-radius: 16px;
+}
+
+.table-dialog .table-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  max-height: inherit;
+  min-height: 0;
+  padding: 0;
+}
+
+.table-dialog .dialog-head {
+  flex: 0 0 auto;
+  align-items: flex-start;
+  gap: 12px;
+  margin: 0;
+  padding: 16px 20px 10px;
+}
+
+.table-heading {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.table-dialog .table-heading h2 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 650;
+  line-height: 1.3;
+}
+
+.table-subtitle {
+  margin: 0;
+  color: var(--fg-muted);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.table-toolbar {
+  display: flex;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding: 0 20px 12px;
+}
+
+.table-toolbar-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.table-dialog .table-toolbar .table-tool-btn {
+  padding: 6px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--fg);
+  font-size: 12.5px;
+  font-weight: 550;
+  box-shadow: none;
+  transition: background 0.12s ease, border-color 0.12s ease, color 0.12s ease,
+    transform 0.06s ease;
+}
+
+.table-dialog .table-tool-btn:hover {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.table-dialog .table-tool-btn:active {
+  transform: translateY(1px);
+  background: var(--accent-soft);
+}
+
+.table-dialog .table-tool-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.table-hint {
+  margin-left: auto;
+  color: var(--fg-subtle);
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+
+.table-grid {
+  flex: 0 1 auto;
+  min-width: 0;
+  min-height: 0;
+  max-height: min(54vh, 460px);
+  margin: 0 20px;
+  padding: 8px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface-2);
+}
+
+.table-grid-inner {
+  display: grid;
+  gap: 6px;
+  align-items: center;
+}
+
+.table-corner {
+  min-width: 0;
+  min-height: 1px;
+}
+
+.table-row-label {
+  overflow: hidden;
+  color: var(--fg-subtle);
+  font-size: 11px;
+  line-height: 1.2;
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  user-select: none;
+}
+
+.table-col-head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.table-grid input {
+  min-width: 0;
+  width: 100%;
+  padding: 7px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--fg);
+  font-size: 13px;
+  outline: none;
+  transition: border-color 0.12s ease, background 0.12s ease, box-shadow 0.12s ease;
+}
+
+.table-grid input:hover {
+  border-color: var(--line-strong);
+}
+
+.table-grid input:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+.table-grid input.table-head {
+  border-color: var(--line-strong);
+  background: var(--surface-3);
+  font-weight: 650;
+}
+
+.table-grid input.table-head:focus {
+  border-color: var(--accent);
+}
+
+.table-grid select {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 28px;
+  padding: 0 7px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--fg-muted);
+  font-size: 11.5px;
+  outline: none;
+  cursor: pointer;
+  transition: border-color 0.12s ease, color 0.12s ease, box-shadow 0.12s ease;
+}
+
+.table-grid select:hover {
+  border-color: var(--line-strong);
+  color: var(--fg);
+}
+
+.table-grid select:focus {
+  border-color: var(--accent);
+  color: var(--fg);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+.table-col-del,
+.table-row-del {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--fg-subtle);
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+
+.table-col-del:hover:not(:disabled),
+.table-row-del:hover:not(:disabled) {
+  background: var(--surface-3);
+  color: var(--danger);
+}
+
+.table-col-del:active:not(:disabled),
+.table-row-del:active:not(:disabled) {
+  background: var(--line);
+}
+
+.table-col-del:focus-visible,
+.table-row-del:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.table-col-del:disabled,
+.table-row-del:disabled {
+  opacity: 0.3;
+  cursor: default;
+}
+
+.table-dialog .table-actions {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0;
+  padding: 12px 20px 16px;
+  border-top: 1px solid var(--line);
+}
+
+.table-summary {
+  color: var(--fg-subtle);
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+
+.table-actions-buttons {
+  display: flex;
+  gap: 8px;
+  margin-left: auto;
+}
+
+@media (max-width: 600px) {
+  .dialog.table-dialog {
+    width: calc(100vw - 16px);
+    max-width: calc(100vw - 16px);
+    max-height: min(92vh, 760px);
+  }
+
+  .table-dialog .dialog-head {
+    padding: 14px 14px 8px;
+  }
+
+  .table-toolbar {
+    padding: 0 14px 10px;
+  }
+
+  .table-grid {
+    margin: 0 10px;
+    max-height: min(52vh, 400px);
+  }
+
+  .table-dialog .table-actions {
+    padding: 10px 14px 12px;
+  }
+}
+
+.btn.small {
+  min-height: 26px;
+  padding: 4px 10px;
+  font-size: 12px;
+}
+
+/* ============ 命令面板 ============ */
+/* 提高优先级，避免后面的通用 .dialog 规则覆盖宽度、内边距与边框 */
+.dialog.command-dialog {
+  width: min(640px, calc(100vw - 32px));
+  max-width: calc(100vw - 32px);
+  max-height: calc(100dvh - 32px);
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--line-strong);
+  border-radius: 16px;
+  background: var(--surface);
+  color: var(--fg);
+  box-shadow: var(--shadow-lg);
+}
+
+.dialog.command-dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+.command-shell {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  max-height: min(calc(100dvh - 34px), 620px);
+}
+
+.command-input {
+  flex: 0 0 auto;
+  width: 100%;
+  padding: 16px 18px;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  background: transparent;
+  color: var(--fg);
+  font-size: 15px;
+  line-height: 1.4;
+  outline: none;
+}
+
+.command-input::placeholder {
+  color: var(--fg-subtle);
+}
+
+.command-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 8px;
+}
+
+.command-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  width: 100%;
+  padding: 9px 12px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--fg);
+  text-align: left;
+  font-size: 13px;
+  line-height: 1.4;
+  cursor: pointer;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+
+.command-row:hover {
+  background: var(--surface-2);
+}
+
+.command-row[aria-selected="true"] {
+  background: var(--accent-soft);
+  color: var(--fg);
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+
+.command-row[aria-selected="true"]:hover {
+  background: color-mix(in srgb, var(--accent) 15%, transparent);
+}
+
+.command-row:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.command-hint {
+  flex: 0 0 auto;
+  color: var(--fg-subtle);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.command-empty {
+  margin: 0;
+  padding: 26px 14px;
+  color: var(--fg-subtle);
+  font-size: 13px;
+  line-height: 1.6;
+  text-align: center;
+}
+
+/* ============ 专注模式 ============ */
+html[data-focus="on"] .appbar,
+html[data-focus="on"] .tabbar,
+html[data-focus="on"] .statusbar,
+html[data-focus="on"] .outline-panel {
+  display: none !important;
+}
+
+/* 大纲列被移除后，.panes 仍会被放进原来的侧栏网格列，这里改成单列 */
+html[data-focus="on"] .shell {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.focus-exit {
+  position: fixed;
+  right: 22px;
+  bottom: 22px;
+  z-index: 95;
+  padding: 7px 13px;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--surface) 92%, transparent);
+  color: var(--fg-muted);
+  font-size: 12px;
+  box-shadow: var(--shadow-md);
+  backdrop-filter: blur(10px);
+}
+
+.focus-exit:hover {
+  color: var(--fg);
+  border-color: var(--accent);
+}

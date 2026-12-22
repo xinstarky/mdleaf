@@ -5,8 +5,9 @@ node_modules/
 dist/
 target/
 *.tsbuildinfo
-# Standalone launcher
+# Release executables (downloaded/built locally, never committed)
 /mdleaf.exe
+/mdleaf-*.exe
 
 # 便携模式运行时数据（设置、草稿、WebView2 缓存）
 /mdleaf-data/

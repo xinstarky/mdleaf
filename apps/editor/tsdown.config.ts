@@ -65,7 +65,8 @@ export default defineConfig({
   format: ['esm'],
   dts: false,
   clean: true,
-  sourcemap: true,
+  // 默认不产出 source map：Tauri 会把 frontendDist 一并打包，调试时可设 MDLEAF_SOURCEMAP=1
+  sourcemap: process.env.MDLEAF_SOURCEMAP === '1',
   treeshake: true,
   // 桌面端每次启动都要解析整个 bundle；压缩比体积本身更重要
   minify: true,

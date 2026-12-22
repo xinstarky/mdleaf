@@ -1,0 +1,624 @@
+/* ============ 打印预览 ============ */
+.print-dialog {
+  width: min(1400px, 94vw);
+  max-width: 94vw;
+  height: min(92vh, 1040px);
+  max-height: 92vh;
+  padding: 0;
+  overflow: hidden;
+  border-radius: 16px;
+  background: var(--surface);
+}
+
+.print-dialog::backdrop {
+  background: rgba(14, 16, 20, 0.48);
+  backdrop-filter: blur(3px);
+}
+
+.print-shell {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+
+.print-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  flex-shrink: 0;
+  padding: 13px 18px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+}
+
+.print-heading {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px 12px;
+  min-width: 0;
+}
+
+.print-kicker {
+  flex-shrink: 0;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 10.5px;
+  font-weight: 650;
+  letter-spacing: 0.04em;
+}
+
+.print-doc-name {
+  max-width: 42ch;
+  margin: 0 !important;
+  overflow: hidden;
+  color: var(--fg);
+  font-size: 14px !important;
+  font-weight: 650;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.print-meta {
+  flex-shrink: 0;
+  color: var(--fg-subtle);
+  font-family: var(--mono);
+  font-size: 11.5px;
+}
+
+.print-orientation {
+  display: inline-flex;
+  flex-shrink: 0;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface-2);
+}
+
+.print-orientation-button {
+  padding: 3px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--fg-muted);
+  font-size: 11.5px;
+  font-weight: 600;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+
+.print-orientation-button:hover {
+  color: var(--fg);
+}
+
+.print-orientation-button.is-active {
+  background: var(--surface);
+  color: var(--fg);
+  box-shadow: var(--shadow-sm);
+}
+
+.print-actions {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+  gap: 8px;
+}
+
+.print-stage {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  background:
+    radial-gradient(1100px 420px at 50% -12%, rgba(100, 116, 139, 0.14), transparent 68%),
+    var(--bg);
+}
+
+/* 打印内容统一使用浅色纸张配色，不受当前主题影响 */
+.print-content {
+  --bg: #ffffff;
+  --surface: #ffffff;
+  --surface-2: #f6f6f4;
+  --surface-3: #ecebe7;
+  --fg: #23211d;
+  --fg-muted: #625d55;
+  --fg-subtle: #928c82;
+  --line: #e6e3dd;
+  --line-strong: #d3cec4;
+  --accent: #1d4ed8;
+  --accent-hover: #1e40af;
+  --accent-soft: rgba(29, 78, 216, 0.09);
+  --danger: #b91c1c;
+  --success: #15803d;
+  --warning: #b45309;
+  --preview-bg: #ffffff;
+  --code-bg: #f7f7f4;
+  --syntax-code: #9a3412;
+  color-scheme: light;
+  background: #ffffff;
+  color: var(--fg);
+}
+
+.print-sheet {
+  width: min(100%, 78%);
+  max-width: 1000px;
+  min-height: min(68vh, 780px);
+  margin: clamp(20px, 3.6vh, 40px) auto 56px;
+  padding: clamp(36px, 5.4vh, 68px) clamp(36px, 5vw, 76px);
+  border: 1px solid #e9e6e0;
+  border-radius: 3px;
+  box-shadow: 0 26px 70px rgba(18, 20, 26, 0.2), 0 3px 12px rgba(18, 20, 26, 0.07);
+  font-size: clamp(14px, 1.02vw, 16px);
+  line-height: 1.78;
+  transition: width 0.22s ease, min-height 0.22s ease;
+}
+
+.print-sheet[data-orientation="landscape"] {
+  width: min(100%, 96%);
+  max-width: 1280px;
+  min-height: min(58vh, 660px);
+}
+
+.print-sheet input.task-checkbox {
+  pointer-events: none;
+}
+
+/* 打印复选框始终使用清晰的品牌色，而不是禁用态的灰色 */
+.print-content li > input[type="checkbox"] {
+  width: 0.94em;
+  height: 0.94em;
+  margin: 0 0.5em 0 -1.45em;
+  border: 1.4px solid #b8b2a7;
+  border-radius: 3px;
+  background: #fff center / 76% no-repeat;
+  vertical-align: -0.08em;
+  opacity: 1 !important;
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.print-content li > input[type="checkbox"]:checked {
+  border-color: #1d4ed8;
+  background-color: #1d4ed8;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3.5 8.5l3 3 6-7' fill='none' stroke='%23fff' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+
+.print-sheet pre,
+.print-content pre {
+  max-width: 100%;
+}
+
+.print-sheet pre code,
+.print-content pre code {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.print-sheet .table-wrap {
+  max-width: 100%;
+}
+
+/* 纸张内的高亮配色始终使用浅色方案 */
+.print-content .hljs-comment,
+.print-content .hljs-quote {
+  color: #8a8378;
+}
+
+.print-content .hljs-keyword,
+.print-content .hljs-selector-tag,
+.print-content .hljs-literal {
+  color: #a626a4;
+}
+
+.print-content .hljs-string,
+.print-content .hljs-attr,
+.print-content .hljs-template-tag {
+  color: #0a7a3f;
+}
+
+.print-content .hljs-number,
+.print-content .hljs-symbol,
+.print-content .hljs-bullet {
+  color: #b45309;
+}
+
+.print-content .hljs-title,
+.print-content .hljs-section,
+.print-content .hljs-name {
+  color: #1d4ed8;
+}
+
+.print-content .hljs-built_in,
+.print-content .hljs-type {
+  color: #0f766e;
+}
+
+.print-content .hljs-meta {
+  color: #6b665f;
+}
+
+.print-content .admonition.tip .admonition-title {
+  color: #15803d;
+}
+
+.print-content .admonition.warning .admonition-title {
+  color: #b45309;
+}
+
+.print-content .admonition.danger .admonition-title {
+  color: #b91c1c;
+}
+
+/* 实际打印时才渲染的干净文档 */
+.print-document {
+  display: none;
+}
+
+@media (max-width: 760px) {
+  .print-dialog {
+    width: 100vw;
+    max-width: 100vw;
+    height: 100dvh;
+    max-height: 100dvh;
+    border: 0;
+    border-radius: 0;
+  }
+
+  .print-head {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 10px;
+    padding: 12px 14px;
+  }
+
+  .print-doc-name {
+    max-width: 100%;
+    font-size: 13px !important;
+  }
+
+  .print-actions {
+    width: 100%;
+  }
+
+  .print-actions .btn.primary {
+    flex: 1;
+  }
+
+  .print-sheet,
+  .print-sheet[data-orientation="landscape"] {
+    width: calc(100% - 24px);
+    max-width: none;
+    margin: 12px auto 28px;
+    padding: 28px 22px 36px;
+    border-radius: 2px;
+    font-size: 14px;
+  }
+}
+
+/* ============ 演示模式 ============ */
+body.presenting {
+  overflow: hidden;
+}
+
+.presentation {
+  position: fixed;
+  inset: 0;
+  z-index: 240;
+  display: flex;
+  flex-direction: column;
+  background: var(--preview-bg);
+  color: var(--fg);
+}
+
+.presentation[hidden] {
+  display: none;
+}
+
+.presentation-stage {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  justify-content: center;
+  padding: clamp(24px, 5vh, 64px) clamp(20px, 6vw, 80px);
+  overflow: auto;
+}
+
+.presentation-slide {
+  width: 100%;
+  max-width: 62rem;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  font-size: clamp(1.12rem, 2.1vw, 1.7rem);
+  line-height: 1.7;
+}
+
+.presentation-slide h1 {
+  font-size: 1.9em;
+}
+
+.presentation-slide h2 {
+  font-size: 1.5em;
+}
+
+.presentation-slide h3 {
+  font-size: 1.25em;
+}
+
+.presentation-slide.presentation-enter {
+  animation: presentation-in 0.22s ease;
+}
+
+@keyframes presentation-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.presentation-controls {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 10px 16px;
+  border-top: 1px solid var(--line);
+  background: var(--surface);
+}
+
+.presentation-counter {
+  color: var(--fg-muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.presentation-progress {
+  height: 3px;
+  background: var(--surface-2);
+}
+
+#presentation-progress-bar {
+  display: block;
+  width: 0;
+  height: 100%;
+  background: var(--accent);
+  transition: width 0.18s ease;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .presentation-slide.presentation-enter {
+    animation: none;
+  }
+
+  #presentation-progress-bar {
+    transition: none;
+  }
+}
+
+/* 打印：标题栏、编辑界面和预览对话框都不进入纸张 */
+@media print {
+  html,
+  body {
+    height: auto !important;
+    overflow: visible !important;
+    background: #fff !important;
+    color: #111;
+  }
+
+  body {
+    display: block !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+
+  /* 由打印预览发起的打印：只输出干净文档 */
+  body.printing > * {
+    display: none !important;
+  }
+
+  body.printing > #print-document {
+    display: block !important;
+  }
+
+  #print-document {
+    width: auto;
+    max-width: none;
+    margin: 0;
+    padding: 0;
+    background: #fff !important;
+    color: #1d1b17;
+    font-size: 11.5pt;
+    line-height: 1.72;
+  }
+
+  #print-document * {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  #print-document h1,
+  #print-document h2,
+  #print-document h3,
+  #print-document h4 {
+    break-after: avoid-page;
+    break-inside: avoid;
+  }
+
+  #print-document h1 {
+    margin: 0 0 16pt;
+    font-size: 24pt;
+    line-height: 1.24;
+  }
+
+  #print-document h2 {
+    margin: 22pt 0 9pt;
+    padding-bottom: 5pt;
+    border-bottom: 1px solid #ddd9d2;
+    font-size: 17pt;
+    line-height: 1.32;
+  }
+
+  #print-document h3 {
+    margin: 16pt 0 7pt;
+    font-size: 13.5pt;
+  }
+
+  #print-document h4,
+  #print-document h5,
+  #print-document h6 {
+    margin: 13pt 0 5pt;
+    font-size: 11.5pt;
+  }
+
+  #print-document p {
+    margin: 0 0 8pt;
+    orphans: 3;
+    widows: 3;
+  }
+
+  #print-document ul,
+  #print-document ol {
+    margin: 0 0 9pt;
+    padding-left: 18pt;
+  }
+
+  #print-document li {
+    margin: 2pt 0;
+  }
+
+  #print-document blockquote {
+    margin: 10pt 0;
+    padding: 3pt 12pt;
+    background: #f8f8f5 !important;
+  }
+
+  #print-document pre {
+    margin: 9pt 0;
+    padding: 10pt 12pt;
+    border-radius: 6px;
+    background: #f7f7f4 !important;
+    font-size: 8.8pt;
+    line-height: 1.55;
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+
+  #print-document pre code {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+
+  #print-document code {
+    font-size: 0.88em;
+  }
+
+  #print-document a {
+    color: inherit;
+    border-bottom: 0;
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+
+  #print-document a.external-link::after {
+    content: "";
+  }
+
+  #print-document img,
+  #print-document svg {
+    max-width: 100% !important;
+  }
+
+  #print-document .table-wrap {
+    overflow: visible !important;
+  }
+
+  #print-document table {
+    font-size: 9.5pt;
+  }
+
+  #print-document .heading-anchor,
+  #print-document .code-copy,
+  #print-document .diagram-error {
+    display: none !important;
+  }
+
+  #print-document pre,
+  #print-document blockquote,
+  #print-document table,
+  #print-document figure,
+  #print-document .admonition,
+  #print-document .table-of-contents,
+  #print-document .code-block {
+    break-inside: avoid;
+  }
+
+  #print-document tr,
+  #print-document img,
+  #print-document svg,
+  #print-document .katex-display {
+    break-inside: avoid;
+  }
+
+  #print-document thead {
+    display: table-header-group;
+  }
+
+  #print-document tfoot {
+    display: table-footer-group;
+  }
+
+  #print-document input.task-checkbox {
+    opacity: 1 !important;
+  }
+
+  /* 兜底：若未经过打印预览直接触发打印，仍只输出预览区域 */
+  body:not(.printing) .titlebar,
+  body:not(.printing) .appbar,
+  body:not(.printing) .tabbar,
+  body:not(.printing) .focus-exit,
+  body:not(.printing) .tts-bar,
+  body:not(.printing) .outline-panel,
+  body:not(.printing) .statusbar,
+  body:not(.printing) .divider,
+  body:not(.printing) .toasts,
+  body:not(.printing) .empty-state,
+  body:not(.printing) .notice,
+  body:not(.printing) .print-dialog,
+  body:not(.printing) .print-document {
+    display: none !important;
+  }
+
+  body:not(.printing) .shell,
+  body:not(.printing) .panes {
+    display: block !important;
+    height: auto !important;
+    min-height: 0 !important;
+  }
+
+  body:not(.printing) .editor-pane {
+    display: none !important;
+  }
+
+  body:not(.printing) .preview-pane {
+    display: block !important;
+    overflow: visible !important;
+  }
+
+  body:not(.printing) .markdown-body {
+    max-width: none;
+    padding: 0;
+  }
+
+  body:not(.printing) .markdown-body a {
+    color: inherit;
+    border-bottom: 0;
+  }
+}

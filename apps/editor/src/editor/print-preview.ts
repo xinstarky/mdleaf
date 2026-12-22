@@ -35,7 +35,7 @@ export interface PrintPreview {
  */
 function setPrintPageRule(rule: string): void {
   const sheet = [...document.styleSheets].find(
-    (candidate) => candidate.href?.endsWith('/styles.css') === true,
+    (candidate) => candidate.href?.endsWith('/styles/print-presentation.css') === true,
   );
   if (sheet !== undefined) {
     try {
