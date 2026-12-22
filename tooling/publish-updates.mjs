@@ -246,7 +246,7 @@ function main() {
   const packageJson = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
   const tag = tagArg ?? `v${packageJson.version}`;
   if (!TAG_PATTERN.test(tag)) {
-    fail(`标签格式无效：${tag}（应为 vX.Y.Z，例如 v1.1.20）`);
+    fail(`标签格式无效：${tag}（应为 v1.0.x，例如 v1.0.20）`);
   }
   const version = tag.replace(/^v/u, '');
   const publicBaseUrl = resolvePublicUrl();
