@@ -120,6 +120,20 @@ export const printJobOrientationButtons: HTMLButtonElement[] = [
   ...document.querySelectorAll<HTMLButtonElement>('[data-print-job-orientation]'),
 ];
 export const printJobCopies: HTMLInputElement = byId<HTMLInputElement>('print-job-copies');
+export const printJobCollation: HTMLSelectElement = byId<HTMLSelectElement>('print-job-collation');
+export const printJobDuplex: HTMLSelectElement = byId<HTMLSelectElement>('print-job-duplex');
+export const printJobPaperSize: HTMLSelectElement = byId<HTMLSelectElement>('print-job-paper-size');
+export const printJobMargins: HTMLSelectElement = byId<HTMLSelectElement>('print-job-margins');
+export const printJobScale: HTMLSelectElement = byId<HTMLSelectElement>('print-job-scale');
+export const printJobPagesPerSide: HTMLSelectElement = byId<HTMLSelectElement>(
+  'print-job-pages-per-side',
+);
+export const printJobColor: HTMLSelectElement = byId<HTMLSelectElement>('print-job-color');
+export const printJobPageRanges: HTMLInputElement = byId<HTMLInputElement>('print-job-page-ranges');
+export const printJobBackgrounds: HTMLInputElement =
+  byId<HTMLInputElement>('print-job-backgrounds');
+export const printJobHeaderFooter: HTMLInputElement =
+  byId<HTMLInputElement>('print-job-header-footer');
 export const printJobEmpty: HTMLElement = byId<HTMLElement>('print-job-empty');
 export const printJobError: HTMLElement = byId<HTMLElement>('print-job-error');
 export const tableDialog: HTMLDialogElement = byId<HTMLDialogElement>('table-dialog');

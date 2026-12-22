@@ -2,7 +2,7 @@
 
 [English](README.en.md) · 中文
 
-当前版本：**v1.3.0**，变更记录见 [CHANGELOG.md](CHANGELOG.md)。
+当前版本：**v1.4.0**，变更记录见 [CHANGELOG.md](CHANGELOG.md)。
 
 Mdleaf 是一套以 MIT 许可证开源、本地优先的 Markdown 工具链：
 
@@ -88,7 +88,7 @@ cat note.md | mdleaf html --html allow --no-sanitize   # 仅限完全可信内�
 - **翻译与双语导出**：可配置任意 OpenAI 兼容 API（Base URL、Key、模型、目标语言、术语表），内置常用服务商预设，并支持获取模型列表；支持翻译选区或全文、批量翻译标签页、缓存译文、在预览中对照原文与译文，以及导出双语静态 HTML。只有在你明确触发翻译时才会发送内容；本地和私有网段服务可以不填 API Key。
 - **AI 写作与文档问答**：复用同一份配置完成润色、改写、摘要、校对和续写，支持流式输出、查看差异后再确认替换、文档问答侧栏和自定义提示词模板；只有在你明确执行相应操作时才会发送内容。
 - **本地历史版本**：在编辑停顿约 30 秒、手动保存以及恢复之前自动保存快照；每个文档最多保留 30 条，仅存储在本机 IndexedDB 中。
-- **导出与打印**：支持导出独立 HTML（桌面端会内嵌本地图片），提供默认、暖纸阅读、深色演示三种模板，以及目录、页眉、页脚、纸张等选项；支持应用内打印预览与自绘打印窗口（可直接选择打印机静默打印，或直接生成并保存 PDF），也可导出 Word（DOCX）和 EPUB 3，并可按工作区批量导出 HTML/PDF（批量 PDF 由本机 Edge 或 Chrome 的无头模式生成）。
+- **导出与打印**：支持导出独立 HTML（桌面端会内嵌本地图片），提供默认、暖纸阅读、深色演示三种模板，以及目录、页眉、页脚、纸张等选项；支持应用内打印预览与自绘打印窗口，可选择打印机静默打印或直接生成并保存 PDF，并提供纸张大小、方向、页边距、缩放、每张纸页数、页码范围、双面打印、多份排序、彩色/黑白、背景图形与页眉页脚等常规打印设置；也可导出 Word（DOCX）和 EPUB 3，并可按工作区批量导出 HTML/PDF（批量 PDF 由本机 Edge 或 Chrome 的无头模式生成）。
 - **发布与分享**：可将工作区导出为单目录静态站点（双链转为相对链接，本地图片内嵌），并通过内置的局域网静态文件服务分享。
 - **知识管理**：解析并跳转 `[[双链]]`，支持 frontmatter 标签与正文标签，侧栏提供标签与反向链接卡片，并可导出 SVG 格式的知识关系图。
 - **图片处理**：粘贴或拖拽图片时自动保存到文档旁的 `assets/` 目录（文件名可读，重名自动去重，大图转为 WebP）；可在预览的右键菜单中重命名，并同步更新引用。
@@ -104,7 +104,7 @@ cat note.md | mdleaf html --html allow --no-sanitize   # 仅限完全可信内�
 
 ## 测试与指标
 
-- `pnpm test`：包含 132 个测试文件、1508 个用例，涵盖 CommonMark 全量比对、GFM 官方语料门禁、增量解析对比测试以及 CLI 的 lint / fmt / check-links；`pnpm test:e2e` 另外运行 37 条 Playwright 浏览器端到端流程。
+- `pnpm test`：包含 134 个测试文件、1527 个用例，涵盖 CommonMark 全量比对、GFM 官方语料门禁、增量解析对比测试以及 CLI 的 lint / fmt / check-links；`pnpm test:e2e` 另外运行 37 条 Playwright 浏览器端到端流程。
 - CommonMark 精确一致率为 **652/652（100%）**。启用 GFM 后为 641/652：其中 5 例来自 Autolinks（GFM 语义不同），6 例来自 tagfilter（九个原始标签的 `<` 被转义）；关闭 tagfilter 后恢复为 647/652，`gfm-spec.test.ts` 对每一例的归属都做了锁定。
 - GFM 官方语料（`pnpm gfm:corpus`，`pnpm test` 也会运行）：`gfm-spec.txt` 为 **661/670**，`gfm-extensions.txt` 为 **23/30**。统计口径遵循 cmark-gfm 上游语料和官方 runner 的语义：恰好 32 个反引号才算开块、示例编号先自增再判断 `disabled`、`→` 两侧都替换为 TAB、`<IGNORE>` 视为通过、`--no-normalize` 要求精确相等、按围栏标注逐例启用扩展。这**并不**代表对 GitHub 生产环境的行为认证，而且 `spec.txt` 基于 CommonMark **0.29**（剩余 9 例 Emphasis 差异来自版本不同）。所有剩余失败及原因都记录在 `tooling/test-utils/fixtures/gfm-exclusions.json` 中。
 - 内置 255 个命名实体（不是完整的 HTML5 集合）；规范跑测特意使用 `sanitize: false`。

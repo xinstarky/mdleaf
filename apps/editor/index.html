@@ -929,41 +929,126 @@
           <span data-icon="x"></span>
         </button>
       </header>
-      <p class="print-job-subtitle">
-        <span id="print-job-document" class="print-job-doc"></span>
-        <span id="print-job-paper" class="print-job-paper">A4 · 纵向</span>
-      </p>
-      <div class="print-job-tabs" role="tablist" aria-label="输出方式">
-        <button type="button" class="print-job-tab is-active" role="tab" data-print-job-mode="printer" aria-selected="true">发送到打印机</button>
-        <button type="button" class="print-job-tab" role="tab" data-print-job-mode="pdf" aria-selected="false">保存为 PDF</button>
-      </div>
-      <div class="print-job-option-row">
-        <span class="print-job-option-label">纸张方向</span>
-        <div class="print-orientation print-job-orientation" role="group" aria-label="纸张方向">
-          <button type="button" class="print-orientation-button is-active" data-print-job-orientation="portrait" aria-pressed="true">纵向</button>
-          <button type="button" class="print-orientation-button" data-print-job-orientation="landscape" aria-pressed="false">横向</button>
+      <div class="print-job-body">
+        <p class="print-job-subtitle">
+          <span id="print-job-document" class="print-job-doc"></span>
+          <span id="print-job-paper" class="print-job-paper">A4 · 纵向</span>
+        </p>
+        <div class="print-job-tabs" role="tablist" aria-label="输出方式">
+          <button type="button" class="print-job-tab is-active" role="tab" data-print-job-mode="printer" aria-selected="true">发送到打印机</button>
+          <button type="button" class="print-job-tab" role="tab" data-print-job-mode="pdf" aria-selected="false">保存为 PDF</button>
         </div>
-      </div>
-      <section class="print-job-panel" data-print-job-panel="printer">
-        <div class="field">
-          <label for="print-job-printer">打印机</label>
-          <div class="print-job-printer-row">
-            <select id="print-job-printer"></select>
-            <button type="button" id="print-job-refresh" class="icon-button print-job-refresh" aria-label="刷新打印机列表" title="刷新打印机列表">
-              <span data-icon="refresh" data-icon-size="14"></span>
-            </button>
+        <section class="print-job-panel" data-print-job-panel="printer">
+          <div class="field">
+            <label for="print-job-printer">打印机</label>
+            <div class="print-job-printer-row">
+              <select id="print-job-printer"></select>
+              <button type="button" id="print-job-refresh" class="icon-button print-job-refresh" aria-label="刷新打印机列表" title="刷新打印机列表">
+                <span data-icon="refresh" data-icon-size="14"></span>
+              </button>
+            </div>
           </div>
+          <div class="print-job-grid">
+            <label class="field print-job-copies">
+              <span>份数</span>
+              <input id="print-job-copies" type="number" min="1" max="99" step="1" value="1" inputmode="numeric" />
+            </label>
+            <label class="field">
+              <span>多份排序</span>
+              <select id="print-job-collation">
+                <option value="collated">逐份整理</option>
+                <option value="uncollated">逐页整理</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>双面打印</span>
+              <select id="print-job-duplex">
+                <option value="one-sided">单面</option>
+                <option value="two-sided-long-edge">双面（长边翻转）</option>
+                <option value="two-sided-short-edge">双面（短边翻转）</option>
+              </select>
+            </label>
+          </div>
+          <p id="print-job-empty" class="print-job-hint" hidden>未检测到可用打印机，请改用「保存为 PDF」。</p>
+        </section>
+        <section class="print-job-panel" data-print-job-panel="pdf" hidden>
+          <p class="print-job-hint">将按当前纸张、方向、页边距等设置生成 PDF，并保存到你选择的位置。</p>
+        </section>
+        <h3 class="print-job-section-title">页面设置</h3>
+        <div class="print-job-grid">
+          <label class="field">
+            <span>纸张大小</span>
+            <select id="print-job-paper-size">
+              <option value="a4">A4</option>
+              <option value="a3">A3</option>
+              <option value="a5">A5</option>
+              <option value="b5">B5</option>
+              <option value="letter">Letter</option>
+              <option value="legal">Legal</option>
+            </select>
+          </label>
+          <div class="field print-job-direction-field">
+            <span>纸张方向</span>
+            <div class="print-orientation print-job-orientation" role="group" aria-label="纸张方向">
+              <button type="button" class="print-orientation-button is-active" data-print-job-orientation="portrait" aria-pressed="true">纵向</button>
+              <button type="button" class="print-orientation-button" data-print-job-orientation="landscape" aria-pressed="false">横向</button>
+            </div>
+          </div>
+          <label class="field">
+            <span>页边距</span>
+            <select id="print-job-margins">
+              <option value="default">默认</option>
+              <option value="none">无</option>
+              <option value="narrow">窄</option>
+              <option value="wide">宽</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>缩放</span>
+            <select id="print-job-scale">
+              <option value="100">100%</option>
+              <option value="90">90%</option>
+              <option value="80">80%</option>
+              <option value="70">70%</option>
+              <option value="60">60%</option>
+              <option value="50">50%</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>每张纸页数</span>
+            <select id="print-job-pages-per-side">
+              <option value="1">1 页/张</option>
+              <option value="2">2 页/张</option>
+              <option value="4">4 页/张</option>
+              <option value="6">6 页/张</option>
+              <option value="9">9 页/张</option>
+              <option value="16">16 页/张</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>颜色</span>
+            <select id="print-job-color">
+              <option value="color">彩色</option>
+              <option value="grayscale">黑白</option>
+            </select>
+          </label>
+          <label class="field print-job-ranges">
+            <span>页码范围</span>
+            <input id="print-job-page-ranges" type="text" placeholder="全部（例如 1-3,5）" autocomplete="off" spellcheck="false" />
+          </label>
         </div>
-        <label class="field print-job-copies">
-          <span>份数</span>
-          <input id="print-job-copies" type="number" min="1" max="99" step="1" value="1" inputmode="numeric" />
-        </label>
-        <p id="print-job-empty" class="print-job-hint" hidden>未检测到可用打印机，请改用「保存为 PDF」。</p>
-      </section>
-      <section class="print-job-panel" data-print-job-panel="pdf" hidden>
-        <p class="print-job-hint">将按当前纸张大小与方向生成 PDF，并保存到你选择的位置。</p>
-      </section>
-      <p id="print-job-error" class="print-job-error" role="alert"></p>
+        <div class="print-job-checks">
+          <label class="print-job-check">
+            <input id="print-job-backgrounds" type="checkbox" checked />
+            <span>打印背景图形</span>
+          </label>
+          <label class="print-job-check">
+            <input id="print-job-header-footer" type="checkbox" />
+            <span>页眉和页脚</span>
+          </label>
+        </div>
+        <p id="print-job-error" class="print-job-error" role="alert"></p>
+      </div>
       <footer class="dialog-actions print-job-actions">
         <button type="button" id="print-job-cancel" class="btn ghost">取消</button>
         <button type="submit" id="print-job-submit" class="btn primary">

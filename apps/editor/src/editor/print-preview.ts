@@ -4,8 +4,13 @@ import { errorMessage } from '../shared/errors.js';
 import { t } from '../shared/i18n.js';
 import { toast } from '../ui/toast.js';
 import { type PreviewOptions, renderAllMermaid } from './preview.js';
-
-export type PrintOrientation = 'portrait' | 'landscape';
+import {
+  DEFAULT_PRINT_SETTINGS,
+  type PrintOrientation,
+  type PrintSettings,
+  paperSummary,
+  printPageRule,
+} from './print-settings.js';
 
 export interface PrintPreviewOptions {
   getFileName: () => string;
@@ -30,8 +35,10 @@ export interface PrintPreview {
   applyOrientation(): void;
   getOrientation(): PrintOrientation;
   setOrientation(orientation: PrintOrientation): void;
+  getSettings(): PrintSettings;
+  updateSettings(patch: Partial<PrintSettings>): void;
   /** 生成仅供打印管道使用的干净文档，返回清理函数 */
-  preparePrintDocument(): () => void;
+  preparePrintDocument(options?: { cssScale?: boolean }): () => void;
   close(): void;
 }
 
@@ -66,7 +73,7 @@ function setPrintPageRule(rule: string): void {
   element.textContent = rule;
 }
 
-/** 应用内打印预览：A4 纵向/横向、干净副本与打印文档准备。 */
+/** 应用内打印预览：纸张、方向、页边距等设置与干净打印副本。 */
 export function createPrintPreview(options: PrintPreviewOptions): PrintPreview {
   const {
     dialog,
@@ -78,26 +85,31 @@ export function createPrintPreview(options: PrintPreviewOptions): PrintPreview {
     confirmButton,
     orientationButtons,
   } = options;
-  let orientation: PrintOrientation = 'portrait';
+  let settings: PrintSettings = { ...DEFAULT_PRINT_SETTINGS };
 
   function applyOrientation(): void {
-    const landscape = orientation === 'landscape';
-    sheet.dataset.orientation = orientation;
-    meta.textContent = t(landscape ? 'A4 · 横向' : 'A4 · 纵向');
+    sheet.dataset.orientation = settings.orientation;
+    sheet.dataset.paper = settings.paperSize;
+    sheet.dataset.margins = settings.margins;
+    meta.textContent = paperSummary(settings);
     for (const button of orientationButtons) {
-      const active = button.dataset.printOrientation === orientation;
+      const active = button.dataset.printOrientation === settings.orientation;
       button.classList.toggle('is-active', active);
       button.setAttribute('aria-pressed', String(active));
     }
-    setPrintPageRule(
-      landscape
-        ? '@page { size: A4 landscape; margin: 12mm 14mm 14mm; }'
-        : '@page { size: A4 portrait; margin: 16mm 15mm 18mm; }',
-    );
+    setPrintPageRule(printPageRule(settings));
   }
 
   function setOrientation(next: PrintOrientation): void {
-    orientation = next;
+    updateSettings({ orientation: next });
+  }
+
+  function getSettings(): PrintSettings {
+    return { ...settings };
+  }
+
+  function updateSettings(patch: Partial<PrintSettings>): void {
+    settings = { ...settings, ...patch };
     applyOrientation();
   }
 
@@ -162,9 +174,16 @@ export function createPrintPreview(options: PrintPreviewOptions): PrintPreview {
   }
 
   /** 把当前预览副本放进只供打印媒体显示的容器，返回幂等清理函数 */
-  function preparePrintDocument(): () => void {
+  function preparePrintDocument(optionsArg?: { cssScale?: boolean }): () => void {
     printDocument.innerHTML = sheet.innerHTML;
-    printDocument.dataset.orientation = orientation;
+    printDocument.dataset.orientation = settings.orientation;
+    printDocument.dataset.paper = settings.paperSize;
+    printDocument.dataset.margins = settings.margins;
+    if (optionsArg?.cssScale === true && settings.scale !== 100) {
+      printDocument.style.setProperty('--print-scale', String(settings.scale / 100));
+    } else {
+      printDocument.style.removeProperty('--print-scale');
+    }
     document.body.classList.add('printing');
 
     // 隐私承诺：打印结果不包含自定义主题 CSS。自定义样式挂在主文档 <head> 上，
@@ -181,7 +200,10 @@ export function createPrintPreview(options: PrintPreviewOptions): PrintPreview {
       if (customThemeStyle !== null) customThemeStyle.disabled = customThemeWasDisabled;
       document.body.classList.remove('printing');
       printDocument.innerHTML = '';
+      printDocument.style.removeProperty('--print-scale');
       printDocument.removeAttribute('data-orientation');
+      printDocument.removeAttribute('data-paper');
+      printDocument.removeAttribute('data-margins');
     };
   }
 
@@ -191,7 +213,7 @@ export function createPrintPreview(options: PrintPreviewOptions): PrintPreview {
       void open();
       return;
     }
-    const cleanup = preparePrintDocument();
+    const cleanup = preparePrintDocument({ cssScale: true });
     const onAfterPrint = (): void => {
       cleanup();
       window.removeEventListener('afterprint', onAfterPrint);
@@ -220,16 +242,17 @@ export function createPrintPreview(options: PrintPreviewOptions): PrintPreview {
     button.addEventListener('click', () => {
       const value = button.dataset.printOrientation;
       if (value !== 'portrait' && value !== 'landscape') return;
-      orientation = value;
-      applyOrientation();
+      setOrientation(value);
     });
   }
 
   return {
     open,
     applyOrientation,
-    getOrientation: () => orientation,
+    getOrientation: () => settings.orientation,
     setOrientation,
+    getSettings,
+    updateSettings,
     preparePrintDocument,
     close: () => dialog.close(),
   };

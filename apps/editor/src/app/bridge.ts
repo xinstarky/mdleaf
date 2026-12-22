@@ -1,3 +1,4 @@
+import type { PrintSettings } from '../editor/print-settings.js';
 import { t } from '../shared/i18n.js';
 
 type Invoke = <T = unknown>(command: string, args?: Record<string, unknown>) => Promise<T>;
@@ -363,15 +364,37 @@ export async function desktopListPrinters(): Promise<DesktopPrinterList> {
   return { printers, defaultPrinter };
 }
 
+function printSettingsArgs(settings: PrintSettings, headerTitle: string) {
+  return {
+    paperSize: settings.paperSize,
+    landscape: settings.orientation === 'landscape',
+    margins: settings.margins,
+    scale: settings.scale,
+    pagesPerSide: settings.pagesPerSide,
+    pageRanges: settings.pageRanges,
+    colorMode: settings.colorMode,
+    duplex: settings.duplex,
+    collate: settings.collate,
+    backgrounds: settings.backgrounds,
+    headerFooter: settings.headerFooter,
+    headerTitle,
+  };
+}
+
 /** 桌面端静默打印到指定打印机 */
 export async function desktopPrintToPrinter(
   printerName: string,
   copies: number,
-  landscape: boolean,
+  settings: PrintSettings,
+  headerTitle = '',
 ): Promise<void> {
   const call = invoke();
   if (call === null) throw new Error(t('当前不是桌面环境'));
-  await call('print_to_printer', { printerName, copies, landscape });
+  await call('print_to_printer', {
+    printerName,
+    copies,
+    settings: printSettingsArgs(settings, headerTitle),
+  });
 }
 
 /** 桌面端选择 PDF 保存位置 */
@@ -383,10 +406,17 @@ export async function desktopPickPdfPath(defaultName: string): Promise<string | 
 }
 
 /** 桌面端直接生成 PDF 并写入所选路径 */
-export async function desktopPrintToPdf(pdfPath: string, landscape: boolean): Promise<void> {
+export async function desktopPrintToPdf(
+  pdfPath: string,
+  settings: PrintSettings,
+  headerTitle = '',
+): Promise<void> {
   const call = invoke();
   if (call === null) throw new Error(t('当前不是桌面环境'));
-  await call('print_to_pdf', { pdfPath, landscape });
+  await call('print_to_pdf', {
+    pdfPath,
+    settings: printSettingsArgs(settings, headerTitle),
+  });
 }
 
 export async function desktopHtmlToPdf(html: string, pdfPath: string): Promise<void> {

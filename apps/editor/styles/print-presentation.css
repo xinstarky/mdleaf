@@ -255,7 +255,7 @@
 
 /* 应用内打印窗口 */
 .print-job-dialog {
-  width: min(460px, calc(100vw - 32px));
+  width: min(560px, calc(100vw - 32px));
 }
 
 .print-job-dialog h2 {
@@ -331,22 +331,36 @@
   cursor: not-allowed;
 }
 
-.print-job-option-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 14px;
+.print-job-section-title {
+  margin: 16px 0 10px;
+  color: var(--fg);
+  font-size: 12px;
+  font-weight: 650;
+  line-height: 1.4;
 }
 
-.print-job-option-label {
-  color: var(--fg-muted);
-  font-size: 12px;
-  font-weight: 550;
+.print-job-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 12px;
+}
+
+.print-job-grid .field {
+  margin-bottom: 10px;
+}
+
+.print-job-ranges {
+  grid-column: 1 / -1;
 }
 
 .print-job-orientation {
   flex-shrink: 0;
+}
+
+.print-job-direction-field .print-job-orientation {
+  align-self: flex-start;
+  align-items: center;
+  min-height: 34px;
 }
 
 .print-job-printer-row {
@@ -374,8 +388,38 @@
   margin-bottom: 4px;
 }
 
+.print-job-panel .print-job-grid .field {
+  margin-bottom: 10px;
+}
+
 .print-job-copies {
-  max-width: 120px;
+  max-width: none;
+}
+
+.print-job-checks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+  margin: 2px 0 2px;
+}
+
+.print-job-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--fg-muted);
+  font-size: 12px;
+  font-weight: 550;
+  line-height: 1.4;
+  cursor: pointer;
+}
+
+.print-job-check input {
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
 }
 
 .print-job-hint {
@@ -402,6 +446,12 @@
 
 .print-job-actions {
   margin-top: 14px;
+}
+
+@media (max-width: 480px) {
+  .print-job-grid {
+    grid-template-columns: 1fr;
+  }
 }
 
 /* 实际打印时才渲染的干净文档 */
@@ -588,6 +638,7 @@ body.presenting {
     color: #1d1b17;
     font-size: 11.5pt;
     line-height: 1.72;
+    zoom: var(--print-scale, 1);
   }
 
   #print-document * {

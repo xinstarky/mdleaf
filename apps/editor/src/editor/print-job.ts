@@ -1,7 +1,16 @@
 import { errorMessage } from '../shared/errors.js';
 import { t } from '../shared/i18n.js';
 import { toast } from '../ui/toast.js';
-import type { PrintOrientation } from './print-preview.js';
+import {
+  isColorMode,
+  isDuplex,
+  isMarginPreset,
+  isPaperSize,
+  normalizePageRanges,
+  PAGES_PER_SIDE_OPTIONS,
+  type PrintSettings,
+  paperSummary,
+} from './print-settings.js';
 
 type PrintJobMode = 'printer' | 'pdf';
 
@@ -25,16 +34,26 @@ export interface PrintJobOptions {
   printerSelect: HTMLSelectElement;
   refreshButton: HTMLButtonElement;
   copiesInput: HTMLInputElement;
+  collationSelect: HTMLSelectElement;
+  duplexSelect: HTMLSelectElement;
+  paperSelect: HTMLSelectElement;
+  marginSelect: HTMLSelectElement;
+  scaleSelect: HTMLSelectElement;
+  pagesPerSideSelect: HTMLSelectElement;
+  colorSelect: HTMLSelectElement;
+  pageRangesInput: HTMLInputElement;
+  backgroundsInput: HTMLInputElement;
+  headerFooterInput: HTMLInputElement;
   emptyHint: HTMLElement;
   errorMessageEl: HTMLElement;
   getFileName: () => string;
-  getOrientation: () => PrintOrientation;
-  setOrientation: (orientation: PrintOrientation) => void;
+  getSettings: () => PrintSettings;
+  updateSettings: (patch: Partial<PrintSettings>) => void;
   listPrinters: () => Promise<PrinterList>;
   beforeJob: () => () => void;
-  printToPrinter: (printerName: string, copies: number, landscape: boolean) => Promise<void>;
+  printToPrinter: (printerName: string, copies: number, settings: PrintSettings) => Promise<void>;
   pickPdfPath: (defaultName: string) => Promise<string | null>;
-  printToPdf: (pdfPath: string, landscape: boolean) => Promise<void>;
+  printToPdf: (pdfPath: string, settings: PrintSettings) => Promise<void>;
   onDone?: () => void;
 }
 
@@ -57,7 +76,7 @@ function baseName(path: string): string {
   return last === undefined || last === '' ? path : last;
 }
 
-/** 应用内打印窗口：选择打印机与份数静默打印，或保存为 PDF，不经过系统/浏览器打印窗口 */
+/** 应用内打印窗口：打印机/PDF、份数、纸张、页边距、缩放、页码范围与高级打印选项 */
 export function createPrintJob(options: PrintJobOptions): PrintJob {
   const {
     dialog,
@@ -74,6 +93,16 @@ export function createPrintJob(options: PrintJobOptions): PrintJob {
     printerSelect,
     refreshButton,
     copiesInput,
+    collationSelect,
+    duplexSelect,
+    paperSelect,
+    marginSelect,
+    scaleSelect,
+    pagesPerSideSelect,
+    colorSelect,
+    pageRangesInput,
+    backgroundsInput,
+    headerFooterInput,
     emptyHint,
     errorMessageEl,
   } = options;
@@ -91,14 +120,34 @@ export function createPrintJob(options: PrintJobOptions): PrintJob {
     errorMessageEl.textContent = message ?? '';
   }
 
-  function syncOrientation(): void {
-    const landscape = options.getOrientation() === 'landscape';
-    paperLabel.textContent = t(landscape ? 'A4 · 横向' : 'A4 · 纵向');
+  function parsedCopies(): number {
+    const parsed = Number.parseInt(copiesInput.value, 10);
+    return Number.isFinite(parsed) ? parsed : 1;
+  }
+
+  function syncPaperSummary(): void {
+    const settings = options.getSettings();
+    paperLabel.textContent = paperSummary(settings);
     for (const button of orientationButtons) {
-      const active = button.dataset.printJobOrientation === (landscape ? 'landscape' : 'portrait');
+      const active = button.dataset.printJobOrientation === settings.orientation;
       button.classList.toggle('is-active', active);
       button.setAttribute('aria-pressed', String(active));
     }
+  }
+
+  function populateControlsFromSettings(): void {
+    const settings = options.getSettings();
+    paperSelect.value = settings.paperSize;
+    marginSelect.value = settings.margins;
+    scaleSelect.value = String(settings.scale);
+    pagesPerSideSelect.value = String(settings.pagesPerSide);
+    colorSelect.value = settings.colorMode;
+    duplexSelect.value = settings.duplex;
+    collationSelect.value = settings.collate ? 'collated' : 'uncollated';
+    pageRangesInput.value = settings.pageRanges;
+    backgroundsInput.checked = settings.backgrounds;
+    headerFooterInput.checked = settings.headerFooter;
+    syncPaperSummary();
   }
 
   function applyControls(): void {
@@ -106,7 +155,8 @@ export function createPrintJob(options: PrintJobOptions): PrintJob {
       const active = button.dataset.printJobMode === mode;
       button.classList.toggle('is-active', active);
       button.setAttribute('aria-selected', String(active));
-      button.disabled = busy || loading || (!hasPrinters && button.dataset.printJobMode === 'printer');
+      button.disabled =
+        busy || loading || (!hasPrinters && button.dataset.printJobMode === 'printer');
     }
     for (const panel of panels) {
       panel.hidden = panel.dataset.printJobPanel !== mode;
@@ -121,6 +171,16 @@ export function createPrintJob(options: PrintJobOptions): PrintJob {
     printerSelect.disabled = busy || loading;
     refreshButton.disabled = busy || loading;
     copiesInput.disabled = busy || loading;
+    collationSelect.disabled = busy || loading || parsedCopies() <= 1;
+    duplexSelect.disabled = busy || loading;
+    paperSelect.disabled = busy || loading;
+    marginSelect.disabled = busy || loading;
+    scaleSelect.disabled = busy || loading;
+    pagesPerSideSelect.disabled = busy || loading;
+    colorSelect.disabled = busy || loading;
+    pageRangesInput.disabled = busy || loading;
+    backgroundsInput.disabled = busy || loading;
+    headerFooterInput.disabled = busy || loading;
   }
 
   function setMode(next: PrintJobMode, remember = false): void {
@@ -133,6 +193,44 @@ export function createPrintJob(options: PrintJobOptions): PrintJob {
     busy = next;
     if (next && label !== undefined) busyLabel = label;
     applyControls();
+  }
+
+  type CollectResult = { ok: true; settings: PrintSettings } | { ok: false; message: string };
+
+  function collectSettings(): CollectResult {
+    const current = options.getSettings();
+    const ranges = normalizePageRanges(pageRangesInput.value);
+    if (!ranges.ok) return ranges;
+    const scaleRaw = Number(scaleSelect.value);
+    const pagesPerSideRaw = Number(pagesPerSideSelect.value);
+    const settings: PrintSettings = {
+      ...current,
+      paperSize: isPaperSize(paperSelect.value) ? paperSelect.value : current.paperSize,
+      margins: isMarginPreset(marginSelect.value) ? marginSelect.value : current.margins,
+      scale: Number.isFinite(scaleRaw)
+        ? Math.min(200, Math.max(10, Math.round(scaleRaw)))
+        : current.scale,
+      pagesPerSide: PAGES_PER_SIDE_OPTIONS.includes(pagesPerSideRaw)
+        ? pagesPerSideRaw
+        : current.pagesPerSide,
+      pageRanges: ranges.value,
+      colorMode: isColorMode(colorSelect.value) ? colorSelect.value : current.colorMode,
+      duplex: isDuplex(duplexSelect.value) ? duplexSelect.value : current.duplex,
+      collate: collationSelect.value !== 'uncollated',
+      backgrounds: backgroundsInput.checked,
+      headerFooter: headerFooterInput.checked,
+    };
+    options.updateSettings(settings);
+    pageRangesInput.value = ranges.value;
+    syncPaperSummary();
+    return { ok: true, settings };
+  }
+
+  function applySettingsFromControls(): void {
+    if (busy || loading) return;
+    setError(null);
+    const collected = collectSettings();
+    if (!collected.ok) setError(collected.message);
   }
 
   async function loadPrinters(initial: boolean): Promise<void> {
@@ -184,7 +282,7 @@ export function createPrintJob(options: PrintJobOptions): PrintJob {
     setError(null);
     documentLabel.textContent = t(options.getFileName());
     copiesInput.value = String(rememberedCopies);
-    syncOrientation();
+    populateControlsFromSettings();
     mode = lastMode === 'pdf' ? 'pdf' : 'printer';
     const placeholder = document.createElement('option');
     placeholder.value = '';
@@ -195,11 +293,7 @@ export function createPrintJob(options: PrintJobOptions): PrintJob {
     if (!dialog.open) dialog.showModal();
     submitButton.focus();
     await loadPrinters(true);
-    const nextMode: PrintJobMode = !hasPrinters
-      ? 'pdf'
-      : lastMode === 'pdf'
-        ? 'pdf'
-        : 'printer';
+    const nextMode: PrintJobMode = !hasPrinters ? 'pdf' : lastMode === 'pdf' ? 'pdf' : 'printer';
     setMode(nextMode);
     submitButton.focus();
   }
@@ -209,16 +303,14 @@ export function createPrintJob(options: PrintJobOptions): PrintJob {
     options.onDone?.();
   }
 
-  async function runPrinterJob(): Promise<void> {
+  async function runPrinterJob(settings: PrintSettings): Promise<void> {
     const printerName = printerSelect.value.trim();
     if (printerName === '') {
       setError(t('未选择打印机'));
       return;
     }
-    const parsed = Number.parseInt(copiesInput.value, 10);
-    const copies = Math.min(99, Math.max(1, Number.isFinite(parsed) ? parsed : 1));
+    const copies = Math.min(99, Math.max(1, parsedCopies()));
     copiesInput.value = String(copies);
-    const landscape = options.getOrientation() === 'landscape';
     rememberedPrinter = printerName;
     rememberedCopies = copies;
     lastMode = 'printer';
@@ -226,7 +318,7 @@ export function createPrintJob(options: PrintJobOptions): PrintJob {
     setBusy(true, '正在打印…');
     const cleanup = options.beforeJob();
     try {
-      await options.printToPrinter(printerName, copies, landscape);
+      await options.printToPrinter(printerName, copies, settings);
       cleanup();
       setBusy(false);
       finish();
@@ -238,8 +330,7 @@ export function createPrintJob(options: PrintJobOptions): PrintJob {
     }
   }
 
-  async function runPdfJob(): Promise<void> {
-    const landscape = options.getOrientation() === 'landscape';
+  async function runPdfJob(settings: PrintSettings): Promise<void> {
     lastMode = 'pdf';
     setError(null);
     let pdfPath: string | null = null;
@@ -253,7 +344,7 @@ export function createPrintJob(options: PrintJobOptions): PrintJob {
     setBusy(true, '正在生成 PDF…');
     const cleanup = options.beforeJob();
     try {
-      await options.printToPdf(pdfPath, landscape);
+      await options.printToPdf(pdfPath, settings);
       cleanup();
       setBusy(false);
       finish();
@@ -272,10 +363,17 @@ export function createPrintJob(options: PrintJobOptions): PrintJob {
   form.addEventListener('submit', (event) => {
     event.preventDefault();
     if (busy || loading) return;
+    const collected = collectSettings();
+    if (!collected.ok) {
+      setError(collected.message);
+      pageRangesInput.focus();
+      return;
+    }
+    setError(null);
     if (mode === 'printer') {
-      void runPrinterJob();
+      void runPrinterJob(collected.settings);
     } else {
-      void runPdfJob();
+      void runPdfJob(collected.settings);
     }
   });
 
@@ -295,10 +393,29 @@ export function createPrintJob(options: PrintJobOptions): PrintJob {
       if (busy || loading) return;
       const value = button.dataset.printJobOrientation;
       if (value !== 'portrait' && value !== 'landscape') return;
-      options.setOrientation(value);
-      syncOrientation();
+      setError(null);
+      options.updateSettings({ orientation: value });
+      syncPaperSummary();
     });
   }
+
+  for (const control of [
+    paperSelect,
+    marginSelect,
+    scaleSelect,
+    pagesPerSideSelect,
+    colorSelect,
+    duplexSelect,
+    collationSelect,
+    pageRangesInput,
+    backgroundsInput,
+    headerFooterInput,
+  ]) {
+    control.addEventListener('change', applySettingsFromControls);
+  }
+  copiesInput.addEventListener('input', () => {
+    if (!busy && !loading) applyControls();
+  });
 
   refreshButton.addEventListener('click', () => {
     if (busy || loading) return;

@@ -166,6 +166,53 @@ describe('print-preview', () => {
     expect(close).toHaveBeenCalledTimes(1);
   });
 
+  it('纸张大小、页边距与缩放同步到元信息、@page 规则与打印副本', async () => {
+    const { printPreview, sheet, meta, printDocument } = setup();
+    await printPreview.open();
+
+    printPreview.updateSettings({
+      paperSize: 'a3',
+      orientation: 'landscape',
+      margins: 'wide',
+      scale: 80,
+    });
+
+    expect(printPreview.getSettings()).toMatchObject({
+      paperSize: 'a3',
+      orientation: 'landscape',
+      margins: 'wide',
+      scale: 80,
+    });
+    expect(sheet.dataset.paper).toBe('a3');
+    expect(sheet.dataset.orientation).toBe('landscape');
+    expect(sheet.dataset.margins).toBe('wide');
+    expect(meta.textContent).toBe('A3 · 横向 · 80%');
+    expect(document.getElementById('print-page-style')?.textContent).toBe(
+      '@page { size: A3 landscape; margin: 25mm 25mm 25mm 25mm; }',
+    );
+
+    const desktopCleanup = printPreview.preparePrintDocument();
+    expect(printDocument.dataset.paper).toBe('a3');
+    expect(printDocument.dataset.margins).toBe('wide');
+    expect(printDocument.style.getPropertyValue('--print-scale')).toBe('');
+    desktopCleanup();
+
+    const browserCleanup = printPreview.preparePrintDocument({ cssScale: true });
+    expect(printDocument.style.getPropertyValue('--print-scale')).toBe('0.8');
+    browserCleanup();
+    expect(printDocument.style.getPropertyValue('--print-scale')).toBe('');
+    expect(printDocument.hasAttribute('data-paper')).toBe(false);
+    expect(printDocument.hasAttribute('data-margins')).toBe(false);
+  });
+
+  it('updateSettings 返回副本，不暴露内部状态', async () => {
+    const { printPreview } = setup();
+    await printPreview.open();
+    const snapshot = printPreview.getSettings();
+    snapshot.paperSize = 'legal';
+    expect(printPreview.getSettings().paperSize).toBe('a4');
+  });
+
   it('打印期间禁用自定义主题 CSS，afterprint 后恢复', async () => {
     window.print = vi.fn();
     const customTheme = document.createElement('style');
