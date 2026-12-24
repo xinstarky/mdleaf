@@ -4,9 +4,9 @@
   width: min(440px, calc(100vw - 32px));
   max-width: calc(100vw - 32px);
   max-height: calc(100dvh - 32px);
-  padding: 22px;
-  border: 1px solid var(--line-strong);
-  border-radius: 14px;
+  padding: 20px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
   background: var(--surface);
   color: var(--fg);
   box-shadow: var(--shadow-lg);
@@ -16,26 +16,23 @@
 }
 
 .dialog[open] {
-  animation: dialog-in 0.16s ease;
+  animation: dialog-in 0.13s ease-out;
 }
 
 @keyframes dialog-in {
   from {
     opacity: 0;
-    transform: translateY(6px) scale(0.985);
   }
   to {
     opacity: 1;
-    transform: none;
   }
 }
 
 .dialog h2 {
   margin: 0 0 14px;
-  font-size: 16px;
+  font-size: 15.5px;
   font-weight: 650;
   line-height: 1.35;
-  letter-spacing: -0.005em;
 }
 
 .dialog-head {
@@ -112,7 +109,7 @@
 .field textarea:focus {
   border-color: var(--accent);
   background: var(--surface);
-  box-shadow: 0 0 0 3px var(--accent-soft);
+  box-shadow: 0 0 0 2px var(--accent-soft);
 }
 
 .field select {
@@ -177,7 +174,7 @@
   margin: 0 0 2px;
   padding: 3px;
   border: 1px solid var(--line);
-  border-radius: 999px;
+  border-radius: 7px;
   background: var(--surface-2);
   font-size: 12.5px;
 }
@@ -187,8 +184,8 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 4px 12px;
-  border-radius: 999px;
+  padding: 4px 11px;
+  border-radius: 5px;
   color: var(--fg-muted);
   cursor: pointer;
   transition: background 0.12s ease, color 0.12s ease;
@@ -201,8 +198,9 @@
 }
 
 .translate-scope-option:has(input:checked) {
-  background: var(--accent-soft);
+  background: var(--surface);
   color: var(--fg);
+  box-shadow: var(--shadow-sm);
   font-weight: 550;
 }
 
@@ -562,7 +560,7 @@ input[type="checkbox"]:focus-visible {
 .csv-input:focus {
   border-color: var(--accent);
   background: var(--surface);
-  box-shadow: 0 0 0 3px var(--accent-soft);
+  box-shadow: 0 0 0 2px var(--accent-soft);
 }
 
 .csv-option {
@@ -701,7 +699,6 @@ input[type="checkbox"]:focus-visible {
 .history-item.active {
   border-color: color-mix(in srgb, var(--accent) 35%, transparent);
   background: var(--accent-soft);
-  box-shadow: inset 2px 0 0 var(--accent);
 }
 
 .history-item:focus-visible {
@@ -726,7 +723,7 @@ input[type="checkbox"]:focus-visible {
 
 .history-item-kind {
   padding: 1px 6px;
-  border-radius: 999px;
+  border-radius: 5px;
   background: var(--surface);
   color: var(--fg-muted);
   font-weight: 550;
@@ -878,7 +875,7 @@ input[type="checkbox"]:focus-visible {
   gap: 5px;
   padding: 1px 8px;
   border: 1px solid color-mix(in srgb, var(--warning) 32%, var(--line));
-  border-radius: 999px;
+  border-radius: 5px;
   background: color-mix(in srgb, var(--warning) 10%, var(--surface));
   color: var(--warning);
   font-size: 11px;
@@ -1167,7 +1164,7 @@ kbd {
   max-width: calc(100vw - 24px);
   padding: 7px 12px;
   border: 1px solid var(--line);
-  border-radius: 999px;
+  border-radius: 9px;
   background: var(--surface);
   color: var(--fg);
   box-shadow: var(--shadow-md);
@@ -1218,7 +1215,7 @@ body:has(.ai-chat-panel:not([hidden])) .toasts {
   max-width: min(380px, calc(100vw - 32px));
   padding: 9px 13px;
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: 9px;
   background: var(--surface);
   box-shadow: var(--shadow-md);
   color: var(--fg);
@@ -1264,8 +1261,7 @@ body:has(.ai-chat-panel:not([hidden])) .toasts {
   position: fixed;
   inset: calc(var(--titlebar-h) + var(--appbar-h)) 0 var(--statusbar-h);
   z-index: 35;
-  background: rgba(15, 17, 21, 0.28);
-  backdrop-filter: blur(1px);
+  background: rgba(22, 26, 22, 0.3);
 }
 
 /* ============ 图片灯箱 ============ */

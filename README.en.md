@@ -2,7 +2,7 @@
 
 [中文](README.md) · English
 
-Current version: **v1.0.9** · See [CHANGELOG.md](CHANGELOG.md) for the changelog.
+Current version: **v1.0.10** · See [CHANGELOG.md](CHANGELOG.md) for the changelog.
 
 Mdleaf is a local-first Markdown toolchain, open source under the MIT License:
 
@@ -96,7 +96,7 @@ With a single input, `--out` is treated as a filename; with multiple inputs, it 
 - **Presentation and read-aloud**: presentation mode paginates by thematic breaks (falling back to H1/H2 when there are none) and runs full screen. Read-aloud (TTS) uses the local Web Speech API to read the selection or the whole document.
 - **Folder workspaces (desktop)**: remembers the last workspace, lets you browse the folder tree and create, rename, delete, or drag-move Markdown files, detects external changes and reloads automatically, and supports search by regex, whole word, or filename filter as well as batch replace.
 - **Desktop integration**: a system tray, optional close-to-tray, always on top, single-instance focus, file associations (`.md` / `.markdown` / `.mdx`), and a portable data directory (`mdleaf-data/`).
-- **Themes and custom CSS**: ten built-in themes (Light, Dark, Paper, Sage, Midnight, Mocha, Sakura, Sea Salt, Dusk, Forest) plus Follow system, along with typography settings. Custom CSS can be imported (with `@import`, external `url()`, and similar constructs removed before applying).
+- **Themes and custom CSS**: the default interface pairs a warm paper-toned background with a muted leaf-green accent and restrained borders and shadows. Includes ten built-in themes (Light, Dark, Paper, Sage, Midnight, Mocha, Sakura, Sea Salt, Dusk, Forest) plus Follow system, increased-contrast support, and typography settings. Custom CSS can be imported (with `@import`, external `url()`, and similar constructs removed before applying).
 - **Remote-content protection**: by default, the main preview, translated preview, presentation mode, history, translation/AI dialogs, and AI Q&A remove resources using `http://`, `https://`, or protocol-relative URLs before inserting them into the DOM; you can turn this off under Settings → Security. The desktop CSP additionally blocks plaintext HTTP remote images. Application-level protection and the desktop CSP are two independent layers: after application-level protection is turned off, the desktop app still blocks plaintext `http://` remote images but allows `https://` remote images; exported files always keep the original remote image URLs (see [PRIVACY.md](PRIVACY.md)).
 - **Optional updates**: enabled only when the build sets `MDLEAF_UPDATE_API_URL`. The app checks at startup and at most once every 24 hours (it only reads version information and never downloads or installs automatically); the manifest must carry an offline ECDSA P-256 signature verified with the embedded public key. When a new version is found, a banner appears, and Settings → Updates shows the release notes with a manual download option. After SHA-256 verification, the installer or portable build is installed or replaced and the app restarts. You can also skip a version or check manually.
 

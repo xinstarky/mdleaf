@@ -7,7 +7,7 @@
   align-items: center;
   gap: 4px;
   padding-left: 8px;
-  background: linear-gradient(180deg, color-mix(in srgb, var(--surface) 97%, var(--bg)), var(--surface));
+  background: var(--surface);
   border-bottom: 1px solid var(--line);
   user-select: none;
   -webkit-user-select: none;
@@ -18,8 +18,7 @@
   align-items: center;
   gap: 7px;
   flex: 0 0 auto;
-  padding-right: 10px;
-  border-right: 1px solid var(--line);
+  padding-right: 6px;
 }
 
 .titlebar-brand .brand-mark {
@@ -33,10 +32,9 @@
 }
 
 .titlebar-name {
-  color: var(--fg-muted);
+  color: var(--fg);
   font-size: 12.5px;
-  font-weight: 650;
-  letter-spacing: 0.01em;
+  font-weight: 600;
   cursor: default;
 }
 
@@ -82,7 +80,7 @@
   height: 26px;
   padding: 0 9px;
   border: 0;
-  border-radius: 6px;
+  border-radius: 5px;
   background: transparent;
   color: var(--fg-muted);
   font-size: 12.5px;
@@ -99,12 +97,12 @@
 .menu-popover {
   top: calc(100% + 7px);
   left: 0;
-  min-width: 236px;
+  min-width: 232px;
   max-height: calc(100dvh - 64px);
   overflow-y: auto;
   overscroll-behavior: contain;
   padding: 5px;
-  border-radius: 11px;
+  border-radius: 9px;
   z-index: 70;
 }
 
@@ -127,7 +125,8 @@
 }
 
 .menu-sub-trigger[aria-expanded="true"] {
-  background: var(--accent-soft);
+  background: var(--surface-2);
+  color: var(--fg);
   outline: none;
 }
 
@@ -155,12 +154,9 @@
 
 .menu-row:hover,
 .menu-row:focus-visible {
-  background: var(--accent-soft);
+  background: var(--surface-2);
+  color: var(--fg);
   outline: none;
-}
-
-.menu-row:focus-visible {
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 35%, transparent);
 }
 
 .menu-label {
@@ -169,8 +165,8 @@
 
 .menu-accel {
   color: var(--fg-subtle);
-  font-size: 10.5px;
-  letter-spacing: 0.015em;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
 }
 
 .menu-check {
@@ -252,10 +248,10 @@ body:not([data-desktop="true"]) .desktop-only {
   flex: 0 0 auto;
   display: flex;
   align-items: flex-end;
-  gap: 3px;
+  gap: 2px;
   min-height: var(--tabbar-h);
-  padding: 5px 12px 0;
-  background: var(--surface-2);
+  padding: 4px 10px 0;
+  background: var(--bg);
   border-bottom: 1px solid var(--line);
   overflow-x: auto;
   overflow-y: hidden;
@@ -278,18 +274,22 @@ body:not([data-desktop="true"]) .desktop-only {
   max-width: 220px;
   min-width: 108px;
   height: 29px;
-  padding: 0 4px 0 12px;
-  border: 1px solid var(--line);
+  padding: 0 4px 0 11px;
+  border: 1px solid transparent;
   border-bottom: none;
-  border-radius: 8px 8px 0 0;
+  border-radius: 6px 6px 0 0;
   color: var(--fg-muted);
   background: transparent;
+}
+
+.tab:hover:not(.active) {
+  background: color-mix(in srgb, var(--surface) 65%, transparent);
 }
 
 .tab.active {
   color: var(--fg);
   background: var(--surface);
-  border-color: var(--line-strong);
+  border-color: var(--line);
 }
 
 .tab-main {
@@ -345,12 +345,12 @@ body:not([data-desktop="true"]) .desktop-only {
 
 .tab-new {
   flex: 0 0 auto;
-  width: 26px;
-  height: 26px;
+  width: 25px;
+  height: 25px;
   margin-bottom: 2px;
   padding: 0;
-  border: 1px dashed var(--line-strong);
-  border-radius: 7px;
+  border: 1px solid transparent;
+  border-radius: 6px;
   background: transparent;
   color: var(--fg-muted);
   font-size: 16px;
@@ -360,8 +360,8 @@ body:not([data-desktop="true"]) .desktop-only {
 
 .tab-new:hover {
   color: var(--fg);
-  border-color: var(--accent);
-  background: var(--surface);
+  border-color: transparent;
+  background: var(--surface-2);
 }
 
 /* ============ 表格编辑器 ============ */
@@ -372,8 +372,8 @@ body:not([data-desktop="true"]) .desktop-only {
   max-height: min(86vh, 760px);
   padding: 0;
   overflow: hidden;
-  border-color: var(--line-strong);
-  border-radius: 16px;
+  border-color: var(--line);
+  border-radius: 12px;
 }
 
 .table-dialog .table-editor {
@@ -666,13 +666,13 @@ body:not([data-desktop="true"]) .desktop-only {
 /* ============ 命令面板 ============ */
 /* 提高优先级，避免后面的通用 .dialog 规则覆盖宽度、内边距与边框 */
 .dialog.command-dialog {
-  width: min(640px, calc(100vw - 32px));
+  width: min(620px, calc(100vw - 32px));
   max-width: calc(100vw - 32px);
   max-height: calc(100dvh - 32px);
   padding: 0;
   overflow: hidden;
-  border: 1px solid var(--line-strong);
-  border-radius: 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
   background: var(--surface);
   color: var(--fg);
   box-shadow: var(--shadow-lg);
@@ -738,13 +738,13 @@ body:not([data-desktop="true"]) .desktop-only {
 }
 
 .command-row[aria-selected="true"] {
-  background: var(--accent-soft);
+  background: var(--surface-2);
   color: var(--fg);
-  box-shadow: inset 2px 0 0 var(--accent);
+  font-weight: 500;
 }
 
 .command-row[aria-selected="true"]:hover {
-  background: color-mix(in srgb, var(--accent) 15%, transparent);
+  background: var(--surface-3);
 }
 
 .command-row:focus-visible {
@@ -789,12 +789,11 @@ html[data-focus="on"] .shell {
   z-index: 95;
   padding: 7px 13px;
   border: 1px solid var(--line-strong);
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--surface) 92%, transparent);
+  border-radius: 8px;
+  background: var(--surface);
   color: var(--fg-muted);
   font-size: 12px;
   box-shadow: var(--shadow-md);
-  backdrop-filter: blur(10px);
 }
 
 .focus-exit:hover {

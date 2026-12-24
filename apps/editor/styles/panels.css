@@ -7,12 +7,12 @@
   max-height: calc(100vh - 16px);
   padding: 5px;
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: 10px;
   background: var(--surface);
-  box-shadow: var(--shadow-lg);
+  box-shadow: var(--shadow-md);
   overflow-y: auto;
   overscroll-behavior: contain;
-  animation: context-menu-in 0.12s ease;
+  animation: context-menu-in 0.12s ease-out;
 }
 
 @keyframes context-menu-in {
@@ -45,7 +45,7 @@
 
 .context-menu-item:hover:not(:disabled),
 .context-menu-item:focus-visible {
-  background: var(--accent-soft);
+  background: var(--surface-2);
   outline: none;
 }
 
@@ -294,12 +294,8 @@
   gap: 10px;
   margin-bottom: 12px;
   padding: 14px 16px;
-  border-radius: 12px;
-  background: linear-gradient(
-    135deg,
-    color-mix(in srgb, var(--surface-2) 82%, var(--surface)),
-    var(--surface-2)
-  );
+  border-radius: 10px;
+  background: var(--surface-2);
   transition: border-color 0.15s ease, background 0.15s ease;
 }
 
@@ -337,9 +333,9 @@
   align-items: center;
   gap: 6px;
   margin: 0;
-  padding: 2px 10px;
+  padding: 2px 8px;
   border: 1px solid var(--line);
-  border-radius: 999px;
+  border-radius: 5px;
   background: var(--surface);
   color: var(--fg-muted);
   font-size: 12px;
@@ -368,7 +364,6 @@
 
 .update-status-pill[data-state="available"]::before {
   background: var(--accent);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent);
 }
 
 .update-status-pill[data-state="error"] {
@@ -393,7 +388,7 @@
   margin-top: 12px;
   padding: 12px 14px;
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: 8px;
   background: var(--surface-2);
   transition: background 0.12s ease, border-color 0.12s ease;
 }
@@ -456,7 +451,7 @@
   margin-top: 12px;
   padding: 12px 14px;
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: 8px;
   background: var(--surface-2);
 }
 
@@ -487,7 +482,7 @@
   margin-top: 16px;
   overflow: hidden;
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: 8px;
   background: var(--surface-2);
 }
 
@@ -591,10 +586,10 @@
   align-self: flex-start;
   gap: 2px;
   margin: 8px 12px 0;
-  padding: 3px;
+  padding: 2px;
   border: 1px solid var(--line);
-  border-radius: 9px;
-  background: var(--surface);
+  border-radius: 7px;
+  background: var(--surface-2);
 }
 
 .ai-view-tab {
@@ -621,10 +616,10 @@
 }
 
 .ai-view-tab.active {
-  background: var(--accent-soft);
-  color: var(--accent);
+  background: var(--surface);
+  color: var(--fg);
   font-weight: 600;
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 28%, transparent);
+  box-shadow: var(--shadow-sm);
 }
 
 .ai-diff {
@@ -691,11 +686,11 @@
 }
 
 .diff-line.diff-add {
-  background: rgba(34, 197, 94, 0.14);
+  background: color-mix(in srgb, var(--success) 14%, transparent);
 }
 
 .diff-line.diff-del {
-  background: rgba(239, 68, 68, 0.13);
+  background: color-mix(in srgb, var(--danger) 13%, transparent);
 }
 
 .diff-sign {
@@ -712,13 +707,13 @@
 
 .diff-seg.diff-add {
   border-radius: 2px;
-  background: rgba(34, 197, 94, 0.32);
+  background: color-mix(in srgb, var(--success) 28%, transparent);
   text-decoration: underline;
 }
 
 .diff-seg.diff-del {
   border-radius: 2px;
-  background: rgba(239, 68, 68, 0.3);
+  background: color-mix(in srgb, var(--danger) 26%, transparent);
   text-decoration: line-through;
 }
 
@@ -735,13 +730,10 @@
   flex-direction: column;
   min-height: 0;
   background: var(--surface);
-  border: 1px solid var(--line);
-  border-right: 0;
-  border-radius: 14px 0 0 14px;
-  box-shadow:
-    -10px 0 30px color-mix(in srgb, #000 13%, transparent),
-    -2px 0 6px color-mix(in srgb, #000 6%, transparent);
-  animation: ai-chat-panel-in 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+  border: 0;
+  border-left: 1px solid var(--line-strong);
+  box-shadow: -8px 0 24px rgba(20, 26, 20, 0.08);
+  animation: ai-chat-panel-in 0.18s ease-out;
 }
 
 .ai-chat-panel[hidden] {
@@ -815,12 +807,7 @@ body.ai-chat-resizing * {
   gap: 10px;
   padding: 12px 12px 11px 16px;
   border-bottom: 1px solid var(--line);
-  border-radius: 14px 0 0 0;
-  background: linear-gradient(
-    180deg,
-    color-mix(in srgb, var(--surface-2) 72%, var(--surface)),
-    var(--surface)
-  );
+  background: var(--surface);
 }
 
 .ai-chat-head-title {
@@ -1007,13 +994,8 @@ body.ai-chat-resizing * {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 46px;
-  height: 46px;
-  margin-bottom: 4px;
-  border: 1px solid var(--line);
-  border-radius: 14px;
-  background: var(--accent-soft);
-  color: var(--accent);
+  margin-bottom: 2px;
+  color: var(--fg-muted);
 }
 
 .ai-chat-empty-icon .icon {
@@ -1052,10 +1034,10 @@ body.ai-chat-resizing * {
 }
 
 .ai-chat-suggestion {
-  padding: 8px 12px;
+  padding: 8px 11px;
   border: 1px solid var(--line);
-  border-radius: 10px;
-  background: var(--surface-2);
+  border-radius: 7px;
+  background: var(--surface);
   color: var(--fg);
   font-size: 12.5px;
   line-height: 1.45;
@@ -1068,8 +1050,8 @@ body.ai-chat-resizing * {
 }
 
 .ai-chat-suggestion:hover {
-  border-color: color-mix(in srgb, var(--accent) 45%, var(--line));
-  background: var(--accent-soft);
+  border-color: var(--line-strong);
+  background: var(--surface-2);
   color: var(--fg);
 }
 
@@ -1090,11 +1072,10 @@ body.ai-chat-resizing * {
   height: 32px;
   padding: 0;
   border: 1px solid var(--line-strong);
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--surface) 94%, transparent);
+  border-radius: 8px;
+  background: var(--surface);
   color: var(--fg-muted);
   box-shadow: var(--shadow-md);
-  backdrop-filter: blur(8px);
   cursor: pointer;
   transition:
     color 0.12s ease,
@@ -1474,12 +1455,7 @@ body.ai-chat-resizing * {
   gap: 8px;
   padding: 10px 12px 12px;
   border-top: 1px solid var(--line);
-  border-radius: 0 0 0 14px;
-  background: linear-gradient(
-    180deg,
-    var(--surface),
-    color-mix(in srgb, var(--surface-2) 55%, var(--surface))
-  );
+  background: var(--surface);
 }
 
 .ai-chat-input {
@@ -1497,7 +1473,7 @@ body.ai-chat-resizing * {
 
 .ai-chat-input:focus-visible {
   border-color: var(--accent);
-  box-shadow: 0 0 0 3px var(--accent-soft);
+  box-shadow: 0 0 0 2px var(--accent-soft);
   outline: none;
 }
 
@@ -1532,11 +1508,11 @@ body.ai-chat-resizing * {
 }
 
 html[data-focus="on"] .ai-chat-panel {
-  top: 52px;
+  top: 14px;
   right: 14px;
   bottom: 14px;
-  border-right: 1px solid var(--line);
-  border-radius: 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
 }
 
 html[data-focus="on"] .ai-chat-head {
@@ -1654,20 +1630,17 @@ html[data-focus="on"] .ai-chat-compose {
 /* ---------- 知识卡片 ---------- */
 .knowledge-card {
   flex: 0 0 auto;
-  margin: 0 6px;
-  padding: 8px 10px;
-  border: 1px solid var(--line);
-  border-radius: 9px;
-  background: var(--surface);
+  margin: 0;
+  padding: 10px 4px 4px;
+  border-top: 1px solid var(--line);
+  background: transparent;
 }
 
 .knowledge-card h3 {
   margin: 0 0 6px;
   color: var(--fg-subtle);
-  font-size: 10.5px;
-  font-weight: 650;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
+  font-size: 11px;
+  font-weight: 600;
 }
 
 .knowledge-body {
@@ -1697,8 +1670,8 @@ html[data-focus="on"] .ai-chat-compose {
   align-items: center;
   max-width: 100%;
   padding: 1px 7px;
-  border: 1px solid var(--line);
-  border-radius: 999px;
+  border: 1px solid transparent;
+  border-radius: 5px;
   background: var(--surface-2);
   color: var(--fg-muted);
   font-size: 11px;
@@ -1845,7 +1818,7 @@ a.wiki-link:hover {
   height: min(60vh, 460px);
   min-height: 220px;
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: 8px;
   background: var(--surface-2);
   overflow: auto;
   overscroll-behavior: contain;
