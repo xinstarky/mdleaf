@@ -3,6 +3,7 @@
  * 每个文档按 docKey（文件路径或标签页 id）保留最近若干条快照，供历史版本对话框预览与恢复。
  */
 
+import { pad2 } from '../shared/format.js';
 import { createIndexedDatabase } from '../shared/idb.js';
 import { isPathSameOrInside, normalizeFsPath, renamePathPrefix } from '../shared/paths.js';
 
@@ -89,10 +90,6 @@ export function historyKeyForTab(tab: { path: string | null; id: string }): stri
     if (normalized !== '' && normalized !== '/') return `file:${normalized}`;
   }
   return `tab:${tab.id}`;
-}
-
-function pad2(value: number): string {
-  return String(value).padStart(2, '0');
 }
 
 /** 本地时间 YYYY-MM-DD HH:mm:ss */

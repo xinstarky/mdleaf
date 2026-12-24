@@ -2,16 +2,12 @@ import { desktopOpen, desktopRead, inDesktop } from '../app/bridge.js';
 import { addRecent, type RecentFile, sampleDocument } from '../app/state.js';
 import type { DocTemplate } from '../editor/doc-templates.js';
 import { recentList } from '../shared/dom.js';
-import { errorMessage } from '../shared/errors.js';
+import { errorMessage, isAbortError } from '../shared/errors.js';
 import { t } from '../shared/i18n.js';
 import { toast } from '../ui/toast.js';
 import type { ExternalFileWatch } from './external-file-watch.js';
 import { renderRecentList } from './recent-view.js';
 import type { WorkspaceController } from './workspace.js';
-
-function isAbort(error: unknown): boolean {
-  return error instanceof Error && error.name === 'AbortError';
-}
 
 export function templateDocumentBaseName(title: string, templateName: string): string {
   const raw = title.trim() || templateName;
@@ -179,7 +175,7 @@ export function createWorkspaceFileFlow(deps: WorkspaceFileFlowDeps): WorkspaceF
         await openBrowserFile();
       }
     } catch (error) {
-      if (isAbort(error)) return;
+      if (isAbortError(error)) return;
       toast(t('打开失败：{error}', { error: errorMessage(error) }), 'error', 4200);
     }
   }

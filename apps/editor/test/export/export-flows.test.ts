@@ -1,11 +1,11 @@
 // @vitest-environment happy-dom
 import { describe, expect, it, vi } from 'vitest';
+import { bytesToBase64 } from '../../src/shared/encoding.js';
 import { installDomFixture } from '../dom-fixture.js';
 
 installDomFixture();
 
 const {
-  bytesToBase64,
   createExportFlows,
   normalizePathForCompare,
   siteImageMime,

@@ -74,7 +74,6 @@ describe('i18n', () => {
     setUiLanguage('en');
     expect(t('AI 写作助手')).toBe('AI Writing Assistant');
     expect(t('AI 润色')).toBe('AI Polish');
-    expect(t('翻译与 AI 服务')).toBe('Translation & AI');
     expect(
       t('{action} · {scope} · {count} 字符', { action: 'Polish', scope: 'Selection', count: 3 }),
     ).toBe('Polish · Selection · 3 characters');

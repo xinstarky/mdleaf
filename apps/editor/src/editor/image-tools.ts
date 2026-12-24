@@ -8,6 +8,7 @@ import {
   joinPath,
   nameOf,
 } from '../app/bridge.js';
+import { bytesToBase64 } from '../shared/encoding.js';
 import { errorMessage } from '../shared/errors.js';
 import { t } from '../shared/i18n.js';
 import { toast } from '../ui/toast.js';
@@ -173,15 +174,6 @@ export async function prepareImageForSave(file: File): Promise<PreparedImage> {
   }
 }
 
-function base64FromBytes(bytes: Uint8Array): string {
-  let binary = '';
-  const chunk = 0x8000;
-  for (let index = 0; index < bytes.length; index += chunk) {
-    binary += String.fromCharCode(...bytes.subarray(index, index + chunk));
-  }
-  return btoa(binary);
-}
-
 function readAsDataUrl(file: File): Promise<string> {
   return new Promise<string>((resolve, reject) => {
     const reader = new FileReader();
@@ -300,7 +292,7 @@ export function createImageTools(options: ImageToolsOptions): ImageTools {
     if (path === null) return null;
     try {
       const bytes = await desktopReadBinary(path);
-      return `data:${imageMime(path)};base64,${base64FromBytes(bytes)}`;
+      return `data:${imageMime(path)};base64,${bytesToBase64(bytes)}`;
     } catch {
       return null;
     }

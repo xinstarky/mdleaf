@@ -1,4 +1,5 @@
 import type { PrintSettings } from '../editor/print-settings.js';
+import type { KnowledgeEntry } from '../knowledge/knowledge.js';
 import { t } from '../shared/i18n.js';
 
 type Invoke = <T = unknown>(command: string, args?: Record<string, unknown>) => Promise<T>;
@@ -125,13 +126,6 @@ export async function desktopListWorkspaceDirs(root: string): Promise<string[]> 
   const listed = await call<unknown>('list_workspace_dirs', { root });
   if (!Array.isArray(listed)) return [];
   return listed.filter((entry): entry is string => typeof entry === 'string');
-}
-
-export interface KnowledgeEntry {
-  path: string;
-  title: string;
-  tags: string[];
-  links: string[];
 }
 
 export async function desktopWorkspaceKnowledge(root: string): Promise<KnowledgeEntry[]> {

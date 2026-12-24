@@ -5,6 +5,7 @@
  * - 自动检查每 24 小时最多一次，失败静默；手动检查返回结果供设置面板显示。
  */
 
+import { isAbortError } from '../shared/errors.js';
 import { isRecord } from '../shared/guards.js';
 import { readLocal, writeLocal } from '../shared/storage.js';
 import {
@@ -367,7 +368,7 @@ function loadPersisted(storage: UpdateStorage): PersistedUpdateState {
 
 function classifyError(error: unknown, timedOut: boolean): UpdateErrorCode {
   if (timedOut) return 'timeout';
-  if (error instanceof Error && error.name === 'AbortError') return 'timeout';
+  if (isAbortError(error)) return 'timeout';
   return 'network';
 }
 

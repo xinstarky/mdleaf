@@ -276,7 +276,6 @@ export const EN: Record<string, string> = {
   '撤销 / 重做': 'Undo / redo',
   打印预览: 'Print preview',
   'A4 · 纵向': 'A4 · Portrait',
-  'A4 · 横向': 'A4 · Landscape',
   纵向: 'Portrait',
   横向: 'Landscape',
   取消: 'Cancel',
@@ -300,12 +299,7 @@ export const EN: Record<string, string> = {
   '已发送到打印机：{printer}': 'Sent to printer: {printer}',
   '已保存 PDF：{name}': 'PDF saved: {name}',
   未选择打印机: 'No printer selected',
-  '不支持的纸张大小：{paper}': 'Unsupported paper size: {paper}',
-  '不支持的页边距：{margins}': 'Unsupported margins: {margins}',
-  '不支持的双面打印方式：{duplex}': 'Unsupported duplex mode: {duplex}',
   '页码范围格式无效，示例：1-3,5': 'Invalid page range. Example: 1-3,5',
-  '当前 WebView2 运行时不支持高级打印设置':
-    'The current WebView2 runtime does not support advanced print settings',
   多份排序: 'Copy ordering',
   逐份整理: 'Collated',
   逐页整理: 'Uncollated',
@@ -642,8 +636,6 @@ export const EN: Record<string, string> = {
   请先指定目标语言: 'Choose a target language first',
   请先在编辑器中选中要翻译的内容: 'Select some text in the editor first',
   '文档为空，没有可翻译的内容': 'The document is empty; there is nothing to translate',
-  '请先在设置中配置翻译服务（API 地址与模型）':
-    'Configure the translation service first (API address and model)',
   '请先在设置中配置翻译服务（API 地址、模型与目标语言）':
     'Configure the translation service first (API address, model, and target language)',
   打开设置: 'Open settings',
@@ -724,8 +716,6 @@ export const EN: Record<string, string> = {
   '已应用 AI 结果': 'AI result applied',
   '已在新标签页打开 AI 结果': 'Opened AI result in a new tab',
   '已复制 AI 结果': 'AI result copied',
-  '请先在设置中配置翻译 / AI 服务（API 地址与模型）':
-    'Configure the translation / AI service first (API address and model)',
   '{action} · {scope} · {count} 字符': '{action} · {scope} · {count} characters',
   '编辑区为空，没有可写作的内容': 'The editor is empty; there is nothing to write',
   没有可续写的上下文: 'No preceding context to continue from',
@@ -745,8 +735,6 @@ export const EN: Record<string, string> = {
   总结这篇文档的核心内容: 'Summarize the core content of this document',
   列出文档中的关键要点: 'List the key points in the document',
   '文档里有哪些结论或待办？': 'What conclusions or to-dos are in the document?',
-  '针对当前文档提问…（Enter 发送，Shift+Enter 换行）':
-    'Ask about the current document… (Enter to send, Shift+Enter for new line)',
   '针对当前文档提问…': 'Ask about the current document…',
   'Enter 发送 · Shift+Enter 换行': 'Enter to send · Shift+Enter for new line',
   回到底部: 'Back to bottom',
@@ -827,9 +815,6 @@ export const EN: Record<string, string> = {
   '测试中…': 'Testing…',
   '正在测试连接…': 'Testing connection…',
   '连接成功，翻译服务可用': 'Connected; the translation service is available',
-  '翻译与 AI 服务': 'Translation & AI',
-  '使用 OpenAI 兼容（Chat Completions）接口提供翻译与 AI 写作，支持主流服务商预设；仅在点击翻译、开启预览译文或执行 AI 写作动作时，将相应内容发送到下方配置的端点。':
-    'Use OpenAI-compatible (Chat Completions) APIs for translation and AI writing, with presets for popular providers. Content is sent to the configured endpoint only when you click Translate, enable the translated preview, or run an AI writing action.',
   'API 地址': 'API address',
   'API Key': 'API key',
   选择目标语言: 'Choose target language',

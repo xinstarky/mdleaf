@@ -616,12 +616,6 @@ select.setting-input:hover:not(:disabled) {
   color: var(--danger);
 }
 
-@media (max-width: 420px) {
-  .translate-settings {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-
 .theme-gallery {
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));

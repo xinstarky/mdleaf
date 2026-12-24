@@ -91,8 +91,6 @@ const LAYOUT_CSS = `.export-header{max-width:46rem;margin:0 auto;padding:.75rem 
 .export-toc .toc-level-2{margin-left:1em}
 .export-toc .toc-level-3{margin-left:2em}`;
 
-export { escapeHtml };
-
 function replaceMath(clone: HTMLElement): void {
   for (const element of clone.querySelectorAll<HTMLElement>('[data-tex]')) {
     const source = element.getAttribute('data-tex') ?? '';

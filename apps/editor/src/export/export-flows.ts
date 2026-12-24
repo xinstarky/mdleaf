@@ -27,7 +27,9 @@ import {
 import type { WorkspaceKnowledge } from '../knowledge/knowledge.js';
 import type { Settings, ThemeTone } from '../settings/settings.js';
 import { previewEl } from '../shared/dom.js';
-import { errorMessage } from '../shared/errors.js';
+import { bytesToBase64 } from '../shared/encoding.js';
+import { errorMessage, isAbortError } from '../shared/errors.js';
+import { escapeHtml } from '../shared/html.js';
 import { t, uiLanguage } from '../shared/i18n.js';
 import { isPathSameOrInside } from '../shared/paths.js';
 import { toast } from '../ui/toast.js';
@@ -40,7 +42,6 @@ import {
   buildExportDocument,
   downloadBinaryFile,
   downloadFile,
-  escapeHtml,
   exportFileName,
   renderExportFragment,
   standaloneHtml,
@@ -74,15 +75,6 @@ const SITE_TRAVERSAL: RegExp = /(?:^|[/\\])\.\.(?:[/\\]|$)/u;
 export function siteImageMime(path: string): string {
   const extension = path.split('.').pop()?.toLowerCase() ?? '';
   return SITE_IMAGE_MIME[extension] ?? 'application/octet-stream';
-}
-
-export function bytesToBase64(bytes: Uint8Array): string {
-  let binary = '';
-  const chunk = 0x8000;
-  for (let index = 0; index < bytes.length; index += chunk) {
-    binary += String.fromCharCode(...bytes.subarray(index, index + chunk));
-  }
-  return btoa(binary);
 }
 
 export function normalizePathForCompare(path: string): string {
@@ -180,7 +172,7 @@ export function createExportFlows(deps: ExportFlowsDeps): ExportFlows {
         toast(t('已导出 HTML'), 'success');
       }
     } catch (error) {
-      if (!(error instanceof Error && error.name === 'AbortError'))
+      if (!isAbortError(error))
         toast(t('导出失败：{error}', { error: errorMessage(error) }), 'error', 4200);
     }
   }
@@ -209,7 +201,7 @@ export function createExportFlows(deps: ExportFlowsDeps): ExportFlows {
         toast(t('已导出 Word 文档'), 'success');
       }
     } catch (error) {
-      if (!(error instanceof Error && error.name === 'AbortError'))
+      if (!isAbortError(error))
         toast(t('导出失败：{error}', { error: errorMessage(error) }), 'error', 4200);
     }
   }
@@ -231,7 +223,7 @@ export function createExportFlows(deps: ExportFlowsDeps): ExportFlows {
         toast(t('已导出 EPUB'), 'success');
       }
     } catch (error) {
-      if (!(error instanceof Error && error.name === 'AbortError'))
+      if (!isAbortError(error))
         toast(t('导出失败：{error}', { error: errorMessage(error) }), 'error', 4200);
     }
   }
@@ -567,7 +559,7 @@ export function createExportFlows(deps: ExportFlowsDeps): ExportFlows {
         toast(t('已导出双语对照 HTML'), 'success');
       }
     } catch (error) {
-      if (!(error instanceof Error && error.name === 'AbortError'))
+      if (!isAbortError(error))
         toast(t('导出失败：{error}', { error: errorMessage(error) }), 'error', 4200);
     }
   }

@@ -27,6 +27,15 @@ export function normalizeFsPath(path: string): string {
   return normalized;
 }
 
+/** 取路径最后一段（兼容 `/` 与 `\`）；路径为空或以分隔符结尾时原样返回。 */
+export function baseName(path: string): string {
+  const normalized = normalizeFsPath(path);
+  const index = normalized.lastIndexOf('/');
+  const name = index === -1 ? normalized : normalized.slice(index + 1);
+  if (name === '' || name === normalized) return path;
+  return name;
+}
+
 /** child 是否等于 parent 或位于 parent 子树内；忽略分隔符差异与大小写。 */
 export function isPathSameOrInside(child: string, parent: string): boolean {
   const childKey = normalizeFsPath(child).toLowerCase();

@@ -1,14 +1,10 @@
 import { desktopSave, inDesktop, nameOf } from '../app/bridge.js';
 import type { EditorHandle } from '../editor/editor.js';
 import { downloadFile } from '../export/export.js';
-import { errorMessage } from '../shared/errors.js';
+import { errorMessage, isAbortError } from '../shared/errors.js';
 import { t } from '../shared/i18n.js';
 import { toast } from '../ui/toast.js';
 import type { WorkspaceFileFlow } from './file-flow.js';
-
-function isAbort(error: unknown): boolean {
-  return error instanceof Error && error.name === 'AbortError';
-}
 
 export interface SaveFlowDeps {
   editor: Pick<EditorHandle, 'getValue'>;
@@ -143,7 +139,7 @@ export function createSaveFlow(deps: SaveFlowDeps): SaveFlow {
     try {
       return await saveAsInternal(contents, false);
     } catch (error) {
-      if (!isAbort(error))
+      if (!isAbortError(error))
         toast(t('保存失败：{error}', { error: errorMessage(error) }), 'error', 4200);
       return false;
     } finally {

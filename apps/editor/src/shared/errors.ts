@@ -119,6 +119,11 @@ function translateNativeError(message: string): string {
   return message;
 }
 
+/** 是否为 AbortController / fetch 取消产生的 AbortError。 */
+export function isAbortError(error: unknown): boolean {
+  return error instanceof Error && error.name === 'AbortError';
+}
+
 /** 把任意异常转成可展示的文本，避免各模块重复同一段类型判断。 */
 export function errorMessage(error: unknown): string {
   const text = error instanceof Error ? error.message : String(error);

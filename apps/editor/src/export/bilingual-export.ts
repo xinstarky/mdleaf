@@ -1,5 +1,6 @@
+import { escapeHtml } from '../shared/html.js';
 import { t } from '../shared/i18n.js';
-import { buildExportDocument, escapeHtml } from './export.js';
+import { buildExportDocument } from './export.js';
 
 export interface BilingualHtmlOptions {
   title: string;

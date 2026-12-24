@@ -1,3 +1,4 @@
+import { baseName } from '../shared/paths.js';
 import { relativeToRoot } from '../workspace/workspace.js';
 
 export interface KnowledgeEntry {
@@ -188,12 +189,6 @@ function relativeOf(root: string, entryPath: string): string {
 
 function stripMarkdownExtension(path: string): string {
   return path.replace(MARKDOWN_EXTENSION_PATTERN, '');
-}
-
-/** 取路径最后一段（兼容 Windows 反斜杠）。 */
-function baseName(path: string): string {
-  const normalized = normalizeSlashes(path);
-  return normalized.split('/').pop() ?? normalized;
 }
 
 /** 知识面板与关系图共用的条目标签：优先标题，否则用去扩展名的文件名。 */

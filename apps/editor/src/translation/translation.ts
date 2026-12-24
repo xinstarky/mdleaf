@@ -1,4 +1,4 @@
-import { errorMessage } from '../shared/errors.js';
+import { errorMessage, isAbortError } from '../shared/errors.js';
 import { t } from '../shared/i18n.js';
 
 export const COMMON_LANGUAGES = [
@@ -486,7 +486,7 @@ export async function chatCompletion(options: ChatCompletionOptions): Promise<st
       if (timedOut) {
         throw new TranslationError('timeout', 'Translation request timed out');
       }
-      if (signal?.aborted === true || (error instanceof Error && error.name === 'AbortError')) {
+      if (signal?.aborted === true || isAbortError(error)) {
         throw new TranslationError('aborted', 'Translation request was cancelled');
       }
       throw new TranslationError('network', 'Could not reach the translation service');
@@ -499,7 +499,7 @@ export async function chatCompletion(options: ChatCompletionOptions): Promise<st
       if (timedOut) {
         throw new TranslationError('timeout', 'Translation request timed out');
       }
-      if (signal?.aborted === true || (error instanceof Error && error.name === 'AbortError')) {
+      if (signal?.aborted === true || isAbortError(error)) {
         throw new TranslationError('aborted', 'Translation request was cancelled');
       }
       throw new TranslationError('network', 'Could not read the translation response');
@@ -614,7 +614,7 @@ export async function streamChatCompletion(options: ChatStreamOptions): Promise<
   const mapAbort = (error: unknown): TranslationError | null => {
     if (error instanceof TranslationError) return error;
     if (timedOut) return new TranslationError('timeout', 'Translation request timed out');
-    if (signal?.aborted === true || (error instanceof Error && error.name === 'AbortError')) {
+    if (signal?.aborted === true || isAbortError(error)) {
       return new TranslationError('aborted', 'Translation request was cancelled');
     }
     return null;
@@ -871,7 +871,7 @@ export async function listModels(options: ListModelsOptions): Promise<string[]> 
       if (timedOut) {
         throw new TranslationError('timeout', 'Translation request timed out');
       }
-      if (signal?.aborted === true || (error instanceof Error && error.name === 'AbortError')) {
+      if (signal?.aborted === true || isAbortError(error)) {
         throw new TranslationError('aborted', 'Translation request was cancelled');
       }
       throw new TranslationError('network', 'Could not reach the translation service');
@@ -884,7 +884,7 @@ export async function listModels(options: ListModelsOptions): Promise<string[]> 
       if (timedOut) {
         throw new TranslationError('timeout', 'Translation request timed out');
       }
-      if (signal?.aborted === true || (error instanceof Error && error.name === 'AbortError')) {
+      if (signal?.aborted === true || isAbortError(error)) {
         throw new TranslationError('aborted', 'Translation request was cancelled');
       }
       throw new TranslationError('network', 'Could not read the translation response');

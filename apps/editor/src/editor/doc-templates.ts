@@ -1,3 +1,5 @@
+import { pad2 } from '../shared/format.js';
+
 export interface DocTemplate {
   id: string;
   name: string;
@@ -180,10 +182,6 @@ const VARIABLE_LABELS: Readonly<Record<string, string>> = {
 
 export function templateVariableLabel(name: string): string {
   return VARIABLE_LABELS[name] ?? name;
-}
-
-function pad2(value: number): string {
-  return String(value).padStart(2, '0');
 }
 
 const WEEKDAYS = ['星期日', '星期一', '星期二', '星期三', '星期四', '星期五', '星期六'] as const;

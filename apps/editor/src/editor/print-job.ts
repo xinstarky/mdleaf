@@ -1,5 +1,6 @@
 import { errorMessage } from '../shared/errors.js';
 import { t } from '../shared/i18n.js';
+import { baseName } from '../shared/paths.js';
 import { toast } from '../ui/toast.js';
 import {
   isColorMode,
@@ -68,12 +69,6 @@ function pdfDefaultName(fileName: string): string {
     .replace(/\.(?:md|markdown|mdx|txt)$/iu, '')
     .trim();
   return `${base === '' ? t('未命名') : base}.pdf`;
-}
-
-function baseName(path: string): string {
-  const parts = path.split(/[\\/]/u);
-  const last = parts[parts.length - 1];
-  return last === undefined || last === '' ? path : last;
 }
 
 /** 应用内打印窗口：打印机/PDF、份数、纸张、页边距、缩放、页码范围与高级打印选项 */
