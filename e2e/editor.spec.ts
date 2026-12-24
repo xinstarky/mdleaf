@@ -473,7 +473,11 @@ test('Mermaid 图表在预览中渲染为 SVG', async ({ page }) => {
   await page.keyboard.press('Enter');
   await page.keyboard.type('flowchart LR');
   await page.keyboard.press('Enter');
-  await page.keyboard.type('  A[开始] --> B[结束]');
+  await page.keyboard.type('A[写作] --> B[解析]');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('B --> C[渲染]');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('C --> D[导出]');
   await page.keyboard.press('Enter');
   await page.keyboard.type('```');
 
@@ -481,7 +485,27 @@ test('Mermaid 图表在预览中渲染为 SVG', async ({ page }) => {
   const diagram = page.locator('#preview pre.mermaid');
   await expect(diagram).toHaveClass(/mermaid-rendered/u, { timeout: 20_000 });
   await expect(diagram.locator('svg')).toBeVisible();
-  await expect(diagram).toContainText('开始');
+  await expect(diagram.locator('.node')).toHaveCount(4);
+  await expect(diagram.locator('foreignObject')).toHaveCount(0);
+  await expect(diagram).toContainText('写作');
+  await expect(diagram).not.toContainText('```');
+  const box = await diagram.locator('svg').boundingBox();
+  expect(box?.height ?? 0).toBeGreaterThan(24);
+  const nodesFit = await diagram.evaluate((element) => {
+    const svg = element.querySelector('svg');
+    if (svg === null) return false;
+    const bounds = svg.getBoundingClientRect();
+    return [...svg.querySelectorAll('.node')].every((node) => {
+      const rect = node.getBoundingClientRect();
+      return (
+        rect.left >= bounds.left - 1 &&
+        rect.right <= bounds.right + 1 &&
+        rect.top >= bounds.top - 1 &&
+        rect.bottom <= bounds.bottom + 1
+      );
+    });
+  });
+  expect(nodesFit).toBe(true);
 });
 
 test('界面语言可以切换到英文并在刷新后保持', async ({ page }) => {

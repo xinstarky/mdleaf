@@ -78,6 +78,7 @@ let mermaidCounter = 0;
 let mermaidQueue: Promise<void> = Promise.resolve();
 let mermaidObserver: IntersectionObserver | null = null;
 let mermaidRenderOptions: PreviewOptions | null = null;
+const mermaidResizeObservers = new WeakMap<HTMLElement, ResizeObserver>();
 // 用强引用 Set 而不是 WeakSet：需要在后续调用里遍历出已从 DOM 移除的节点并 unobserve，
 // 否则被替换掉的预览块会被 IntersectionObserver 一直持有
 const observedMermaid = new Set<Element>();
@@ -130,6 +131,55 @@ function loadMermaid(): Promise<MermaidApi> {
 
 function enqueueMermaid(task: () => Promise<void>): void {
   mermaidQueue = mermaidQueue.then(task, task).catch(() => undefined);
+}
+
+function fitMermaidSvg(element: HTMLElement): void {
+  const svg = element.querySelector<SVGSVGElement>('svg');
+  if (svg === null) return;
+  svg.style.width = '100%';
+  svg.style.maxWidth = '100%';
+  svg.style.height = 'auto';
+
+  const style = getComputedStyle(element);
+  const available =
+    element.clientWidth -
+    Number.parseFloat(style.paddingLeft) -
+    Number.parseFloat(style.paddingRight);
+  if (!Number.isFinite(available) || available <= 0) return;
+  svg.style.width = `${available}px`;
+}
+
+function normalizeMermaidViewBox(element: HTMLElement): void {
+  const svg = element.querySelector<SVGSVGElement>('svg');
+  if (svg === null) return;
+  try {
+    const box = svg.getBBox();
+    if (box.width <= 0 || box.height <= 0) return;
+    const padding = 8;
+    svg.setAttribute(
+      'viewBox',
+      `${box.x - padding} ${box.y - padding} ${box.width + padding * 2} ${box.height + padding * 2}`,
+    );
+  } catch {
+    /* 离屏或尚未布局的节点没有可测量的 SVG 包围盒，保留 Mermaid 原值 */
+  }
+}
+
+function keepMermaidSvgFitted(element: HTMLElement): void {
+  normalizeMermaidViewBox(element);
+  fitMermaidSvg(element);
+  if (typeof ResizeObserver === 'undefined' || mermaidResizeObservers.has(element)) return;
+  const observer = new ResizeObserver(() => {
+    if (!element.isConnected) {
+      observer.disconnect();
+      mermaidResizeObservers.delete(element);
+      return;
+    }
+    normalizeMermaidViewBox(element);
+    fitMermaidSvg(element);
+  });
+  mermaidResizeObservers.set(element, observer);
+  observer.observe(element);
 }
 
 /** querySelectorAll 不包含根节点本身，而顶层块可能正好就是要增强的元素 */
@@ -408,6 +458,9 @@ function renderMermaidElement(
             theme: options.theme === 'dark' ? 'dark' : 'default',
             fontFamily:
               'ui-sans-serif, system-ui, -apple-system, "Segoe UI", "Noto Sans SC", sans-serif',
+            // WebView2 会把 Mermaid 的 HTML 标签量成视口宽度，节点间距被放大到数千像素。
+            // 使用纯 SVG 文本测量，浏览器与桌面端都能按实际文字尺寸布局。
+            htmlLabels: false,
           });
           mermaidCounter += 1;
           const id = `mermaid-${Date.now()}-${mermaidCounter}`;
@@ -420,6 +473,7 @@ function renderMermaidElement(
             const oldScrollTop = pane?.scrollTop ?? 0;
             element.classList.add('mermaid-rendered');
             element.innerHTML = result.svg;
+            keepMermaidSvgFitted(element);
             if (pane !== null) {
               const delta = element.getBoundingClientRect().height - beforeRect.height;
               if (beforeRect.bottom <= paneTop && delta !== 0) {

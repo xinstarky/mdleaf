@@ -522,14 +522,20 @@ pre.mermaid {
 }
 
 pre.mermaid.mermaid-rendered {
+  /* 已渲染图表改用块级布局，让 width=100% 的 SVG 在 WebView2 中也按比例缩放。 */
+  display: block;
   border-color: transparent;
   background: transparent;
+  box-shadow: none;
   padding: 0.4em;
 }
 
 pre.mermaid svg {
+  display: block;
+  width: 100%;
   max-width: 100%;
   height: auto;
+  margin: 0 auto;
   /* 不让正文行高撑开 Mermaid 的 20px foreignObject，否则节点文字会偏下 */
   line-height: 1.25;
 }
