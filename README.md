@@ -2,7 +2,7 @@
 
 [English](README.en.md) · 中文
 
-当前版本：**v1.0.17**，变更记录见 [CHANGELOG.md](CHANGELOG.md)。
+当前版本：**v1.0.18**，变更记录见 [CHANGELOG.md](CHANGELOG.md)。
 
 Mdleaf 是一套以 MIT 许可证开源、本地优先的 Markdown 工具链：
 

@@ -18,8 +18,11 @@ interface CachedImage {
   bytes: number;
 }
 
-/** 图片 Blob 缓存的总量上限：按条数算的话 64 × 20 MB 会常驻 1.28 GB */
-const LOCAL_IMAGE_CACHE_BYTES = 128 * 1024 * 1024;
+/**
+ * 图片 Blob 缓存的总量上限：按条数算的话 64 × 20 MB 会常驻 1.28 GB。
+ * 控制在 32 MB 内，避免多图文档长期占用大量渲染进程内存，超出后按最久未用淘汰并释放 Blob URL。
+ */
+const LOCAL_IMAGE_CACHE_BYTES = 32 * 1024 * 1024;
 
 /** 含 `..` 的段会让图片引用跳出文档所在目录，编码前后都要挡 */
 const TRAVERSAL = /(?:^|[/\\])\.\.(?:[/\\]|$)/u;

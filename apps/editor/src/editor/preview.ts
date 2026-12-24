@@ -82,8 +82,13 @@ let mermaidRenderOptions: PreviewOptions | null = null;
 // 否则被替换掉的预览块会被 IntersectionObserver 一直持有
 const observedMermaid = new Set<Element>();
 
-/** 高亮 / 公式结果按源码缓存：局部更新时同一段代码不必重新计算 */
-const CACHE_LIMIT = 256;
+/**
+ * 高亮 / 公式结果按源码缓存：局部更新时同一段代码不必重新计算。
+ * 条目数与单条源码长度都设上限，避免大段代码 / 公式的渲染结果长期占用数百 MB 内存。
+ */
+const CACHE_LIMIT = 128;
+const HIGHLIGHT_CACHE_MAX_SOURCE = 20_000;
+const MATH_CACHE_MAX_SOURCE = 4_000;
 const highlightCache = new Map<string, string>();
 const mathCache = new Map<string, string>();
 
@@ -132,14 +137,17 @@ function enhanceCodeBlocks(container: HTMLElement): void {
     if (language !== '' && hljs.getLanguage(language) !== undefined) {
       const source = code.textContent ?? '';
       const cacheKey = `${language}\u0000${source}`;
-      const cached = source.length <= 200_000 ? highlightCache.get(cacheKey) : undefined;
+      const cached =
+        source.length <= HIGHLIGHT_CACHE_MAX_SOURCE ? highlightCache.get(cacheKey) : undefined;
       if (cached !== undefined) {
         code.innerHTML = cached;
         code.classList.add('hljs');
       } else {
         try {
           hljs.highlightElement(code);
-          if (source.length <= 200_000) remember(highlightCache, cacheKey, code.innerHTML);
+          if (source.length <= HIGHLIGHT_CACHE_MAX_SOURCE) {
+            remember(highlightCache, cacheKey, code.innerHTML);
+          }
         } catch {
           /* 高亮失败时保留转义文本 */
         }
@@ -273,7 +281,7 @@ function renderMath(container: HTMLElement): void {
     if (source === '') continue;
     const display = element.classList.contains('display') || element.tagName === 'DIV';
     const cacheKey = `${display ? 'block' : 'inline'}\u0000${source}`;
-    const cached = source.length <= 20_000 ? mathCache.get(cacheKey) : undefined;
+    const cached = source.length <= MATH_CACHE_MAX_SOURCE ? mathCache.get(cacheKey) : undefined;
     if (cached !== undefined) {
       element.innerHTML = cached;
       element.classList.add('math-rendered');
@@ -288,7 +296,7 @@ function renderMath(container: HTMLElement): void {
       });
       element.innerHTML = html;
       element.classList.add('math-rendered');
-      if (source.length <= 20_000) remember(mathCache, cacheKey, html);
+      if (source.length <= MATH_CACHE_MAX_SOURCE) remember(mathCache, cacheKey, html);
     } catch {
       element.classList.add('math-error');
       element.textContent = source;
