@@ -29,10 +29,12 @@
   top: 0;
   z-index: 8;
   display: block;
-  min-height: 43px;
-  padding: 6px 0;
+  min-height: 41px;
+  padding: 5px 0;
   border-bottom: 1px solid var(--line);
-  background: var(--preview-bg);
+  background: color-mix(in srgb, var(--preview-bg) 92%, transparent);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
 }
 
 .preview-toolbar-inner {
@@ -70,10 +72,10 @@
   align-items: center;
   flex: 0 0 auto;
   gap: 2px;
-  height: 30px;
+  height: 29px;
   padding: 2px;
   border: 1px solid var(--line);
-  border-radius: 7px;
+  border-radius: 8px;
   background: var(--surface-2);
 }
 
@@ -81,14 +83,14 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 44px;
-  height: 24px;
-  padding: 0 11px;
+  min-width: 42px;
+  height: 23px;
+  padding: 0 10px;
   border: 0;
-  border-radius: 5px;
+  border-radius: 6px;
   background: transparent;
   color: var(--fg-muted);
-  font-size: 12.5px;
+  font-size: 12px;
   font-weight: 500;
   line-height: 1;
 }
@@ -111,25 +113,25 @@
 }
 
 .language-picker.preview-language-picker {
-  flex: 0 0 122px;
-  width: 122px;
-  max-width: 122px;
+  flex: 0 0 118px;
+  width: 118px;
+  max-width: 118px;
 }
 
 .preview-language-picker .preview-lang-input {
   box-sizing: border-box;
   flex: 0 0 auto;
   width: 100%;
-  height: 30px;
+  height: 29px;
   padding: 0 27px 0 9px;
   border: 1px solid transparent;
-  border-radius: 7px;
+  border-radius: 8px;
   background: var(--surface-2);
   color: var(--fg);
-  font-size: 12.5px;
+  font-size: 12px;
   line-height: 1.4;
   outline: none;
-  transition: border-color 0.12s ease, background 0.12s ease;
+  transition: border-color 0.12s ease, background 0.12s ease, box-shadow 0.12s ease;
 }
 
 .preview-language-picker .preview-lang-input::placeholder {
@@ -143,7 +145,7 @@
 .preview-language-picker .preview-lang-input:focus {
   border-color: var(--accent);
   background: var(--surface);
-  box-shadow: 0 0 0 2px var(--accent-soft);
+  box-shadow: 0 0 0 3px var(--accent-soft);
 }
 
 .preview-language-picker .language-picker-toggle {
@@ -295,7 +297,7 @@ body.resizing .cm-editor {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: 7px;
   padding: 24px;
   background: var(--editor-bg);
   text-align: center;
@@ -310,15 +312,20 @@ body.resizing .cm-editor {
   display: flex;
   align-items: center;
   justify-content: center;
-  margin-bottom: 4px;
-  color: var(--fg-subtle);
-  font-size: 28px;
+  width: 46px;
+  height: 46px;
+  margin-bottom: 8px;
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  background: var(--surface-2);
+  color: var(--fg-muted);
+  font-size: 22px;
 }
 
 .empty-title {
   margin: 0;
-  font-size: 15px;
-  font-weight: 600;
+  font-size: 16px;
+  font-weight: 650;
 }
 
 .empty-hint {
@@ -332,7 +339,7 @@ body.resizing .cm-editor {
 .empty-actions {
   display: flex;
   gap: 8px;
-  margin-top: 12px;
+  margin-top: 16px;
   pointer-events: auto;
 }
 
@@ -347,7 +354,7 @@ body.resizing .cm-editor {
   border-top: 1px solid var(--line);
   background: var(--surface);
   color: var(--fg-subtle);
-  font-size: 11px;
+  font-size: 11.5px;
   font-variant-numeric: tabular-nums;
   user-select: none;
 }
@@ -374,7 +381,7 @@ body.resizing .cm-editor {
 }
 
 .status-button {
-  padding: 2px 7px;
+  padding: 3px 7px;
   border: 0;
   border-radius: 5px;
   background: transparent;
@@ -501,7 +508,7 @@ body.resizing .cm-editor {
   background: var(--surface);
   color: var(--fg);
   font-size: 12.5px;
-  font-weight: 500;
+  font-weight: 550;
   line-height: 1.3;
   white-space: nowrap;
   box-shadow: none;
@@ -510,7 +517,7 @@ body.resizing .cm-editor {
 }
 
 .btn:hover:not(:disabled) {
-  border-color: var(--line-strong);
+  border-color: color-mix(in srgb, var(--line-strong) 72%, var(--fg-muted));
   background: var(--surface-2);
 }
 
@@ -534,6 +541,7 @@ body.resizing .cm-editor {
   border-color: transparent;
   background: var(--accent);
   color: var(--accent-fg);
+  font-weight: 600;
 }
 
 .btn.primary:hover:not(:disabled) {

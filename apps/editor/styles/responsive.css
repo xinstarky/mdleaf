@@ -104,8 +104,32 @@
 }
 
 @media (max-width: 620px) {
+  .titlebar {
+    gap: 1px;
+    padding-left: 8px;
+  }
+
+  .titlebar-brand {
+    padding-right: 3px;
+  }
+
+  .menubar {
+    margin-left: 0;
+  }
+
+  .menu-trigger {
+    padding: 0 6px;
+    font-size: 12px;
+  }
+
+  .titlebar .doc-button {
+    max-width: 156px;
+    gap: 5px;
+    padding: 3px 6px;
+  }
+
   .doc-name {
-    max-width: 130px;
+    max-width: 92px;
   }
 
   #eol {

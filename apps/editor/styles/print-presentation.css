@@ -6,12 +6,14 @@
   max-height: 92vh;
   padding: 0;
   overflow: hidden;
-  border-radius: 12px;
+  border-radius: 14px;
   background: var(--surface);
 }
 
 .print-dialog::backdrop {
-  background: rgba(18, 22, 18, 0.42);
+  background: rgba(18, 22, 18, 0.44);
+  -webkit-backdrop-filter: blur(2px);
+  backdrop-filter: blur(2px);
 }
 
 .print-shell {
@@ -27,7 +29,7 @@
   justify-content: space-between;
   gap: 20px;
   flex-shrink: 0;
-  padding: 13px 18px;
+  padding: 14px 20px;
   border-bottom: 1px solid var(--line);
   background: var(--surface);
 }
@@ -42,13 +44,10 @@
 
 .print-kicker {
   flex-shrink: 0;
-  padding: 2px 8px;
-  border-radius: 999px;
-  background: var(--accent-soft);
-  color: var(--accent);
-  font-size: 10.5px;
-  font-weight: 650;
-  letter-spacing: 0.04em;
+  color: var(--fg-subtle);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
 }
 
 .print-doc-name {
@@ -56,7 +55,7 @@
   margin: 0 !important;
   overflow: hidden;
   color: var(--fg);
-  font-size: 14px !important;
+  font-size: 14.5px !important;
   font-weight: 650;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -119,21 +118,21 @@
 .print-content {
   --bg: #ffffff;
   --surface: #ffffff;
-  --surface-2: #f6f6f4;
-  --surface-3: #ecebe7;
-  --fg: #23211d;
+  --surface-2: #f6f5f2;
+  --surface-3: #eceae5;
+  --fg: #25231e;
   --fg-muted: #625d55;
   --fg-subtle: #928c82;
   --line: #e6e3dd;
   --line-strong: #d3cec4;
-  --accent: #1d4ed8;
-  --accent-hover: #1e40af;
-  --accent-soft: rgba(29, 78, 216, 0.09);
+  --accent: #2e5c45;
+  --accent-hover: #244b38;
+  --accent-soft: rgba(46, 92, 69, 0.09);
   --danger: #b91c1c;
   --success: #15803d;
   --warning: #b45309;
   --preview-bg: #ffffff;
-  --code-bg: #f7f7f4;
+  --code-bg: #f7f6f3;
   --syntax-code: #9a3412;
   color-scheme: light;
   background: #ffffff;
@@ -146,11 +145,11 @@
   min-height: min(68vh, 780px);
   margin: clamp(20px, 3.6vh, 40px) auto 56px;
   padding: clamp(36px, 5.4vh, 68px) clamp(36px, 5vw, 76px);
-  border: 1px solid #e9e6e0;
+  border: 1px solid #e8e4dc;
   border-radius: 3px;
-  box-shadow: 0 26px 70px rgba(18, 20, 26, 0.2), 0 3px 12px rgba(18, 20, 26, 0.07);
+  box-shadow: 0 22px 60px rgba(24, 26, 22, 0.16), 0 3px 12px rgba(24, 26, 22, 0.06);
   font-size: clamp(14px, 1.02vw, 16px);
-  line-height: 1.78;
+  line-height: 1.8;
   transition: width 0.22s ease, min-height 0.22s ease;
 }
 
@@ -179,8 +178,8 @@
 }
 
 .print-content li > input[type="checkbox"]:checked {
-  border-color: #1d4ed8;
-  background-color: #1d4ed8;
+  border-color: #2e5c45;
+  background-color: #2e5c45;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3.5 8.5l3 3 6-7' fill='none' stroke='%23fff' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
 }
 
@@ -226,7 +225,7 @@
 .print-content .hljs-title,
 .print-content .hljs-section,
 .print-content .hljs-name {
-  color: #1d4ed8;
+  color: #2e5c45;
 }
 
 .print-content .hljs-built_in,
@@ -252,7 +251,7 @@
 
 /* 应用内打印窗口 */
 .print-job-dialog {
-  width: min(560px, calc(100vw - 32px));
+  width: min(580px, calc(100vw - 32px));
 }
 
 .print-job-dialog h2 {
@@ -293,19 +292,19 @@
 .print-job-tabs {
   display: flex;
   gap: 3px;
-  margin-bottom: 14px;
+  margin-bottom: 16px;
   padding: 3px;
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: 9px;
   background: var(--surface-2);
 }
 
 .print-job-tab {
   flex: 1 1 0;
-  min-height: 30px;
+  min-height: 32px;
   padding: 5px 10px;
   border: 0;
-  border-radius: 7px;
+  border-radius: 6px;
   background: transparent;
   color: var(--fg-muted);
   font-size: 12.5px;
@@ -329,17 +328,18 @@
 }
 
 .print-job-section-title {
-  margin: 16px 0 10px;
+  margin: 18px 0 10px;
   color: var(--fg);
   font-size: 12px;
   font-weight: 650;
+  letter-spacing: 0.02em;
   line-height: 1.4;
 }
 
 .print-job-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0 12px;
+  gap: 0 14px;
 }
 
 .print-job-grid .field {
@@ -527,12 +527,12 @@ body.presenting {
 
 .presentation-slide {
   width: 100%;
-  max-width: 62rem;
+  max-width: 60rem;
   min-height: 0;
   margin: 0;
   padding: 0;
-  font-size: clamp(1.12rem, 2.1vw, 1.7rem);
-  line-height: 1.7;
+  font-size: clamp(1.1rem, 2vw, 1.62rem);
+  line-height: 1.72;
 }
 
 .presentation-slide h1 {
@@ -567,7 +567,7 @@ body.presenting {
   align-items: center;
   justify-content: center;
   gap: 12px;
-  padding: 10px 16px;
+  padding: 11px 16px;
   border-top: 1px solid var(--line);
   background: var(--surface);
 }

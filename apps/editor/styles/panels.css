@@ -2,10 +2,10 @@
 .context-menu {
   position: fixed;
   z-index: 140;
-  min-width: 196px;
+  min-width: 200px;
   max-width: min(300px, calc(100vw - 16px));
   max-height: calc(100vh - 16px);
-  padding: 5px;
+  padding: 6px;
   border: 1px solid var(--line);
   border-radius: 10px;
   background: var(--surface);
@@ -31,9 +31,9 @@
   align-items: center;
   gap: 14px;
   width: 100%;
-  padding: 7px 10px;
+  padding: 8px 10px;
   border: 0;
-  border-radius: 8px;
+  border-radius: 6px;
   background: transparent;
   color: var(--fg);
   font: inherit;
@@ -88,10 +88,10 @@
 }
 
 .export-theme-hint {
-  margin: 0 0 14px;
+  margin: 0 0 16px;
   color: var(--fg-muted);
   font-size: 12.5px;
-  line-height: 1.6;
+  line-height: 1.65;
   overflow-wrap: anywhere;
 }
 
@@ -126,14 +126,14 @@
 }
 
 .lan-share-status {
-  margin: 0 0 14px;
-  padding: 8px 10px;
+  margin: 0 0 16px;
+  padding: 10px 12px;
   border: 1px solid var(--line);
   border-radius: 8px;
   background: var(--surface-2);
   color: var(--fg-muted);
   font-size: 12.5px;
-  line-height: 1.55;
+  line-height: 1.6;
   overflow-wrap: anywhere;
 }
 
@@ -235,9 +235,9 @@
 .info-status {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 5px;
   margin-bottom: 12px;
-  padding: 12px 14px;
+  padding: 14px 16px;
   border: 1px solid var(--line);
   border-radius: 10px;
   background: var(--surface-2);
@@ -493,7 +493,7 @@
   padding: 10px 14px;
   border-bottom: 1px solid var(--line);
   background: color-mix(in srgb, var(--surface) 60%, transparent);
-  color: var(--fg-muted);
+  color: var(--fg);
   font-size: 12px;
   font-weight: 650;
   letter-spacing: 0.02em;
@@ -723,7 +723,7 @@
   top: calc(var(--titlebar-h) + var(--appbar-h) + var(--tabbar-h));
   right: 0;
   bottom: var(--statusbar-h);
-  width: min(400px, 100vw);
+  width: min(408px, 100vw);
   max-width: 100vw;
   z-index: 200;
   display: flex;
@@ -732,7 +732,7 @@
   background: var(--surface);
   border: 0;
   border-left: 1px solid var(--line-strong);
-  box-shadow: -8px 0 24px rgba(20, 26, 20, 0.08);
+  box-shadow: -10px 0 30px rgba(20, 26, 20, 0.09);
   animation: ai-chat-panel-in 0.18s ease-out;
 }
 
@@ -805,7 +805,7 @@ body.ai-chat-resizing * {
   align-items: flex-start;
   justify-content: space-between;
   gap: 10px;
-  padding: 12px 12px 11px 16px;
+  padding: 13px 12px 12px 16px;
   border-bottom: 1px solid var(--line);
   background: var(--surface);
 }
@@ -994,7 +994,12 @@ body.ai-chat-resizing * {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  margin-bottom: 2px;
+  width: 44px;
+  height: 44px;
+  margin-bottom: 4px;
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  background: var(--surface-2);
   color: var(--fg-muted);
 }
 
@@ -1034,9 +1039,9 @@ body.ai-chat-resizing * {
 }
 
 .ai-chat-suggestion {
-  padding: 8px 11px;
+  padding: 9px 12px;
   border: 1px solid var(--line);
-  border-radius: 7px;
+  border-radius: 8px;
   background: var(--surface);
   color: var(--fg);
   font-size: 12.5px;
@@ -1453,7 +1458,7 @@ body.ai-chat-resizing * {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding: 10px 12px 12px;
+  padding: 12px 12px 13px;
   border-top: 1px solid var(--line);
   background: var(--surface);
 }
@@ -1461,10 +1466,10 @@ body.ai-chat-resizing * {
 .ai-chat-input {
   width: 100%;
   box-sizing: border-box;
-  min-height: 72px;
+  min-height: 76px;
   max-height: 160px;
-  padding: 9px 11px;
-  border-radius: 10px;
+  padding: 10px 12px;
+  border-radius: 9px;
   resize: none;
   overflow-y: auto;
   font-size: 13px;
@@ -1473,7 +1478,7 @@ body.ai-chat-resizing * {
 
 .ai-chat-input:focus-visible {
   border-color: var(--accent);
-  box-shadow: 0 0 0 2px var(--accent-soft);
+  box-shadow: 0 0 0 3px var(--accent-soft);
   outline: none;
 }
 
@@ -1631,16 +1636,17 @@ html[data-focus="on"] .ai-chat-compose {
 .knowledge-card {
   flex: 0 0 auto;
   margin: 0;
-  padding: 10px 4px 4px;
-  border-top: 1px solid var(--line);
+  padding: 10px 4px 8px;
+  border-top: 1px solid color-mix(in srgb, var(--line) 72%, transparent);
   background: transparent;
 }
 
 .knowledge-card h3 {
-  margin: 0 0 6px;
-  color: var(--fg-subtle);
+  margin: 0 0 8px;
+  color: var(--fg-muted);
   font-size: 11px;
-  font-weight: 600;
+  font-weight: 650;
+  letter-spacing: 0.03em;
 }
 
 .knowledge-body {
@@ -1669,13 +1675,13 @@ html[data-focus="on"] .ai-chat-compose {
   display: inline-flex;
   align-items: center;
   max-width: 100%;
-  padding: 1px 7px;
-  border: 1px solid transparent;
-  border-radius: 5px;
-  background: var(--surface-2);
+  padding: 2px 7px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
   color: var(--fg-muted);
   font-size: 11px;
-  line-height: 1.6;
+  line-height: 1.55;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1716,9 +1722,9 @@ html[data-focus="on"] .ai-chat-compose {
 
 .knowledge-link {
   width: 100%;
-  padding: 3px 6px;
+  padding: 4px 7px;
   border: 0;
-  border-radius: 5px;
+  border-radius: 6px;
   background: transparent;
   color: var(--fg-muted);
   font: inherit;
@@ -1796,7 +1802,7 @@ a.wiki-link:hover {
 
 /* ---------- 知识关系图 ---------- */
 .dialog.knowledge-graph-dialog {
-  width: min(860px, calc(100vw - 32px));
+  width: min(880px, calc(100vw - 32px));
   max-width: calc(100vw - 32px);
   max-height: calc(100dvh - 32px);
   overflow: hidden;
@@ -1818,7 +1824,7 @@ a.wiki-link:hover {
   height: min(60vh, 460px);
   min-height: 220px;
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: 9px;
   background: var(--surface-2);
   overflow: auto;
   overscroll-behavior: contain;

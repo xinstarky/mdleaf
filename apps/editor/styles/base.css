@@ -23,8 +23,12 @@ body {
   color: var(--fg);
   font-family: var(--ui);
   font-size: 14px;
+  line-height: 1.5;
+  font-feature-settings: "kern" 1, "liga" 1;
   -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
   text-rendering: optimizeLegibility;
+  -webkit-tap-highlight-color: transparent;
 }
 
 button,
@@ -33,6 +37,11 @@ select,
 textarea {
   font: inherit;
   color: inherit;
+}
+
+button {
+  -webkit-user-select: none;
+  user-select: none;
 }
 
 input[type="checkbox"],
@@ -49,6 +58,12 @@ button {
   outline-offset: 2px;
 }
 
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  outline: none;
+}
+
 ::selection {
   background: var(--selection);
   color: var(--selection-fg);
@@ -60,19 +75,23 @@ button {
 }
 
 ::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
+  width: 10px;
+  height: 10px;
 }
 
 ::-webkit-scrollbar-thumb {
-  background: color-mix(in srgb, var(--fg-subtle) 45%, transparent);
-  border: 2px solid transparent;
+  background: color-mix(in srgb, var(--fg-subtle) 38%, transparent);
+  border: 3px solid transparent;
   background-clip: padding-box;
   border-radius: 999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background-color: var(--fg-muted);
+  background-color: color-mix(in srgb, var(--fg-muted) 70%, transparent);
+}
+
+::-webkit-scrollbar-corner {
+  background: transparent;
 }
 
 ::-webkit-scrollbar-track {
