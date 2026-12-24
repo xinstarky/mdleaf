@@ -27,7 +27,6 @@ body {
   font-feature-settings: "kern" 1, "liga" 1;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
-  text-rendering: optimizeLegibility;
   -webkit-tap-highlight-color: transparent;
 }
 
@@ -54,7 +53,7 @@ button {
 }
 
 :focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid color-mix(in srgb, var(--accent) 62%, transparent);
   outline-offset: 2px;
 }
 
@@ -75,19 +74,19 @@ textarea:focus-visible {
 }
 
 ::-webkit-scrollbar {
-  width: 10px;
-  height: 10px;
+  width: 11px;
+  height: 11px;
 }
 
 ::-webkit-scrollbar-thumb {
-  background: color-mix(in srgb, var(--fg-subtle) 38%, transparent);
-  border: 3px solid transparent;
+  background: color-mix(in srgb, var(--fg-subtle) 32%, transparent);
+  border: 4px solid transparent;
   background-clip: padding-box;
   border-radius: 999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background-color: color-mix(in srgb, var(--fg-muted) 70%, transparent);
+  background-color: color-mix(in srgb, var(--fg-muted) 62%, transparent);
 }
 
 ::-webkit-scrollbar-corner {

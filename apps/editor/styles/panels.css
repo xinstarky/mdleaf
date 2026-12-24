@@ -5,9 +5,9 @@
   min-width: 200px;
   max-width: min(300px, calc(100vw - 16px));
   max-height: calc(100vh - 16px);
-  padding: 6px;
+  padding: 5px;
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: 9px;
   background: var(--surface);
   box-shadow: var(--shadow-md);
   overflow-y: auto;
@@ -31,9 +31,9 @@
   align-items: center;
   gap: 14px;
   width: 100%;
-  padding: 8px 10px;
+  padding: 7px 9px;
   border: 0;
-  border-radius: 6px;
+  border-radius: 5px;
   background: transparent;
   color: var(--fg);
   font: inherit;
@@ -196,9 +196,9 @@
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 7px 16px;
-  border-bottom: 1px solid color-mix(in srgb, var(--warning) 35%, var(--line));
-  background: color-mix(in srgb, var(--warning) 12%, var(--surface));
+  padding: 7px 14px;
+  border-bottom: 1px solid color-mix(in srgb, var(--warning) 28%, var(--line));
+  background: color-mix(in srgb, var(--warning) 7%, var(--surface));
   color: var(--warning);
   font-size: 12.5px;
   line-height: 1.4;
@@ -239,7 +239,7 @@
   margin-bottom: 12px;
   padding: 14px 16px;
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: 8px;
   background: var(--surface-2);
 }
 
@@ -285,8 +285,8 @@
 }
 
 .update-banner {
-  border-bottom-color: color-mix(in srgb, var(--accent) 35%, var(--line));
-  background: color-mix(in srgb, var(--accent) 10%, var(--surface));
+  border-bottom-color: color-mix(in srgb, var(--accent) 26%, var(--line));
+  background: color-mix(in srgb, var(--accent) 6%, var(--surface));
   color: var(--accent);
 }
 
@@ -294,7 +294,7 @@
   gap: 10px;
   margin-bottom: 12px;
   padding: 14px 16px;
-  border-radius: 10px;
+  border-radius: 8px;
   background: var(--surface-2);
   transition: border-color 0.15s ease, background 0.15s ease;
 }
@@ -731,8 +731,8 @@
   min-height: 0;
   background: var(--surface);
   border: 0;
-  border-left: 1px solid var(--line-strong);
-  box-shadow: -10px 0 30px rgba(20, 26, 20, 0.09);
+  border-left: 1px solid var(--line);
+  box-shadow: -8px 0 24px rgba(20, 24, 20, 0.08);
   animation: ai-chat-panel-in 0.18s ease-out;
 }
 
@@ -805,7 +805,7 @@ body.ai-chat-resizing * {
   align-items: flex-start;
   justify-content: space-between;
   gap: 10px;
-  padding: 13px 12px 12px 16px;
+  padding: 12px 10px 11px 16px;
   border-bottom: 1px solid var(--line);
   background: var(--surface);
 }
@@ -832,9 +832,9 @@ body.ai-chat-resizing * {
   justify-content: center;
   width: 24px;
   height: 24px;
-  border-radius: 7px;
-  background: var(--accent-soft);
-  color: var(--accent);
+  border-radius: 6px;
+  background: var(--surface-2);
+  color: var(--fg-muted);
 }
 
 .ai-chat-head-icon .icon {
@@ -846,7 +846,7 @@ body.ai-chat-resizing * {
   overflow: hidden;
   color: var(--fg);
   font-size: 14px;
-  font-weight: 650;
+  font-weight: 600;
   letter-spacing: -0.01em;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -994,11 +994,11 @@ body.ai-chat-resizing * {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 44px;
-  height: 44px;
+  width: 42px;
+  height: 42px;
   margin-bottom: 4px;
   border: 1px solid var(--line);
-  border-radius: 13px;
+  border-radius: 10px;
   background: var(--surface-2);
   color: var(--fg-muted);
 }
@@ -1011,7 +1011,7 @@ body.ai-chat-resizing * {
   margin: 0;
   color: var(--fg);
   font-size: 15px;
-  font-weight: 650;
+  font-weight: 600;
 }
 
 .ai-chat-empty-desc {
@@ -1039,9 +1039,9 @@ body.ai-chat-resizing * {
 }
 
 .ai-chat-suggestion {
-  padding: 9px 12px;
+  padding: 8px 11px;
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: 7px;
   background: var(--surface);
   color: var(--fg);
   font-size: 12.5px;
@@ -1116,8 +1116,8 @@ body.ai-chat-resizing * {
 .ai-chat-msg.user {
   align-self: flex-end;
   padding: 8px 12px;
-  border: 1px solid color-mix(in srgb, var(--accent) 16%, transparent);
-  border-radius: 12px 12px 4px 12px;
+  border: 1px solid color-mix(in srgb, var(--accent) 14%, transparent);
+  border-radius: 10px 10px 3px 10px;
   background: var(--accent-soft);
   color: var(--fg);
   white-space: pre-wrap;
@@ -1138,7 +1138,7 @@ body.ai-chat-resizing * {
   max-width: 100%;
   padding: 9px 12px;
   border: 1px solid var(--line);
-  border-radius: 12px 12px 12px 4px;
+  border-radius: 10px 10px 10px 3px;
   background: var(--surface-2);
   color: var(--fg);
 }
@@ -1469,7 +1469,7 @@ body.ai-chat-resizing * {
   min-height: 76px;
   max-height: 160px;
   padding: 10px 12px;
-  border-radius: 9px;
+  border-radius: 8px;
   resize: none;
   overflow-y: auto;
   font-size: 13px;
@@ -1478,7 +1478,7 @@ body.ai-chat-resizing * {
 
 .ai-chat-input:focus-visible {
   border-color: var(--accent);
-  box-shadow: 0 0 0 3px var(--accent-soft);
+  box-shadow: 0 0 0 2px var(--accent-soft);
   outline: none;
 }
 
@@ -1636,7 +1636,7 @@ html[data-focus="on"] .ai-chat-compose {
 .knowledge-card {
   flex: 0 0 auto;
   margin: 0;
-  padding: 10px 4px 8px;
+  padding: 11px 4px 10px;
   border-top: 1px solid color-mix(in srgb, var(--line) 72%, transparent);
   background: transparent;
 }
@@ -1644,9 +1644,9 @@ html[data-focus="on"] .ai-chat-compose {
 .knowledge-card h3 {
   margin: 0 0 8px;
   color: var(--fg-muted);
-  font-size: 11px;
-  font-weight: 650;
-  letter-spacing: 0.03em;
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
 }
 
 .knowledge-body {
@@ -1744,19 +1744,21 @@ html[data-focus="on"] .ai-chat-compose {
 .knowledge-action {
   align-self: flex-start;
   margin-top: 1px;
-  padding: 2px 8px;
+  padding: 3px 8px;
   border: 1px solid var(--line);
-  border-radius: 6px;
-  background: var(--surface-2);
+  border-radius: 5px;
+  background: transparent;
   color: var(--fg-muted);
   font: inherit;
   font-size: 11.5px;
   line-height: 1.4;
   cursor: pointer;
+  transition: border-color 0.12s ease, background 0.12s ease, color 0.12s ease;
 }
 
 .knowledge-action:hover {
   border-color: var(--line-strong);
+  background: var(--surface);
   color: var(--fg);
 }
 
@@ -1824,7 +1826,7 @@ a.wiki-link:hover {
   height: min(60vh, 460px);
   min-height: 220px;
   border: 1px solid var(--line);
-  border-radius: 9px;
+  border-radius: 8px;
   background: var(--surface-2);
   overflow: auto;
   overscroll-behavior: contain;

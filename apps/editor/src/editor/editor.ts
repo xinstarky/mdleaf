@@ -131,11 +131,11 @@ export interface EditorHandle {
 }
 
 const highlightStyle = HighlightStyle.define([
-  { tag: tags.heading1, fontWeight: '700', fontSize: '1.28em', color: 'var(--fg)' },
-  { tag: tags.heading2, fontWeight: '700', fontSize: '1.16em', color: 'var(--fg)' },
-  { tag: tags.heading3, fontWeight: '650', color: 'var(--fg)' },
-  { tag: [tags.heading4, tags.heading5, tags.heading6], fontWeight: '650', color: 'var(--fg)' },
-  { tag: tags.strong, fontWeight: '700', color: 'var(--fg)' },
+  { tag: tags.heading1, fontWeight: '650', fontSize: '1.24em', color: 'var(--fg)' },
+  { tag: tags.heading2, fontWeight: '600', fontSize: '1.14em', color: 'var(--fg)' },
+  { tag: tags.heading3, fontWeight: '600', color: 'var(--fg)' },
+  { tag: [tags.heading4, tags.heading5, tags.heading6], fontWeight: '600', color: 'var(--fg)' },
+  { tag: tags.strong, fontWeight: '650', color: 'var(--fg)' },
   { tag: tags.emphasis, fontStyle: 'italic' },
   { tag: tags.strikethrough, textDecoration: 'line-through', color: 'var(--fg-muted)' },
   {
@@ -143,6 +143,7 @@ const highlightStyle = HighlightStyle.define([
     color: 'var(--accent)',
     textDecoration: 'underline',
     textUnderlineOffset: '2px',
+    textDecorationColor: 'color-mix(in srgb, var(--accent) 45%, transparent)',
   },
   { tag: tags.monospace, color: 'var(--syntax-code)', fontFamily: 'var(--mono)' },
   { tag: [tags.quote, tags.comment], color: 'var(--fg-muted)', fontStyle: 'italic' },
@@ -169,7 +170,7 @@ const editorTheme = EditorView.theme({
     overflow: 'auto',
   },
   '.cm-content': {
-    padding: '22px 24px 40vh 10px',
+    padding: '24px 28px 32vh 12px',
     caretColor: 'var(--accent)',
   },
   '.cm-line': { padding: '0 6px' },
@@ -177,9 +178,10 @@ const editorTheme = EditorView.theme({
     backgroundColor: 'transparent',
     color: 'var(--fg-subtle)',
     border: 'none',
-    paddingLeft: '14px',
+    paddingLeft: '18px',
+    fontSize: '12px',
   },
-  '.cm-lineNumbers .cm-gutterElement': { padding: '0 10px 0 0', minWidth: '30px' },
+  '.cm-lineNumbers .cm-gutterElement': { padding: '0 12px 0 0', minWidth: '30px' },
   '.cm-activeLine': { backgroundColor: 'var(--active-line)' },
   '.cm-activeLineGutter': { backgroundColor: 'transparent', color: 'var(--fg-muted)' },
   '.cm-selectionBackground': { backgroundColor: 'var(--selection)' },

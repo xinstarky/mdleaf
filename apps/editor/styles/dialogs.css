@@ -6,7 +6,7 @@
   max-height: calc(100dvh - 32px);
   padding: 22px 24px;
   border: 1px solid var(--line);
-  border-radius: 13px;
+  border-radius: 12px;
   background: var(--surface);
   color: var(--fg);
   box-shadow: var(--shadow-lg);
@@ -30,8 +30,8 @@
 
 .dialog h2 {
   margin: 0 0 14px;
-  font-size: 15px;
-  font-weight: 650;
+  font-size: 16px;
+  font-weight: 600;
   line-height: 1.35;
   letter-spacing: -0.005em;
 }
@@ -73,7 +73,7 @@
 .field > span {
   color: var(--fg-muted);
   font-size: 12px;
-  font-weight: 550;
+  font-weight: 500;
   line-height: 1.4;
 }
 
@@ -110,7 +110,7 @@
 .field textarea:focus {
   border-color: var(--accent);
   background: var(--surface);
-  box-shadow: 0 0 0 3px var(--accent-soft);
+  box-shadow: 0 0 0 2px var(--accent-soft);
 }
 
 .field select {
@@ -130,7 +130,7 @@
   align-items: center;
   justify-content: flex-end;
   gap: 8px;
-  margin-top: 20px;
+  margin-top: 18px;
 }
 
 .dialog.translate-dialog {
@@ -228,7 +228,7 @@
   min-height: 0;
   margin-top: 12px;
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: 8px;
   background: var(--surface-2);
   overflow: hidden;
 }
@@ -244,7 +244,7 @@
   color: var(--fg-subtle);
   font-size: 11.5px;
   font-weight: 600;
-  letter-spacing: 0.02em;
+  letter-spacing: 0.04em;
   line-height: 1.35;
 }
 
@@ -327,7 +327,7 @@
   min-height: 0;
   margin-top: 14px;
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: 8px;
   background: var(--surface-2);
   overflow: hidden;
 }
@@ -340,7 +340,7 @@
   color: var(--fg-subtle);
   font-size: 11.5px;
   font-weight: 600;
-  letter-spacing: 0.02em;
+  letter-spacing: 0.04em;
   line-height: 1.35;
 }
 
@@ -420,9 +420,9 @@ input[type="checkbox"]:focus-visible {
   min-height: 0;
   max-height: min(36vh, 320px);
   margin-top: 8px;
-  padding: 6px;
+  padding: 5px;
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: 8px;
   background: var(--surface-2);
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -606,7 +606,7 @@ input[type="checkbox"]:focus-visible {
   margin: 10px 0 0;
   padding: 12px 14px;
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: 8px;
   background: var(--surface-2);
   overflow: auto;
   overscroll-behavior: contain;
@@ -667,11 +667,11 @@ input[type="checkbox"]:focus-visible {
   flex: 0 0 236px;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 3px;
   min-height: 0;
-  padding: 6px;
+  padding: 5px;
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: 8px;
   background: var(--surface-2);
   overflow: auto;
   overscroll-behavior: contain;
@@ -689,7 +689,7 @@ input[type="checkbox"]:focus-visible {
   width: 100%;
   padding: 9px 10px;
   border: 1px solid transparent;
-  border-radius: 7px;
+  border-radius: 5px;
   background: transparent;
   color: var(--fg);
   font: inherit;
@@ -750,7 +750,7 @@ input[type="checkbox"]:focus-visible {
   margin: 0;
   padding: 14px 16px;
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: 8px;
   background: var(--surface-2);
   overflow: auto;
   overscroll-behavior: contain;
@@ -829,12 +829,12 @@ input[type="checkbox"]:focus-visible {
   display: flex;
   flex: 0 1 auto;
   flex-direction: column;
-  gap: 4px;
+  gap: 3px;
   min-height: 0;
   max-height: min(52vh, 360px);
-  padding: 6px;
+  padding: 5px;
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: 8px;
   background: var(--surface-2);
   overflow: auto;
   overscroll-behavior: contain;
@@ -861,7 +861,7 @@ input[type="checkbox"]:focus-visible {
   width: 100%;
   padding: 9px 10px;
   border: 1px solid transparent;
-  border-radius: 7px;
+  border-radius: 5px;
   background: transparent;
   color: var(--fg);
   font: inherit;
@@ -992,7 +992,7 @@ input[type="checkbox"]:focus-visible {
   max-height: 260px;
   padding: 4px;
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: 9px;
   background: var(--surface);
   box-shadow: var(--shadow-md);
   overflow-y: auto;
@@ -1007,7 +1007,7 @@ input[type="checkbox"]:focus-visible {
   width: 100%;
   padding: 7px 9px;
   border: 0;
-  border-radius: 7px;
+  border-radius: 5px;
   background: transparent;
   color: var(--fg);
   font: inherit;
@@ -1088,18 +1088,18 @@ input[type="checkbox"]:focus-visible {
 
 .shortcut-section {
   min-width: 0;
-  padding: 14px 14px 12px;
+  padding: 14px 14px 10px;
   border: 1px solid var(--line);
-  border-radius: 11px;
+  border-radius: 8px;
   background: var(--surface-2);
 }
 
 .shortcut-section h3 {
-  margin: 0 0 9px;
+  margin: 0 0 8px;
   color: var(--fg);
-  font-size: 12px;
-  font-weight: 650;
-  letter-spacing: 0.02em;
+  font-size: 12.5px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
 }
 
 .shortcut-section p {
@@ -1155,16 +1155,16 @@ kbd {
 .tts-bar {
   position: fixed;
   left: 50%;
-  bottom: 44px;
+  bottom: 42px;
   transform: translateX(-50%);
   z-index: 210;
   display: flex;
   align-items: center;
   gap: 8px;
   max-width: calc(100vw - 24px);
-  padding: 7px 12px;
+  padding: 6px 11px;
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: 8px;
   background: var(--surface);
   color: var(--fg);
   box-shadow: var(--shadow-md);
@@ -1213,15 +1213,15 @@ body:has(.ai-chat-panel:not([hidden])) .toasts {
   align-items: center;
   gap: 9px;
   max-width: min(380px, calc(100vw - 32px));
-  padding: 10px 14px;
+  padding: 9px 12px;
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: 8px;
   background: var(--surface);
   box-shadow: var(--shadow-md);
   color: var(--fg);
   font-size: 12.5px;
   opacity: 0;
-  transform: translateY(6px);
+  transform: translateY(5px);
   transition: opacity 0.16s ease, transform 0.16s ease;
   pointer-events: auto;
   cursor: pointer;

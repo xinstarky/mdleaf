@@ -5,8 +5,8 @@
   flex: 0 0 var(--titlebar-h);
   display: flex;
   align-items: center;
-  gap: 3px;
-  padding-left: 10px;
+  gap: 2px;
+  padding-left: 12px;
   background: var(--surface);
   border-bottom: 1px solid var(--line);
   user-select: none;
@@ -18,13 +18,13 @@
   align-items: center;
   gap: 7px;
   flex: 0 0 auto;
-  padding-right: 5px;
+  padding-right: 8px;
 }
 
 .titlebar-brand .brand-mark {
-  width: 23px;
-  height: 23px;
-  border-radius: 6px;
+  width: 21px;
+  height: 21px;
+  border-radius: 5px;
   background: url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA1MTIgNTEyIiByb2xlPSJpbWciIGFyaWEtbGFiZWw9Im1kbGVhZiBpY29uIiA+PHJlY3Qgd2lkdGg9IjUxMiIgaGVpZ2h0PSI1MTIiIHJ4PSIxMjIiIGZpbGw9IiMxMjNCMkQiLz48cGF0aCBkPSJNMjMxLjI3IDQ2MS45MVExOTkuMzQgNDYxLjkxIDE3My4yIDQ1MC4zNVExNDcuMDYgNDM4Ljc5IDEyOC4wNyA0MTguMTVRMTA5LjA4IDM5Ny41MSA5OC45IDM2OS40NFE4OC43MSAzNDEuMzcgODguNzEgMzA4LjM1VjI5NS4xNFE4OC43MSAyNjIuMTEgOTguMzUgMjMzLjc3UTEwNy45OCAyMDUuNDIgMTI2LjE0IDE4NC4yM1ExNDQuMyAxNjMuMDQgMTcwLjE3IDE1MS4yMVExOTYuMDQgMTM5LjM3IDIyNy45NiAxMzkuMzdRMjY0Ljg0IDEzOS4zNyAyOTAuOTkgMTU1LjYxUTMxNy4xMyAxNzEuODUgMzMxLjE2IDIwMi42N1EzNDUuMiAyMzMuNDkgMzQ2LjMgMjc3LjUyTDMyMy4xOCAyNjAuNDZWNTAuMjFINDIzLjM2VjQ1MkgzNDQuMVYzMjguNzFIMzU1LjExUTM1NC4wMSAzNjkuNDQgMzM4LjYgMzk5LjQ0UTMyMy4xOCA0MjkuNDMgMjk1Ljk0IDQ0NS42N1EyNjguNjkgNDYxLjkxIDIzMS4yNyA0NjEuOTFaIiBmaWxsPSIjRjVGMUU2Ii8+PHBhdGggZD0iTTI2MS41NCA0MDQuNjdDMjkxLjI2IDM3MC41NCAzMDkuOTcgMzI3LjYxIDMwNS41NyAyNzYuOTdDMzAxLjcyIDIzNi4yNCAyODMuNTYgMjEyLjAzIDI1OS4zNCAyMDMuMjJDMjM1LjEyIDIxMC45MiAyMTUuMzEgMjM2LjI0IDIwOS44IDI3NS44N0MyMDQuMyAzMjUuNDEgMjI1LjIxIDM2OS40NCAyNjEuNTQgNDA0LjY3WiIgZmlsbD0iIzM1OTk1NSIvPjwvc3ZnPg==") center / contain no-repeat;
   background-color: transparent;
   transform: translateY(-0.5px);
@@ -34,8 +34,8 @@
 .titlebar-name {
   color: var(--fg);
   font-size: 12.5px;
-  font-weight: 650;
-  letter-spacing: -0.005em;
+  font-weight: 600;
+  letter-spacing: 0;
   cursor: default;
 }
 
@@ -46,14 +46,15 @@
 
 .titlebar .doc-button {
   max-width: 260px;
-  height: 28px;
-  padding: 3px 8px;
-  border-radius: 7px;
+  height: 27px;
+  padding: 3px 7px;
+  border-radius: 6px;
 }
 
 .titlebar .doc-name {
   font-size: 12.5px;
-  font-weight: 550;
+  font-weight: 500;
+  color: var(--fg);
 }
 
 .titlebar .recent-popover {
@@ -83,7 +84,7 @@
   height: 26px;
   padding: 0 9px;
   border: 0;
-  border-radius: 6px;
+  border-radius: 5px;
   background: transparent;
   color: var(--fg-muted);
   font-size: 12.5px;
@@ -98,14 +99,14 @@
 }
 
 .menu-popover {
-  top: calc(100% + 6px);
+  top: calc(100% + 5px);
   left: 0;
-  min-width: 236px;
+  min-width: 228px;
   max-height: calc(100dvh - 64px);
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: 6px;
-  border-radius: 10px;
+  padding: 5px;
+  border-radius: 9px;
   z-index: 70;
 }
 
@@ -128,7 +129,7 @@
 }
 
 .menu-sub-trigger[aria-expanded="true"] {
-  background: var(--accent-soft);
+  background: var(--surface-2);
   color: var(--fg);
   outline: none;
 }
@@ -145,12 +146,13 @@
   align-items: center;
   gap: 8px;
   width: 100%;
-  padding: 7px 9px;
+  padding: 6px 9px;
   border: 0;
-  border-radius: 6px;
+  border-radius: 5px;
   background: transparent;
   color: var(--fg);
   font-size: 12.5px;
+  line-height: 1.45;
   text-align: left;
   white-space: nowrap;
 }
@@ -192,7 +194,7 @@
 
 .menu-sep {
   height: 1px;
-  margin: 6px 8px;
+  margin: 5px 7px;
   background: var(--line);
 }
 
@@ -251,10 +253,10 @@ body:not([data-desktop="true"]) .desktop-only {
   flex: 0 0 auto;
   display: flex;
   align-items: flex-end;
-  gap: 3px;
+  gap: 2px;
   min-height: var(--tabbar-h);
-  padding: 5px 12px 0;
-  background: var(--bg);
+  padding: 6px 10px 0;
+  background: var(--surface-2);
   border-bottom: 1px solid var(--line);
   overflow-x: auto;
   overflow-y: hidden;
@@ -274,19 +276,20 @@ body:not([data-desktop="true"]) .desktop-only {
   align-items: center;
   gap: 6px;
   flex: 0 0 auto;
-  max-width: 230px;
-  min-width: 112px;
-  height: 29px;
-  padding: 0 5px 0 12px;
+  max-width: 220px;
+  min-width: 110px;
+  height: 28px;
+  padding: 0 5px 0 11px;
   border: 1px solid transparent;
   border-bottom: none;
-  border-radius: 7px 7px 0 0;
+  border-radius: 6px 6px 0 0;
   color: var(--fg-muted);
   background: transparent;
+  transition: background 0.12s ease, color 0.12s ease;
 }
 
 .tab:hover:not(.active) {
-  background: color-mix(in srgb, var(--surface) 58%, transparent);
+  background: color-mix(in srgb, var(--surface) 52%, transparent);
   color: var(--fg);
 }
 
@@ -358,10 +361,10 @@ body:not([data-desktop="true"]) .desktop-only {
   margin-bottom: 2px;
   padding: 0;
   border: 1px solid transparent;
-  border-radius: 6px;
+  border-radius: 5px;
   background: transparent;
   color: var(--fg-muted);
-  font-size: 16px;
+  font-size: 17px;
   line-height: 1;
   transition: color 0.12s ease, border-color 0.12s ease, background 0.12s ease;
 }
@@ -701,7 +704,7 @@ body:not([data-desktop="true"]) .desktop-only {
 .command-input {
   flex: 0 0 auto;
   width: 100%;
-  padding: 16px 18px;
+  padding: 15px 18px;
   border: 0;
   border-bottom: 1px solid var(--line);
   background: transparent;
@@ -720,7 +723,7 @@ body:not([data-desktop="true"]) .desktop-only {
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: 8px;
+  padding: 6px;
 }
 
 .command-row {
@@ -729,14 +732,14 @@ body:not([data-desktop="true"]) .desktop-only {
   justify-content: space-between;
   gap: 16px;
   width: 100%;
-  padding: 9px 12px;
+  padding: 8px 10px;
   border: 0;
-  border-radius: 8px;
+  border-radius: 6px;
   background: transparent;
   color: var(--fg);
   text-align: left;
   font-size: 13px;
-  line-height: 1.4;
+  line-height: 1.45;
   cursor: pointer;
   transition: background 0.12s ease, color 0.12s ease;
 }
@@ -749,11 +752,10 @@ body:not([data-desktop="true"]) .desktop-only {
   background: var(--accent-soft);
   color: var(--fg);
   font-weight: 550;
-  box-shadow: inset 2px 0 0 var(--accent);
 }
 
 .command-row[aria-selected="true"]:hover {
-  background: color-mix(in srgb, var(--accent) 15%, transparent);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
 }
 
 .command-row:focus-visible {
@@ -793,16 +795,21 @@ html[data-focus="on"] .shell {
 
 .focus-exit {
   position: fixed;
-  right: 22px;
-  bottom: 22px;
+  right: 20px;
+  bottom: 20px;
   z-index: 95;
-  padding: 7px 13px;
-  border: 1px solid var(--line-strong);
-  border-radius: 8px;
+  padding: 6px 11px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
   background: var(--surface);
   color: var(--fg-muted);
   font-size: 12px;
   box-shadow: var(--shadow-md);
+  opacity: 0.86;
+}
+
+.focus-exit:hover {
+  opacity: 1;
 }
 
 .focus-exit:hover {

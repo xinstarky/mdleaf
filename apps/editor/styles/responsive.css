@@ -1,5 +1,5 @@
 /* ============ 响应式 ============ */
-@media (max-width: 1180px) {
+@media (max-width: 1040px) {
   .formatbar,
   .appbar-center {
     display: none;
@@ -30,7 +30,7 @@
 
   .outline-panel {
     position: fixed;
-    top: calc(var(--titlebar-h) + var(--appbar-h));
+    top: calc(var(--titlebar-h) + var(--appbar-h) + var(--tabbar-h));
     bottom: var(--statusbar-h);
     left: 0;
     z-index: 40;
@@ -95,11 +95,11 @@
   }
 
   .backdrop {
-    inset: calc(var(--titlebar-h) + var(--appbar-h)) 0 var(--statusbar-h);
+    inset: calc(var(--titlebar-h) + var(--appbar-h) + var(--tabbar-h)) 0 var(--statusbar-h);
   }
 
   .outline-panel {
-    top: calc(var(--titlebar-h) + var(--appbar-h));
+    top: calc(var(--titlebar-h) + var(--appbar-h) + var(--tabbar-h));
   }
 }
 
@@ -148,6 +148,10 @@
   .preview-toolbar-inner {
     padding-left: 18px;
     padding-right: 18px;
+  }
+
+  .appbar {
+    padding: 0 8px;
   }
 }
 
