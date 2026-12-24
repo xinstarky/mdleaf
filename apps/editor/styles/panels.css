@@ -100,11 +100,16 @@
   box-sizing: border-box;
 }
 
+.export-theme-dialog .field:has(> .export-check) {
+  margin-bottom: 9px;
+}
+
 .export-theme-dialog .export-check {
   display: flex;
   flex-direction: row;
   align-items: center;
   gap: 8px;
+  padding: 2px 0;
   color: var(--fg);
   font-size: 13px;
   font-weight: 500;
@@ -158,7 +163,7 @@
 
 .lan-share-row {
   display: flex;
-  align-items: center;
+  align-items: stretch;
   gap: 8px;
 }
 
@@ -169,8 +174,11 @@
 
 .lan-share-row .btn {
   flex: 0 0 auto;
-  min-width: 52px;
+  min-width: 56px;
+  min-height: 36px;
+  padding: 0 12px;
   border-color: var(--line);
+  border-radius: 7px;
   background: var(--surface);
   color: var(--fg);
   box-shadow: none;
@@ -247,7 +255,7 @@
   margin: 0;
   color: var(--fg);
   font-size: 14px;
-  font-weight: 650;
+  font-weight: 600;
 }
 
 .info-status-note {
@@ -320,7 +328,7 @@
 .update-status .info-status-text {
   color: var(--fg);
   font-size: 14px;
-  font-weight: 650;
+  font-weight: 600;
   letter-spacing: 0.005em;
 }
 
@@ -385,17 +393,16 @@
 }
 
 .update-switch-row {
-  margin-top: 12px;
-  padding: 12px 14px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: var(--surface-2);
-  transition: background 0.12s ease, border-color 0.12s ease;
+  margin-top: 14px;
+  padding: 13px 0 5px;
+  border: 0;
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+  background: transparent;
 }
 
 .update-switch-row:hover {
-  border-color: var(--line-strong);
-  background: color-mix(in srgb, var(--surface-2) 70%, var(--surface));
+  background: transparent;
 }
 
 .update-actions {
@@ -495,7 +502,7 @@
   background: color-mix(in srgb, var(--surface) 60%, transparent);
   color: var(--fg);
   font-size: 12px;
-  font-weight: 650;
+  font-weight: 600;
   letter-spacing: 0.02em;
 }
 
@@ -522,7 +529,7 @@
   margin: 14px 0 6px;
   color: var(--fg);
   font-size: 12.5px;
-  font-weight: 650;
+  font-weight: 600;
   letter-spacing: 0.01em;
 }
 
@@ -557,7 +564,7 @@
 
 .update-notes strong {
   color: var(--fg);
-  font-weight: 650;
+  font-weight: 600;
 }
 
 @media (max-width: 640px) {
@@ -584,25 +591,25 @@
   display: inline-flex;
   flex: 0 0 auto;
   align-self: flex-start;
-  gap: 2px;
-  margin: 8px 12px 0;
+  gap: 1px;
+  margin: 9px 12px 2px;
   padding: 2px;
   border: 1px solid var(--line);
-  border-radius: 7px;
-  background: var(--surface-2);
+  border-radius: 6px;
+  background: var(--surface);
 }
 
 .ai-view-tab {
-  padding: 4px 12px;
+  padding: 4px 10px;
   border: 0;
-  border-radius: 6px;
+  border-radius: 4px;
   background: transparent;
   color: var(--fg-muted);
   font: inherit;
   font-size: 12px;
   line-height: 1.35;
   cursor: pointer;
-  transition: background 0.12s ease, color 0.12s ease, box-shadow 0.12s ease;
+  transition: background 0.12s ease, color 0.12s ease;
 }
 
 .ai-view-tab:hover {
@@ -616,10 +623,9 @@
 }
 
 .ai-view-tab.active {
-  background: var(--surface);
-  color: var(--fg);
+  background: var(--accent-soft);
+  color: var(--accent);
   font-weight: 600;
-  box-shadow: var(--shadow-sm);
 }
 
 .ai-diff {
@@ -1172,7 +1178,7 @@ body.ai-chat-resizing * {
 .ai-chat-markdown h6 {
   margin: 1em 0 0.45em;
   color: var(--fg);
-  font-weight: 650;
+  font-weight: 600;
   line-height: 1.35;
 }
 
@@ -1202,7 +1208,7 @@ body.ai-chat-resizing * {
 }
 
 .ai-chat-markdown strong {
-  font-weight: 650;
+  font-weight: 600;
 }
 
 .ai-chat-markdown del {
@@ -1821,6 +1827,10 @@ a.wiki-link:hover {
   flex: 0 0 auto;
 }
 
+.dialog.knowledge-graph-dialog > .dialog-actions {
+  justify-content: space-between;
+}
+
 .knowledge-graph-canvas {
   flex: 0 1 auto;
   height: min(60vh, 460px);
@@ -1903,5 +1913,5 @@ a.wiki-link:hover {
 
 .graph-node.current .graph-node-label {
   fill: var(--fg);
-  font-weight: 650;
+  font-weight: 600;
 }

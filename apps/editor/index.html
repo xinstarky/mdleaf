@@ -423,6 +423,10 @@
         </nav>
         <div class="sheet-body settings-panels">
           <section class="settings-panel" role="tabpanel" id="settings-panel-general" aria-labelledby="settings-tab-general" data-settings-panel="general">
+            <header class="settings-panel-head">
+              <p class="settings-panel-title" role="heading" aria-level="3">通用</p>
+              <p class="settings-panel-desc">选择界面语言，以及桌面窗口的显示与关闭方式。</p>
+            </header>
             <section class="setting-group">
               <h3>界面语言</h3>
               <div class="setting-row setting-row-stack">
@@ -453,8 +457,12 @@
           </section>
 
           <section class="settings-panel" role="tabpanel" id="settings-panel-appearance" aria-labelledby="settings-tab-appearance" data-settings-panel="appearance" hidden>
+            <header class="settings-panel-head">
+              <p class="settings-panel-title" role="heading" aria-level="3">外观</p>
+              <p class="settings-panel-desc">选择主题配色，并调整编辑器与预览的排版参数。</p>
+            </header>
             <section class="setting-group">
-              <h3>外观</h3>
+              <h3>配色与排版</h3>
               <div class="setting-row setting-row-stack">
                 <div class="setting-label">
                   <label>主题</label>
@@ -594,8 +602,12 @@
           </section>
 
           <section class="settings-panel" role="tabpanel" id="settings-panel-editing" aria-labelledby="settings-tab-editing" data-settings-panel="editing" hidden>
+            <header class="settings-panel-head">
+              <p class="settings-panel-title" role="heading" aria-level="3">编辑</p>
+              <p class="settings-panel-desc">控制编辑器行为、自动保存与自定义文档模板。</p>
+            </header>
             <section class="setting-group">
-              <h3>编辑</h3>
+              <h3>编辑器行为</h3>
               <label class="switch-row">
                 <span class="switch-copy"><strong>显示行号</strong><small>在编辑器左侧显示行号与当前行</small></span>
                 <input type="checkbox" data-setting="lineNumbers" />
@@ -639,8 +651,12 @@
           </section>
 
           <section class="settings-panel" role="tabpanel" id="settings-panel-markdown" aria-labelledby="settings-tab-markdown" data-settings-panel="markdown" hidden>
+            <header class="settings-panel-head">
+              <p class="settings-panel-title" role="heading" aria-level="3">Markdown 与预览</p>
+              <p class="settings-panel-desc">配置 Markdown 扩展、公式图表渲染与内容安全策略。</p>
+            </header>
             <section class="setting-group">
-              <h3>Markdown 与预览</h3>
+              <h3>渲染与同步</h3>
               <label class="switch-row">
                 <span class="switch-copy"><strong>GFM 扩展</strong><small>表格、删除线、任务列表与裸链接</small></span>
                 <input type="checkbox" data-setting="gfm" />
@@ -679,9 +695,12 @@
           </section>
 
           <section class="settings-panel" role="tabpanel" id="settings-panel-translation" aria-labelledby="settings-tab-translation" data-settings-panel="translation" hidden>
+            <header class="settings-panel-head">
+              <p class="settings-panel-title" role="heading" aria-level="3">翻译与 AI</p>
+              <p class="settings-panel-desc">配置 OpenAI 兼容服务；仅在翻译、预览译文或执行 AI 写作时，才会将相应内容发送到下方端点。</p>
+            </header>
             <section class="setting-group">
-              <h3>翻译与 AI 服务</h3>
-              <p class="setting-hint">使用 OpenAI 兼容（Chat Completions）接口提供翻译与 AI 写作，支持主流服务商预设；仅在点击翻译、开启预览译文或执行 AI 写作动作时，将相应内容发送到下方配置的端点。</p>
+              <h3>服务配置</h3>
               <div class="translate-settings">
                 <div class="translate-providers setting-field-wide">
                   <div class="provider-group">
@@ -808,6 +827,10 @@
 
           
           <section class="settings-panel" role="tabpanel" id="settings-panel-update" aria-labelledby="settings-tab-update" data-settings-panel="update" hidden>
+            <header class="settings-panel-head">
+              <p class="settings-panel-title" role="heading" aria-level="3">更新</p>
+              <p class="settings-panel-desc">查看当前版本，并管理新版本检查与下载。</p>
+            </header>
             <section class="setting-group">
               <h3>版本更新</h3>
               <div id="update-status-card" class="info-status update-status">
@@ -880,6 +903,8 @@
         <p><span class="shortcut-label">删除线</span><span class="shortcut-keys"><kbd>Ctrl</kbd><kbd>Shift</kbd><kbd>X</kbd></span></p>
         <p><span class="shortcut-label">标题 1–6</span><span class="shortcut-keys"><kbd>Alt</kbd><kbd>1…6</kbd></span></p>
         <p><span class="shortcut-label">无序 / 有序 / 引用</span><span class="shortcut-keys"><kbd>Alt</kbd><kbd>U / O / Q</kbd></span></p>
+        <p><span class="shortcut-label">缩进 / 反缩进</span><span class="shortcut-keys"><kbd>Tab</kbd><kbd>Shift</kbd><kbd>Tab</kbd></span></p>
+        <p><span class="shortcut-label">撤销 / 重做</span><span class="shortcut-keys"><kbd>Ctrl</kbd><kbd>Z / Y</kbd></span></p>
       </div>
       <div class="shortcut-section">
         <h3>视图</h3>
@@ -889,8 +914,6 @@
         <p><span class="shortcut-label">查找与替换</span><span class="shortcut-keys"><kbd>Ctrl</kbd><kbd>F</kbd> / <kbd>H</kbd></span></p>
         <p><span class="shortcut-label">设置</span><span class="shortcut-keys"><kbd>Ctrl</kbd><kbd>,</kbd></span></p>
         <p><span class="shortcut-label">快捷键</span><span class="shortcut-keys"><kbd>Ctrl</kbd><kbd>/</kbd></span></p>
-        <p><span class="shortcut-label">缩进 / 反缩进</span><span class="shortcut-keys"><kbd>Tab</kbd><kbd>Shift</kbd><kbd>Tab</kbd></span></p>
-        <p><span class="shortcut-label">撤销 / 重做</span><span class="shortcut-keys"><kbd>Ctrl</kbd><kbd>Z / Y</kbd></span></p>
         <p><span class="shortcut-label">全屏</span><span class="shortcut-keys"><kbd>F11</kbd></span></p>
         <p><span class="shortcut-label">开始演示</span><span class="shortcut-keys"><kbd>F5</kbd></span></p>
         <p><span class="shortcut-label">演示翻页</span><span class="shortcut-keys"><kbd>← ›</kbd> · <kbd>Esc</kbd></span></p>

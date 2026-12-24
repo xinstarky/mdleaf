@@ -188,10 +188,26 @@ export const EN: Record<string, string> = {
   通用: 'General',
   设置分类: 'Settings categories',
   '翻译与 AI': 'Translation & AI',
+  '选择界面语言，以及桌面窗口的显示与关闭方式。':
+    'Choose the interface language and control desktop window behavior.',
   编辑器排版: 'Editor typography',
   阅读排版: 'Reading typography',
   更改会自动保存: 'Changes are saved automatically',
   外观: 'Appearance',
+  '选择主题配色，并调整编辑器与预览的排版参数。':
+    'Choose a theme palette and tune editor and reading typography.',
+  配色与排版: 'Palette & typography',
+  '控制编辑器行为、自动保存与自定义文档模板。':
+    'Control editor behavior, autosave, and custom document templates.',
+  编辑器行为: 'Editor behavior',
+  '配置 Markdown 扩展、公式图表渲染与内容安全策略。':
+    'Configure Markdown extensions, math and diagram rendering, and content security.',
+  渲染与同步: 'Rendering & sync',
+  '配置 OpenAI 兼容服务；仅在翻译、预览译文或执行 AI 写作时，才会将相应内容发送到下方端点。':
+    'Configure an OpenAI-compatible service. Content is sent to the endpoint below only when translating, previewing a translation, or running AI writing actions.',
+  服务配置: 'Service configuration',
+  '查看当前版本，并管理新版本检查与下载。':
+    'View the current version and manage update checks and downloads.',
   主题: 'Theme',
   '挑一套顺眼的配色；“跟随系统”会随操作系统的深浅色自动切换。':
     'Pick a palette; “Follow system” matches the OS light/dark setting.',

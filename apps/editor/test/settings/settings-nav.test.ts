@@ -332,6 +332,6 @@ describe('设置弹窗结构', () => {
     expect(markdown?.querySelector('[data-setting="allowHtml"]')).not.toBeNull();
     expect(markdown?.querySelector('[data-setting="outline"]')).toBeNull();
     expect(markdown?.querySelector('[data-setting="focusMode"]')).toBeNull();
-    expect(markdown?.querySelector('h3')?.textContent).toBe('Markdown 与预览');
+    expect(markdown?.querySelector('h3')?.textContent).toBe('渲染与同步');
   });
 });
