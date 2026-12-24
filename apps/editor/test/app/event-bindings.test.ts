@@ -198,6 +198,7 @@ describe('event-bindings', () => {
     if (previewPane === null) throw new Error('preview pane missing');
     const mockSync = {
       isPreviewScrollDriven: vi.fn(() => false),
+      cancelFollow: vi.fn(),
       previewOffsetAtReference: vi.fn(() => 42 as number | null),
       previewToEditor: vi.fn(),
     };
@@ -206,12 +207,14 @@ describe('event-bindings', () => {
     try {
       previewPane.dispatchEvent(new Event('scroll'));
       expect(deps.outlineView.updateActive).toHaveBeenCalledWith(42);
+      expect(mockSync.cancelFollow).toHaveBeenCalledTimes(1);
       expect(mockSync.previewToEditor).toHaveBeenCalledTimes(1);
 
       deps.outlineView.updateActive.mockClear();
       mockSync.isPreviewScrollDriven.mockReturnValue(true);
       previewPane.dispatchEvent(new Event('scroll'));
       expect(deps.outlineView.updateActive).not.toHaveBeenCalled();
+      expect(mockSync.cancelFollow).toHaveBeenCalledTimes(1);
       expect(mockSync.previewToEditor).toHaveBeenCalledTimes(2);
     } finally {
       deps.getSync = original;

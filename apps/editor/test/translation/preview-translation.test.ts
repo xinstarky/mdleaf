@@ -14,15 +14,20 @@ function deferred<T>() {
 }
 
 function setup(overrides: Partial<Parameters<typeof createPreviewTranslation>[0]> = {}) {
+  const toolbar = document.createElement('div');
   const originalButton = document.createElement('button');
   const translatedButton = document.createElement('button');
+  const entryButton = document.createElement('button');
   const languageInput = document.createElement('input');
   const statusEl = document.createElement('div');
   const retryButton = document.createElement('button');
   const exportButton = document.createElement('button');
+  toolbar.dataset.mode = 'original';
   document.body.append(
+    toolbar,
     originalButton,
     translatedButton,
+    entryButton,
     languageInput,
     statusEl,
     retryButton,
@@ -45,8 +50,10 @@ function setup(overrides: Partial<Parameters<typeof createPreviewTranslation>[0]
 
   const controller = createPreviewTranslation({
     elements: {
+      toolbar,
       originalButton,
       translatedButton,
+      entryButton,
       languageInput,
       statusEl,
       retryButton,
@@ -72,8 +79,10 @@ function setup(overrides: Partial<Parameters<typeof createPreviewTranslation>[0]
 
   return {
     controller,
+    toolbar,
     originalButton,
     translatedButton,
+    entryButton,
     languageInput,
     statusEl,
     retryButton,
@@ -363,5 +372,27 @@ describe('preview-translation', () => {
 
     ctx.controller.setMode(false);
     expect(ctx.exportButton.hidden).toBe(true);
+  });
+
+  it('原文阅读态切换为译文态时更新工具栏模式并交接焦点，切回原文回到入口按钮', async () => {
+    const ctx = setup();
+    expect(ctx.toolbar.dataset.mode).toBe('original');
+
+    ctx.entryButton.focus();
+    ctx.entryButton.click();
+    expect(ctx.toolbar.dataset.mode).toBe('translated');
+    expect(ctx.translatedButton.classList.contains('active')).toBe(true);
+    await flush();
+    expect(document.activeElement).toBe(ctx.translatedButton);
+
+    ctx.originalButton.click();
+    expect(ctx.toolbar.dataset.mode).toBe('original');
+    expect(ctx.controller.isTranslated()).toBe(false);
+    expect(document.activeElement).toBe(ctx.entryButton);
+
+    ctx.entryButton.click();
+    await flush();
+    expect(ctx.toolbar.dataset.mode).toBe('translated');
+    expect(ctx.translate).toHaveBeenCalledTimes(1);
   });
 });

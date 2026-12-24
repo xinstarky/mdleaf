@@ -126,8 +126,13 @@ export function createSync(targets: SyncTargets): SyncHandle {
   }
 
   function isSelfPreviewScroll(): boolean {
-    // 平滑跟随过程中逐帧写入的滚动事件都视为自身滚动，避免反向同步编辑器
-    if (followAnimating) return true;
+    // 平滑跟随过程中只有落在动画预期步长位置上的滚动才算自身滚动；
+    // 用户在中途把预览滚到别处时必须交还滚动控制权。
+    if (followAnimating) {
+      return (
+        expectedPreviewTop !== null && Math.abs(targets.preview.scrollTop - expectedPreviewTop) <= 2
+      );
+    }
     if (!previewLocked) return false;
     if (
       expectedPreviewTop !== null &&

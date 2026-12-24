@@ -367,6 +367,28 @@ describe('sync', () => {
     expect(ctx.pane.scrollTop).toBeCloseTo(1610.33, 1);
   });
 
+  it('平滑跟随进行中预览被滚到预期步长之外时不误判为动画滚动', () => {
+    const ctx = setup(
+      [
+        { id: 'a', offset: 0, end: 100 },
+        { id: 'b', offset: 100, end: 200 },
+      ],
+      {
+        a: { contentTop: 50, height: 1400 },
+        b: { contentTop: 1450, height: 100 },
+      },
+      { 0: 0, 100: 200 },
+    );
+    Object.defineProperty(ctx.pane, 'scrollHeight', { value: 2400, configurable: true });
+    ctx.setEditorScrollTop(600);
+    ctx.sync.followScroll();
+    flushOneFrame();
+    expect(ctx.sync.isPreviewScrollDriven()).toBe(true);
+
+    ctx.pane.scrollTop = 900;
+    expect(ctx.sync.isPreviewScrollDriven()).toBe(false);
+  });
+
   it('取消平滑跟随后不再继续滚动预览', () => {
     const ctx = setup(
       [

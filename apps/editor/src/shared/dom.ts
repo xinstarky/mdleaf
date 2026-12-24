@@ -52,6 +52,9 @@ export const editorHost: HTMLDivElement = byId<HTMLDivElement>('editor');
 export const editorPane: HTMLElement | null = document.querySelector<HTMLElement>('.editor-pane');
 export const previewEl: HTMLDivElement = byId<HTMLDivElement>('preview');
 export const previewPane: HTMLElement = byId<HTMLElement>('preview-pane');
+export const previewToolbar: HTMLDivElement = byId<HTMLDivElement>('preview-toolbar');
+export const previewTranslateEntry: HTMLButtonElement =
+  byId<HTMLButtonElement>('preview-translate-entry');
 export const previewOriginalButton: HTMLButtonElement =
   byId<HTMLButtonElement>('preview-original-button');
 export const previewTranslatedButton: HTMLButtonElement = byId<HTMLButtonElement>(

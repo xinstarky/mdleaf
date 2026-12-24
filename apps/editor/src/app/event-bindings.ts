@@ -606,8 +606,10 @@ export function bindMainEvents(deps: EventBindingsDeps): void {
     () => {
       const sync = deps.getSync();
       // 由编辑器同步驱动的预览滚动不重复推断大纲，避免平滑跟随过程中高亮来回跳；
-      // 用户直接滚动预览（包括关闭滚动同步或仅预览视图）时按预览参考线更新大纲。
+      // 用户直接滚动预览（包括关闭滚动同步或仅预览视图）时按预览参考线更新大纲，
+      // 同时取消尚未结束的平滑跟随，防止动画把视图拉回旧位置。
       if (sync !== null && !sync.isPreviewScrollDriven()) {
+        sync.cancelFollow();
         const offset = sync.previewOffsetAtReference();
         if (offset !== null) deps.outlineView.updateActive(offset);
       }

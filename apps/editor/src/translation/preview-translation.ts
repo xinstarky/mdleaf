@@ -2,8 +2,10 @@ import { t } from '../shared/i18n.js';
 import { describeTranslationError } from './translation.js';
 
 interface PreviewTranslationElements {
+  toolbar?: HTMLElement;
   originalButton: HTMLButtonElement;
   translatedButton: HTMLButtonElement;
+  entryButton?: HTMLButtonElement;
   languageInput: HTMLInputElement;
   statusEl: HTMLElement;
   retryButton: HTMLButtonElement;
@@ -71,6 +73,7 @@ export function createPreviewTranslation(
   }
 
   function syncUi(): void {
+    elements.toolbar?.setAttribute('data-mode', active ? 'translated' : 'original');
     elements.originalButton.classList.toggle('active', !active);
     elements.originalButton.setAttribute('aria-selected', String(!active));
     elements.originalButton.tabIndex = active ? -1 : 0;
@@ -248,8 +251,15 @@ export function createPreviewTranslation(
     else syncUi();
   }
 
-  elements.originalButton.addEventListener('click', () => setMode(false));
+  elements.originalButton.addEventListener('click', () => {
+    setMode(false);
+    elements.entryButton?.focus();
+  });
   elements.translatedButton.addEventListener('click', () => setMode(true));
+  elements.entryButton?.addEventListener('click', () => {
+    setMode(true);
+    if (active) elements.translatedButton.focus();
+  });
   elements.retryButton.addEventListener('click', () => refresh());
   elements.exportButton.addEventListener('click', () => options.onExport?.());
   elements.languageInput.addEventListener('change', () => {

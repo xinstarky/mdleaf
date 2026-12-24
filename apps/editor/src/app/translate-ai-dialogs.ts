@@ -61,7 +61,9 @@ import {
   previewExportBilingual,
   previewOriginalButton,
   previewRetranslate,
+  previewToolbar,
   previewTranslatedButton,
+  previewTranslateEntry,
   previewTranslateLang,
   previewTranslationStatus,
   promptTemplateCancel,
@@ -202,8 +204,10 @@ export function createTranslateAiDialogs(deps: TranslateAiDialogsDeps): Translat
 
   const previewTranslation = createPreviewTranslation({
     elements: {
+      toolbar: previewToolbar,
       originalButton: previewOriginalButton,
       translatedButton: previewTranslatedButton,
+      entryButton: previewTranslateEntry,
       languageInput: previewTranslateLang,
       statusEl: previewTranslationStatus,
       retryButton: previewRetranslate,

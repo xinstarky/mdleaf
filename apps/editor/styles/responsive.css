@@ -121,8 +121,9 @@
     grid-template-columns: 1fr;
   }
 
-  .preview-toolbar {
-    padding: 7px 12px;
+  .preview-toolbar-inner {
+    padding-left: 18px;
+    padding-right: 18px;
   }
 }
 

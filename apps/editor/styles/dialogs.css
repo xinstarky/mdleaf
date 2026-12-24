@@ -976,17 +976,6 @@ input[type="checkbox"]:focus-visible {
   transform: rotate(180deg);
 }
 
-.preview-language-picker {
-  flex: 0 0 auto;
-  width: 132px;
-}
-
-.preview-language-picker .language-picker-toggle {
-  right: 2px;
-  width: 20px;
-  height: 20px;
-}
-
 .language-menu {
   position: fixed;
   z-index: 130;
