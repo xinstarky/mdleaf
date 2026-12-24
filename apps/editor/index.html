@@ -318,10 +318,10 @@
       <div id="divider" class="divider" role="separator" aria-orientation="vertical" aria-label="调整编辑器与预览的宽度" tabindex="0" title="拖动调整宽度，双击恢复"></div>
 
       <section id="preview-pane" class="pane preview-pane" aria-label="预览">
-        <div class="preview-toolbar" id="preview-toolbar" data-mode="original">
+        <div class="preview-toolbar" id="preview-toolbar">
           <div class="preview-toolbar-inner">
             <div class="preview-toolbar-group preview-toolbar-start">
-              <div class="preview-lang-switch" role="tablist" aria-label="预览语言">
+              <div class="segmented preview-lang-switch" role="tablist" aria-label="预览语言">
                 <button type="button" id="preview-original-button" class="active" role="tab" aria-selected="true" title="显示原文预览">原文</button>
                 <button type="button" id="preview-translated-button" role="tab" aria-selected="false" title="翻译后只读预览，不改写源文件">译文</button>
               </div>
@@ -341,7 +341,6 @@
               </div>
             </div>
             <div class="preview-toolbar-group preview-toolbar-end">
-              <button type="button" id="preview-translate-entry" class="preview-translate-entry">预览译文</button>
               <button type="button" id="preview-export-bilingual" class="btn ghost small" hidden>导出双语</button>
               <span id="preview-translation-status" class="preview-translation-status" role="status" hidden></span>
               <button type="button" id="preview-retranslate" class="btn ghost small" hidden>重新翻译</button>
