@@ -758,7 +758,7 @@ select.setting-input:hover:not(:disabled) {
 .theme-card-system .theme-swatch {
   flex: 0 0 92px;
   height: 40px;
-  background: linear-gradient(90deg, #f0eee9 0 50%, #1a1e1a 50% 100%);
+  background: linear-gradient(90deg, #f0eee9 0 50%, #181c19 50% 100%);
   border-color: var(--line);
 }
 
@@ -794,9 +794,9 @@ select.setting-input:hover:not(:disabled) {
   width: 28px;
   height: 3px;
   border-radius: 2px;
-  background: #e8eae4;
+  background: #e9ece6;
   opacity: 0.34;
-  box-shadow: 0 7px 0 rgba(232, 234, 228, 0.22), 0 14px 0 rgba(134, 184, 156, 0.78);
+  box-shadow: 0 7px 0 rgba(233, 236, 230, 0.22), 0 14px 0 rgba(139, 191, 163, 0.78);
 }
 
 .theme-card-system .theme-name {
@@ -813,11 +813,11 @@ select.setting-input:hover:not(:disabled) {
 }
 
 .theme-card[data-theme-choice="dark"] {
-  --tp-bg: #121512;
-  --tp-surface: #222722;
-  --tp-line: #2b302b;
-  --tp-fg: #e8eae4;
-  --tp-accent: #86b89c;
+  --tp-bg: #0f1210;
+  --tp-surface: #202521;
+  --tp-line: #363d37;
+  --tp-fg: #e9ece6;
+  --tp-accent: #8bbfa3;
 }
 
 .theme-card[data-theme-choice="paper"] {
@@ -837,19 +837,19 @@ select.setting-input:hover:not(:disabled) {
 }
 
 .theme-card[data-theme-choice="midnight"] {
-  --tp-bg: #0c1320;
-  --tp-surface: #182538;
-  --tp-line: #223149;
-  --tp-fg: #e5ebf4;
-  --tp-accent: #86b2f0;
+  --tp-bg: #0a111d;
+  --tp-surface: #19263a;
+  --tp-line: #2e425e;
+  --tp-fg: #e8eef7;
+  --tp-accent: #8bb6f2;
 }
 
 .theme-card[data-theme-choice="mocha"] {
-  --tp-bg: #17130f;
-  --tp-surface: #28221a;
-  --tp-line: #332a21;
-  --tp-fg: #efe7db;
-  --tp-accent: #daa05b;
+  --tp-bg: #15110d;
+  --tp-surface: #29221a;
+  --tp-line: #44372b;
+  --tp-fg: #f0e8dc;
+  --tp-accent: #dda461;
 }
 
 .theme-card[data-theme-choice="sakura"] {
@@ -869,19 +869,19 @@ select.setting-input:hover:not(:disabled) {
 }
 
 .theme-card[data-theme-choice="dusk"] {
-  --tp-bg: #12121a;
-  --tp-surface: #222231;
-  --tp-line: #2c2b40;
-  --tp-fg: #eae7f4;
-  --tp-accent: #b3a1e4;
+  --tp-bg: #101018;
+  --tp-surface: #232332;
+  --tp-line: #3b3a55;
+  --tp-fg: #ece9f6;
+  --tp-accent: #b8a6e8;
 }
 
 .theme-card[data-theme-choice="forest"] {
-  --tp-bg: #0e1512;
-  --tp-surface: #1b2721;
-  --tp-line: #22342b;
-  --tp-fg: #e3efe8;
-  --tp-accent: #79c4a0;
+  --tp-bg: #0c1310;
+  --tp-surface: #1b2923;
+  --tp-line: #2e463b;
+  --tp-fg: #e6f1eb;
+  --tp-accent: #7fc9a5;
 }
 
 .setting-row-stack > .segmented { align-self: flex-start; }

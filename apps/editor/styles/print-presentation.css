@@ -181,6 +181,10 @@
   appearance: none;
 }
 
+.print-content li > input[type="checkbox"]::before {
+  display: none;
+}
+
 .print-content li > input[type="checkbox"]:checked {
   border-color: #2e5c45;
   background-color: #2e5c45;
