@@ -65,14 +65,14 @@
   flex-direction: column;
   gap: 6px;
   margin-bottom: 14px;
-  font-size: 12px;
+  font-size: 12.5px;
   color: var(--fg-muted);
 }
 
 .field > label,
 .field > span {
   color: var(--fg-muted);
-  font-size: 12px;
+  font-size: 12.5px;
   font-weight: 500;
   line-height: 1.4;
 }
@@ -133,6 +133,12 @@
   margin-top: 18px;
 }
 
+.dialog-actions .btn {
+  min-height: 34px;
+  padding: 0 14px;
+  font-size: 13px;
+}
+
 .dialog.translate-dialog {
   width: min(580px, calc(100vw - 32px));
   max-width: calc(100vw - 32px);
@@ -177,7 +183,7 @@
   border: 1px solid var(--line);
   border-radius: 7px;
   background: var(--surface-2);
-  font-size: 12.5px;
+  font-size: 13px;
 }
 
 .translate-scope-option {
@@ -221,7 +227,7 @@
 .translate-scope-meta {
   margin: 2px 0 4px;
   color: var(--fg-subtle);
-  font-size: 11.5px;
+  font-size: 12px;
 }
 
 .translate-source {
@@ -246,9 +252,9 @@
   border-bottom: 1px solid var(--line);
   background: color-mix(in srgb, var(--surface) 45%, var(--surface-2));
   color: var(--fg-subtle);
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 600;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.03em;
   line-height: 1.35;
 }
 
@@ -261,7 +267,7 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   font-family: var(--mono);
-  font-size: 12px;
+  font-size: 12.5px;
   line-height: 1.6;
   color: var(--fg);
   tab-size: 2;
@@ -270,7 +276,7 @@
 .translate-status {
   margin: 10px 0 0;
   color: var(--fg-muted);
-  font-size: 12.5px;
+  font-size: 13px;
 }
 
 .translate-loading {
@@ -283,7 +289,7 @@
   border-radius: 8px;
   background: var(--surface-2);
   color: var(--fg-muted);
-  font-size: 12.5px;
+  font-size: 13px;
 }
 
 .translate-loading[hidden] {
@@ -343,9 +349,9 @@
   border-bottom: 1px solid var(--line);
   background: color-mix(in srgb, var(--surface) 45%, var(--surface-2));
   color: var(--fg-subtle);
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 600;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.03em;
   line-height: 1.35;
 }
 
@@ -392,7 +398,7 @@
   margin: 0 0 8px;
   padding: 2px 0;
   color: var(--fg-muted);
-  font-size: 12.5px;
+  font-size: 13px;
   cursor: pointer;
   user-select: none;
 }
@@ -476,7 +482,7 @@ input[type="checkbox"]:focus-visible {
   flex: 1 1 auto;
   min-width: 0;
   overflow: hidden;
-  font-size: 12.5px;
+  font-size: 13px;
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--fg);
@@ -489,7 +495,7 @@ input[type="checkbox"]:focus-visible {
 .batch-size {
   flex: 0 0 auto;
   color: var(--fg-subtle);
-  font-size: 11px;
+  font-size: 12px;
   white-space: nowrap;
 }
 
@@ -498,7 +504,7 @@ input[type="checkbox"]:focus-visible {
   min-width: 0;
   overflow: hidden;
   color: var(--fg-muted);
-  font-size: 11.5px;
+  font-size: 12px;
   text-align: right;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -643,7 +649,7 @@ input[type="checkbox"]:focus-visible {
 .history-meta {
   margin: 0 0 10px;
   color: var(--fg-subtle);
-  font-size: 12px;
+  font-size: 12.5px;
   line-height: 1.5;
   overflow-wrap: anywhere;
 }
@@ -652,10 +658,10 @@ input[type="checkbox"]:focus-visible {
   margin: 8px 0 4px;
   padding: 26px 18px;
   border: 1px dashed var(--line-strong);
-  border-radius: 10px;
+  border-radius: 8px;
   background: var(--surface-2);
   color: var(--fg-muted);
-  font-size: 12.5px;
+  font-size: 13px;
   line-height: 1.65;
   text-align: center;
 }
@@ -719,7 +725,7 @@ input[type="checkbox"]:focus-visible {
 
 .history-item-time {
   color: var(--fg);
-  font-size: 12px;
+  font-size: 12.5px;
   font-variant-numeric: tabular-nums;
 }
 
@@ -729,7 +735,7 @@ input[type="checkbox"]:focus-visible {
   justify-content: space-between;
   gap: 6px;
   color: var(--fg-subtle);
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .history-item-kind {
@@ -813,7 +819,7 @@ input[type="checkbox"]:focus-visible {
 .lint-meta {
   margin: 0 0 10px;
   color: var(--fg-subtle);
-  font-size: 12px;
+  font-size: 12.5px;
   line-height: 1.5;
   overflow-wrap: anywhere;
 }
@@ -893,7 +899,7 @@ input[type="checkbox"]:focus-visible {
   border-radius: 5px;
   background: color-mix(in srgb, var(--warning) 10%, var(--surface));
   color: var(--warning);
-  font-size: 11px;
+  font-size: 11.5px;
   font-weight: 600;
   white-space: nowrap;
 }
@@ -915,14 +921,14 @@ input[type="checkbox"]:focus-visible {
 .lint-location {
   color: var(--fg-subtle);
   font-family: var(--mono);
-  font-size: 11px;
+  font-size: 12px;
   font-variant-numeric: tabular-nums;
 }
 
 .lint-message {
   flex: 1 1 100%;
   color: var(--fg);
-  font-size: 12.5px;
+  font-size: 13px;
   line-height: 1.55;
   overflow-wrap: anywhere;
 }
@@ -1016,7 +1022,7 @@ input[type="checkbox"]:focus-visible {
   background: transparent;
   color: var(--fg);
   font: inherit;
-  font-size: 12.5px;
+  font-size: 13px;
   text-align: left;
   cursor: pointer;
 }
@@ -1104,9 +1110,9 @@ input[type="checkbox"]:focus-visible {
 .shortcut-section h3 {
   margin: 0 0 8px;
   color: var(--fg);
-  font-size: 12.5px;
+  font-size: 13px;
   font-weight: 600;
-  letter-spacing: 0.01em;
+  letter-spacing: 0;
 }
 
 .shortcut-section p {
@@ -1118,7 +1124,7 @@ input[type="checkbox"]:focus-visible {
   margin: 0;
   padding: 6px 0;
   color: var(--fg-muted);
-  font-size: 12.5px;
+  font-size: 13px;
   line-height: 1.45;
 }
 
@@ -1145,7 +1151,7 @@ kbd {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 22px;
+  min-width: 23px;
   padding: 2px 6px;
   border: 1px solid var(--line-strong);
   border-bottom-width: 2px;
@@ -1153,7 +1159,7 @@ kbd {
   background: var(--surface);
   color: var(--fg);
   font-family: var(--mono);
-  font-size: 10.5px;
+  font-size: 11px;
   line-height: 1.35;
   white-space: nowrap;
   box-shadow: 0 1px 0 color-mix(in srgb, var(--fg) 6%, transparent);
@@ -1227,7 +1233,7 @@ body:has(.ai-chat-panel:not([hidden])) .toasts {
   background: var(--surface);
   box-shadow: var(--shadow-md);
   color: var(--fg);
-  font-size: 12.5px;
+  font-size: 13px;
   opacity: 0;
   transform: translateY(5px);
   transition: opacity 0.16s ease, transform 0.16s ease;
