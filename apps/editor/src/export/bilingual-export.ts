@@ -1,5 +1,6 @@
 import { escapeHtml } from '../shared/html.js';
 import { t } from '../shared/i18n.js';
+import { stripMarkdownExtension } from '../shared/paths.js';
 import { buildExportDocument } from './export.js';
 
 export interface BilingualHtmlOptions {
@@ -23,7 +24,7 @@ main.bilingual{max-width:76rem;display:grid;grid-template-columns:minmax(0,1fr) 
 `;
 
 export function bilingualFileName(name: string, target: string): string {
-  const base = name.replace(/\.(md|markdown|mdx|txt)$/iu, '');
+  const base = stripMarkdownExtension(name);
   const safeTarget =
     target
       .replace(/[\\/:*?"<>|\s]+/gu, '-')

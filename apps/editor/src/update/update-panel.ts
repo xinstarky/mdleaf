@@ -29,6 +29,7 @@ import {
   updateStatusNote,
 } from '../shared/dom.js';
 import { errorMessage } from '../shared/errors.js';
+import { pad2 } from '../shared/format.js';
 import { t } from '../shared/i18n.js';
 import { toast } from '../ui/toast.js';
 import {
@@ -66,8 +67,7 @@ export function formatUpdateTime(ms: number): string {
   try {
     const date = new Date(ms);
     if (Number.isNaN(date.getTime())) return '';
-    const pad = (value: number): string => String(value).padStart(2, '0');
-    return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+    return `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())} ${pad2(date.getHours())}:${pad2(date.getMinutes())}`;
   } catch {
     return '';
   }

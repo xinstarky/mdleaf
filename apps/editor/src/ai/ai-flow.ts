@@ -1,6 +1,7 @@
 import type { Settings } from '../settings/settings.js';
 import type { SettingsPrompt } from '../settings/settings-prompt.js';
 import { t } from '../shared/i18n.js';
+import { stripMarkdownExtension } from '../shared/paths.js';
 import { translationSetupPrompt } from '../translation/setup-prompt.js';
 import { type TranslationConfig, translationConfigured } from '../translation/translation.js';
 import { toast } from '../ui/toast.js';
@@ -16,7 +17,7 @@ import {
 const AI_WRITING_CONTEXT_LIMIT = 4000;
 
 export function aiWritingFileNameFor(fileName: string, actionKey: string): string {
-  const base = fileName.replace(/\.(md|markdown|mdx|txt)$/iu, '');
+  const base = stripMarkdownExtension(fileName);
   const isAction = (AI_WRITING_ACTIONS as readonly string[]).includes(actionKey);
   const label = isAction ? aiWritingActionLabel(actionKey as AiWritingAction) : actionKey;
   const safe =

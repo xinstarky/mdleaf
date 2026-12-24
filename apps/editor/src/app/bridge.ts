@@ -1,6 +1,7 @@
 import type { PrintSettings } from '../editor/print-settings.js';
 import type { KnowledgeEntry } from '../knowledge/knowledge.js';
 import { t } from '../shared/i18n.js';
+import { baseName } from '../shared/paths.js';
 
 type Invoke = <T = unknown>(command: string, args?: Record<string, unknown>) => Promise<T>;
 type Listen = (name: string, handler: (event: { payload: unknown }) => void) => Promise<unknown>;
@@ -59,10 +60,6 @@ interface DesktopFile {
   contents: string;
 }
 
-export function nameOf(path: string): string {
-  return path.split(/[\\/]/u).pop() ?? path;
-}
-
 export function directoryOf(path: string): string {
   const index = Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\'));
   return index >= 0 ? path.slice(0, index) : '';
@@ -93,7 +90,7 @@ export async function desktopOpen(): Promise<DesktopFile | null> {
   const picked = await call<string | null>('pick_open_path');
   if (typeof picked !== 'string' || picked === '') return null;
   const contents = await call<string>('read_text', { path: picked });
-  return { path: picked, name: nameOf(picked), contents: String(contents ?? '') };
+  return { path: picked, name: baseName(picked), contents: String(contents ?? '') };
 }
 
 /** 弹出原生文件夹选择框；目录由 Rust 侧授权为读写工作区 */
@@ -286,7 +283,7 @@ export async function desktopRead(path: string): Promise<DesktopFile> {
   const call = invoke();
   if (call === null) throw new Error(t('当前不是桌面环境'));
   const contents = await call<string>('read_text', { path });
-  return { path, name: nameOf(path), contents: String(contents ?? '') };
+  return { path, name: baseName(path), contents: String(contents ?? '') };
 }
 
 export async function desktopSave(

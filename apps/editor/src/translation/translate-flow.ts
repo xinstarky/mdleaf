@@ -7,6 +7,7 @@ import type { Settings } from '../settings/settings.js';
 import type { SettingsPrompt } from '../settings/settings-prompt.js';
 import { previewEl } from '../shared/dom.js';
 import { t, uiLanguage } from '../shared/i18n.js';
+import { stripMarkdownExtension } from '../shared/paths.js';
 import { toast } from '../ui/toast.js';
 import { translationSetupPrompt } from './setup-prompt.js';
 import type { TranslateDialogOpenPreset, TranslateScope } from './translate-dialog.js';
@@ -36,7 +37,7 @@ export function isTranslateSettingKey(key: string | undefined): key is Translate
 }
 
 export function translatedFileNameFor(name: string, target: string): string {
-  const base = name.replace(/\.(md|markdown|mdx|txt)$/iu, '');
+  const base = stripMarkdownExtension(name);
   const safe =
     target
       .trim()

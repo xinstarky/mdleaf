@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
+  baseName,
   isPathSameOrInside,
   normalizeFsPath,
   renamePathPrefix,
   sameFsPath,
+  stripMarkdownExtension,
 } from '../../src/shared/paths.js';
 
 describe('normalizeFsPath', () => {
@@ -60,6 +62,33 @@ describe('sameFsPath', () => {
     expect(sameFsPath('\\\\?\\C:\\Docs\\a.md', 'c:/docs/a.md')).toBe(true);
     expect(sameFsPath('/docs/a.md', '/docs/a.md/b.md')).toBe(false);
     expect(sameFsPath('/docs/a.md', '/docs/b.md')).toBe(false);
+  });
+});
+
+describe('baseName', () => {
+  it('处理 Windows、POSIX 与裸文件名', () => {
+    expect(baseName('C:\\docs\\note.md')).toBe('note.md');
+    expect(baseName('/home/u/note.md')).toBe('note.md');
+    expect(baseName('note.md')).toBe('note.md');
+  });
+
+  it('空路径保持原样，尾部分隔符被忽略', () => {
+    expect(baseName('')).toBe('');
+    expect(baseName('/home/u/')).toBe('u');
+  });
+});
+
+describe('stripMarkdownExtension', () => {
+  it('大小写不敏感地去掉 Markdown 文本扩展名', () => {
+    expect(stripMarkdownExtension('note.md')).toBe('note');
+    expect(stripMarkdownExtension('notes/GUIDE.MARKDOWN')).toBe('notes/GUIDE');
+    expect(stripMarkdownExtension('draft.mdx')).toBe('draft');
+    expect(stripMarkdownExtension('readme.txt')).toBe('readme');
+  });
+
+  it('只去掉末尾扩展名，其他名称保持原样', () => {
+    expect(stripMarkdownExtension('archive.md.zip')).toBe('archive.md.zip');
+    expect(stripMarkdownExtension('plain')).toBe('plain');
   });
 });
 

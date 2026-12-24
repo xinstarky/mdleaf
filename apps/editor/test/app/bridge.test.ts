@@ -22,7 +22,6 @@ import {
   HTML_FILTER,
   inDesktop,
   joinPath,
-  nameOf,
   openExternal,
   quitApp,
 } from '../../src/app/bridge.js';
@@ -71,10 +70,6 @@ afterEach(() => {
 
 describe('bridge 路径工具', () => {
   it('处理 Windows 与 POSIX 路径', () => {
-    expect(nameOf('C:\\docs\\note.md')).toBe('note.md');
-    expect(nameOf('/home/u/note.md')).toBe('note.md');
-    expect(nameOf('note.md')).toBe('note.md');
-
     expect(directoryOf('C:\\docs\\note.md')).toBe('C:\\docs');
     expect(directoryOf('/home/u/note.md')).toBe('/home/u');
     expect(directoryOf('note.md')).toBe('');

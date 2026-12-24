@@ -1,7 +1,6 @@
 import { uiLanguage } from '../shared/i18n.js';
-import { isPathSameOrInside, renamePathPrefix, sameFsPath } from '../shared/paths.js';
+import { baseName, isPathSameOrInside, renamePathPrefix, sameFsPath } from '../shared/paths.js';
 import { readLocal, removeLocal, writeLocal } from '../shared/storage.js';
-import { nameOf } from './bridge.js';
 
 const RECENT_KEY = 'mdleaf.recent';
 const RECENT_LIMIT = 8;
@@ -58,7 +57,7 @@ export function renameRecent(from: string, to: string): RecentFile[] {
   const renamed = loadRecent().map((entry) => {
     if (!isPathSameOrInside(entry.path, from)) return entry;
     const nextPath = renamePathPrefix(entry.path, from, to);
-    return { ...entry, path: nextPath, name: nameOf(nextPath) };
+    return { ...entry, path: nextPath, name: baseName(nextPath) };
   });
   const next = dedupeRecent(renamed);
   writeLocal(RECENT_KEY, JSON.stringify(next));

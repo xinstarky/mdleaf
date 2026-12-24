@@ -1,8 +1,9 @@
-import { desktopSave, inDesktop, nameOf } from '../app/bridge.js';
+import { desktopSave, inDesktop } from '../app/bridge.js';
 import type { EditorHandle } from '../editor/editor.js';
 import { downloadFile } from '../export/export.js';
 import { errorMessage, isAbortError } from '../shared/errors.js';
 import { t } from '../shared/i18n.js';
+import { baseName } from '../shared/paths.js';
 import { toast } from '../ui/toast.js';
 import type { WorkspaceFileFlow } from './file-flow.js';
 
@@ -55,7 +56,7 @@ export function createSaveFlow(deps: SaveFlowDeps): SaveFlow {
       if (target === null) return false;
       deps.setCurrentPath(target);
       deps.setCurrentHandle(null);
-      const name = nameOf(target);
+      const name = baseName(target);
       deps.setFileName(name);
       deps.updateFileName();
       markSaved(contents, silent);
@@ -108,7 +109,7 @@ export function createSaveFlow(deps: SaveFlowDeps): SaveFlow {
         if (target === null) return false;
         deps.setCurrentPath(target);
         deps.setCurrentHandle(null);
-        const name = nameOf(target);
+        const name = baseName(target);
         deps.setFileName(name);
         deps.updateFileName();
         markSaved(contents, silent);

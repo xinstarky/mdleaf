@@ -1,4 +1,5 @@
 import { joinPath } from '../app/bridge.js';
+import { stripMarkdownExtension } from '../shared/paths.js';
 import { relativeToRoot } from '../workspace/workspace.js';
 
 export type BatchExportFormat = 'html' | 'pdf' | 'both';
@@ -23,7 +24,7 @@ function withExtension(relative: string, extension: '.html' | '.pdf'): string {
   const slash = relative.lastIndexOf('/');
   const directory = slash >= 0 ? relative.slice(0, slash + 1) : '';
   const name = slash >= 0 ? relative.slice(slash + 1) : relative;
-  const base = name.replace(/\.(md|markdown|mdx|txt)$/iu, '');
+  const base = stripMarkdownExtension(name);
   return `${directory}${base === '' ? '未命名' : base}${extension}`;
 }
 

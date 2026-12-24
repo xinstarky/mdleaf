@@ -1,6 +1,6 @@
 {
   "name": "@mdleaf/cli",
-  "version": "1.0.20",
+  "version": "1.0.21",
   "description": "Command line interface for the Mdleaf Markdown compiler",
   "license": "MIT",
   "author": "xinstarky",

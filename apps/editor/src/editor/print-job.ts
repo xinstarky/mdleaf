@@ -1,6 +1,6 @@
 import { errorMessage } from '../shared/errors.js';
 import { t } from '../shared/i18n.js';
-import { baseName } from '../shared/paths.js';
+import { baseName, stripMarkdownExtension } from '../shared/paths.js';
 import { toast } from '../ui/toast.js';
 import {
   isColorMode,
@@ -64,10 +64,7 @@ export interface PrintJob {
 }
 
 function pdfDefaultName(fileName: string): string {
-  const base = fileName
-    .trim()
-    .replace(/\.(?:md|markdown|mdx|txt)$/iu, '')
-    .trim();
+  const base = stripMarkdownExtension(fileName.trim()).trim();
   return `${base === '' ? t('未命名') : base}.pdf`;
 }
 

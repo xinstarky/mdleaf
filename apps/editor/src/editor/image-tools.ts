@@ -6,11 +6,11 @@ import {
   directoryOf,
   inDesktop,
   joinPath,
-  nameOf,
 } from '../app/bridge.js';
 import { bytesToBase64 } from '../shared/encoding.js';
 import { errorMessage } from '../shared/errors.js';
 import { t } from '../shared/i18n.js';
+import { baseName } from '../shared/paths.js';
 import { toast } from '../ui/toast.js';
 import type { EditorHandle } from './editor.js';
 
@@ -301,7 +301,7 @@ export function createImageTools(options: ImageToolsOptions): ImageTools {
   /** 桌面端拖入的图片只有路径，先读字节再复用粘贴/选择图片的落盘逻辑 */
   async function insertImageFromPath(path: string): Promise<void> {
     try {
-      const name = nameOf(path);
+      const name = baseName(path);
       const bytes = await desktopReadBinary(path);
       const extension = name.split('.').pop()?.toLowerCase() ?? 'png';
       const data = new ArrayBuffer(bytes.byteLength);

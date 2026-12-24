@@ -23,7 +23,6 @@ import {
   desktopSecretUnprotect,
   desktopSignalReady,
   inDesktop,
-  nameOf,
 } from './app/bridge.js';
 import { createClipboardActions } from './app/clipboard.js';
 import { createContextEntries } from './app/context-entries.js';
@@ -200,7 +199,7 @@ import {
 import { errorMessage } from './shared/errors.js';
 import { resolveUiLanguage, setUiLanguage, t, translateStaticDom } from './shared/i18n.js';
 import { hydrateIcons } from './shared/icons.js';
-import { sameFsPath } from './shared/paths.js';
+import { baseName, sameFsPath } from './shared/paths.js';
 import { readLocal, removeLocal, writeLocal } from './shared/storage.js';
 import { createTranslateFlow } from './translation/translate-flow.js';
 import { createCommandPalette } from './ui/command-palette.js';
@@ -1592,7 +1591,7 @@ async function openWorkspaceFolder(): Promise<void> {
   ensureOutlineVisible();
   controller.setActiveFile(activeTab()?.path ?? null);
   toast(
-    t('已打开工作区：{name}', { name: nameOf(root.replace(/[\\/]+$/u, '') || root) }),
+    t('已打开工作区：{name}', { name: baseName(root.replace(/[\\/]+$/u, '') || root) }),
     'success',
   );
 }
@@ -1634,7 +1633,7 @@ async function createWorkspaceFlow(): Promise<void> {
   controller.setActiveFile(activeTab()?.path ?? null);
   toast(
     t('已创建工作区：{name}', {
-      name: nameOf(created.replace(/[\\/]+$/u, '') || created),
+      name: baseName(created.replace(/[\\/]+$/u, '') || created),
     }),
     'success',
   );

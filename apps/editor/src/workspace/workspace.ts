@@ -1,8 +1,8 @@
 import type { WorkspaceReplaceResult, WorkspaceSearchOptions } from '../app/bridge.js';
-import { joinPath, nameOf, type WorkspaceSearchMatch } from '../app/bridge.js';
+import { joinPath, type WorkspaceSearchMatch } from '../app/bridge.js';
 import { errorMessage } from '../shared/errors.js';
 import { t } from '../shared/i18n.js';
-import { normalizeFsPath, sameFsPath } from '../shared/paths.js';
+import { baseName, normalizeFsPath, sameFsPath } from '../shared/paths.js';
 import type { ContextMenuEntry } from '../ui/context-menu.js';
 
 export interface WorkspaceNode {
@@ -317,7 +317,7 @@ export function buildWorkspaceTree(
 
 function folderTitle(root: string): string {
   const trimmed = root.replace(/[\\/]+$/u, '');
-  return trimmed === '' ? root : nameOf(trimmed);
+  return trimmed === '' ? root : baseName(trimmed);
 }
 
 function countFiles(nodes: readonly WorkspaceNode[]): number {
@@ -947,7 +947,7 @@ export function createWorkspaceController(
     if (root === null || options.promptText === undefined || options.renameEntry === undefined) {
       return;
     }
-    const oldName = nameOf(path);
+    const oldName = baseName(path);
     const originalExtension = extensionOfName(oldName);
     const fallbackExtension = originalExtension === '' ? '.md' : originalExtension;
     const validate = (value: string) => workspaceEntryNameError(value, kind, fallbackExtension);
@@ -1007,7 +1007,7 @@ export function createWorkspaceController(
     if (root === null || options.confirmAction === undefined || options.deleteEntry === undefined) {
       return;
     }
-    const name = nameOf(path);
+    const name = baseName(path);
     const message =
       kind === 'file'
         ? t('确定删除文件「{name}」吗？此操作不可恢复。', { name })
@@ -1054,7 +1054,7 @@ export function createWorkspaceController(
     ) {
       return;
     }
-    const name = nameOf(sourcePath);
+    const name = baseName(sourcePath);
     const newPath = joinPath(targetDir, name);
     if (samePath(newPath, sourcePath)) return;
     try {

@@ -1,6 +1,7 @@
 import katex from 'katex';
 import { escapeHtml } from '../shared/html.js';
 import { t } from '../shared/i18n.js';
+import { stripMarkdownExtension } from '../shared/paths.js';
 import {
   type ExportLayoutOptions,
   type ExportTemplateId,
@@ -265,7 +266,7 @@ export async function renderExportFragment(
 }
 
 export function exportFileName(name: string): string {
-  const base = name.replace(/\.(md|markdown|mdx|txt)$/iu, '');
+  const base = stripMarkdownExtension(name);
   return `${base === '' ? t('未命名') : base}.html`;
 }
 

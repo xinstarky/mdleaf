@@ -1,9 +1,9 @@
-import { desktopRead, inDesktop, nameOf } from '../app/bridge.js';
+import { desktopRead, inDesktop } from '../app/bridge.js';
 import { type RecentFile, removeRecent, renameRecent } from '../app/state.js';
 import type { EditorHandle } from '../editor/editor.js';
 import { recentList } from '../shared/dom.js';
 import { t } from '../shared/i18n.js';
-import { isPathSameOrInside, renamePathPrefix } from '../shared/paths.js';
+import { baseName, isPathSameOrInside, renamePathPrefix } from '../shared/paths.js';
 import { toast } from '../ui/toast.js';
 import type { ExternalFileWatch } from './external-file-watch.js';
 import { renameHistoryKeys } from './history.js';
@@ -61,7 +61,7 @@ export function createWorkspaceSync(deps: WorkspaceSyncDeps): WorkspaceSync {
       if (tab.path === null || !isPathSameOrInside(tab.path, from)) continue;
       const nextPath = renamePathPrefix(tab.path, from, to);
       tab.path = nextPath;
-      tab.name = nameOf(nextPath);
+      tab.name = baseName(nextPath);
     }
     if (currentPath !== null && isPathSameOrInside(currentPath, from)) {
       currentPath = renamePathPrefix(currentPath, from, to);

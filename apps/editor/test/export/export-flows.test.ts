@@ -5,22 +5,12 @@ import { installDomFixture } from '../dom-fixture.js';
 
 installDomFixture();
 
-const {
-  createExportFlows,
-  normalizePathForCompare,
-  siteImageMime,
-  staticSiteEntries,
-  workspaceFolderName,
-} = await import('../../src/export/export-flows.js');
+const { createExportFlows, siteImageMime, staticSiteEntries, workspaceFolderName } = await import(
+  '../../src/export/export-flows.js'
+);
 const { DEFAULT_SETTINGS } = await import('../../src/settings/settings.js');
 
 describe('export-flows helpers', () => {
-  it('normalizePathForCompare 统一斜杠、去掉尾部斜杠并忽略大小写', () => {
-    expect(normalizePathForCompare('C:\\Docs\\Notes\\')).toBe('c:/docs/notes');
-    expect(normalizePathForCompare('/a/b///')).toBe('/a/b');
-    expect(normalizePathForCompare('C:\\Docs')).toBe(normalizePathForCompare('c:/docs'));
-  });
-
   it('siteImageMime 按扩展名返回 MIME 并回退到二进制流', () => {
     expect(siteImageMime('/a/B.PNG')).toBe('image/png');
     expect(siteImageMime('/a/pic.jpeg')).toBe('image/jpeg');

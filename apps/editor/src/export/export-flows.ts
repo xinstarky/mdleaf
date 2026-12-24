@@ -15,7 +15,6 @@ import {
   inDesktop,
   joinPath,
   type LanShareInfo,
-  nameOf,
 } from '../app/bridge.js';
 import type { ImageTools } from '../editor/image-tools.js';
 import {
@@ -31,7 +30,12 @@ import { bytesToBase64 } from '../shared/encoding.js';
 import { errorMessage, isAbortError } from '../shared/errors.js';
 import { escapeHtml } from '../shared/html.js';
 import { t, uiLanguage } from '../shared/i18n.js';
-import { isPathSameOrInside } from '../shared/paths.js';
+import {
+  baseName,
+  isPathSameOrInside,
+  sameFsPath,
+  stripMarkdownExtension,
+} from '../shared/paths.js';
 import { toast } from '../ui/toast.js';
 import { relativeToRoot, type WorkspaceController } from '../workspace/workspace.js';
 import { type BatchExportFormat, exportBatchWorkspace } from './batch-export.js';
@@ -77,12 +81,8 @@ export function siteImageMime(path: string): string {
   return SITE_IMAGE_MIME[extension] ?? 'application/octet-stream';
 }
 
-export function normalizePathForCompare(path: string): string {
-  return path.replace(/\\/gu, '/').replace(/\/+$/u, '').toLowerCase();
-}
-
 export function workspaceFolderName(root: string): string {
-  return nameOf(root.replace(/[\\/]+$/u, '')) || root;
+  return baseName(root.replace(/[\\/]+$/u, '')) || root;
 }
 
 export function staticSiteEntries(root: string, knowledge: WorkspaceKnowledge): StaticSiteEntry[] {
@@ -90,7 +90,7 @@ export function staticSiteEntries(root: string, knowledge: WorkspaceKnowledge): 
   for (const entry of knowledge.entries) {
     const relative = relativeToRoot(root, entry.path);
     if (relative === null) continue;
-    const fallback = nameOf(entry.path).replace(/\.(?:md|markdown|mdx|txt)$/iu, '') || t('未命名');
+    const fallback = stripMarkdownExtension(baseName(entry.path)) || t('未命名');
     entries.push({
       path: entry.path,
       relative,
@@ -151,7 +151,7 @@ export function createExportFlows(deps: ExportFlowsDeps): ExportFlows {
   ): Promise<void> {
     const fileName = deps.getFileName();
     const name = exportFileName(fileName);
-    const title = fileName.replace(/\.(md|markdown|mdx|txt)$/iu, '');
+    const title = stripMarkdownExtension(fileName);
     // 懒渲染下屏幕外的图表可能还没生成 SVG，导出前先补齐
     highlightAllCode(previewEl);
     await renderAllMermaid(previewEl, deps.getPreviewOptions());
@@ -166,7 +166,7 @@ export function createExportFlows(deps: ExportFlowsDeps): ExportFlows {
     try {
       if (inDesktop()) {
         const target = await desktopSave(null, html, name, HTML_FILTER);
-        if (target !== null) toast(t('已导出 {name}', { name: nameOf(target) }), 'success');
+        if (target !== null) toast(t('已导出 {name}', { name: baseName(target) }), 'success');
       } else {
         downloadFile(name, html, 'text/html');
         toast(t('已导出 HTML'), 'success');
@@ -179,7 +179,7 @@ export function createExportFlows(deps: ExportFlowsDeps): ExportFlows {
 
   function documentBaseName(): string {
     const fileName = deps.getFileName();
-    const base = fileName.replace(/\.(md|markdown|mdx|txt)$/iu, '');
+    const base = stripMarkdownExtension(fileName);
     return base === '' ? t('未命名') : base;
   }
 
@@ -191,7 +191,7 @@ export function createExportFlows(deps: ExportFlowsDeps): ExportFlows {
       const bytes = buildDocx(previewEl, base);
       if (inDesktop()) {
         const target = await desktopSaveDocument(`${base}.docx`, bytes, 'docx');
-        if (target !== null) toast(t('已导出 {name}', { name: nameOf(target) }), 'success');
+        if (target !== null) toast(t('已导出 {name}', { name: baseName(target) }), 'success');
       } else {
         downloadBinaryFile(
           `${base}.docx`,
@@ -217,7 +217,7 @@ export function createExportFlows(deps: ExportFlowsDeps): ExportFlows {
       });
       if (inDesktop()) {
         const target = await desktopSaveDocument(`${base}.epub`, bytes, 'epub');
-        if (target !== null) toast(t('已导出 {name}', { name: nameOf(target) }), 'success');
+        if (target !== null) toast(t('已导出 {name}', { name: baseName(target) }), 'success');
       } else {
         downloadBinaryFile(`${base}.epub`, bytes, 'application/epub+zip');
         toast(t('已导出 EPUB'), 'success');
@@ -240,7 +240,7 @@ export function createExportFlows(deps: ExportFlowsDeps): ExportFlows {
     };
     decoratePreviewNodes([container], options);
     await renderAllMermaid(container, options);
-    const title = name.replace(/\.(md|markdown|mdx|txt)$/iu, '');
+    const title = stripMarkdownExtension(name);
     return standaloneHtml(
       title === '' ? t('未命名') : title,
       container,
@@ -273,7 +273,7 @@ export function createExportFlows(deps: ExportFlowsDeps): ExportFlows {
     try {
       const destDir = await desktopPickFolder();
       if (destDir === null) return;
-      if (normalizePathForCompare(destDir) === normalizePathForCompare(sourceRoot)) {
+      if (sameFsPath(destDir, sourceRoot)) {
         toast(t('输出文件夹不能与工作区相同'), 'warning', 3200);
         return;
       }
@@ -541,7 +541,7 @@ export function createExportFlows(deps: ExportFlowsDeps): ExportFlows {
         deps.imageTools.resolveExportImage,
       );
       const fileName = deps.getFileName();
-      const title = fileName.replace(/\.(md|markdown|mdx|txt)$/iu, '');
+      const title = stripMarkdownExtension(fileName);
       const html = buildBilingualHtml({
         title: title === '' ? t('未命名') : title,
         originalHtml,
@@ -553,7 +553,7 @@ export function createExportFlows(deps: ExportFlowsDeps): ExportFlows {
       const name = bilingualFileName(fileName, current.target);
       if (inDesktop()) {
         const target = await desktopSave(null, html, name, HTML_FILTER);
-        if (target !== null) toast(t('已导出 {name}', { name: nameOf(target) }), 'success');
+        if (target !== null) toast(t('已导出 {name}', { name: baseName(target) }), 'success');
       } else {
         downloadFile(name, html, 'text/html');
         toast(t('已导出双语对照 HTML'), 'success');
