@@ -3,7 +3,7 @@ import type { ThemeTone } from '../settings/settings.js';
 import { errorMessage } from '../shared/errors.js';
 import { t } from '../shared/i18n.js';
 import { toast } from '../ui/toast.js';
-import { type PreviewOptions, renderAllMermaid } from './preview.js';
+import { highlightAllCode, type PreviewOptions, renderAllMermaid } from './preview.js';
 import {
   DEFAULT_PRINT_SETTINGS,
   type PrintOrientation,
@@ -165,6 +165,7 @@ export function createPrintPreview(options: PrintPreviewOptions): PrintPreview {
       return;
     }
     title.textContent = t(options.getFileName());
+    highlightAllCode(options.preview);
     await renderAllMermaid(options.preview, options.previewOptions());
     sheet.innerHTML = printContent().innerHTML;
     applyOrientation();

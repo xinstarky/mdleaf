@@ -92,6 +92,18 @@ const MATH_CACHE_MAX_SOURCE = 4_000;
 const highlightCache = new Map<string, string>();
 const mathCache = new Map<string, string>();
 
+/**
+ * 代码块懒高亮阈值：单次渲染超过该数量的代码块时，只高亮滚入视口附近的部分。
+ * 代码高亮会为每个 token 生成 span，大文档一次性高亮会瞬间创建数万节点，
+ * 在 WebView2 中造成明显的渲染进程内存峰值；懒高亮把 DOM 规模限制在当前可见范围。
+ */
+const EAGER_CODE_BLOCK_LIMIT = 16;
+/** 单个超大代码块不做语法高亮（仍保留纯文本与复制按钮），避免单块生成过多节点 */
+const HIGHLIGHT_RENDER_MAX_SOURCE = 60_000;
+
+const pendingCodeBlocks = new Map<HTMLPreElement, HTMLElement>();
+let codeObserver: IntersectionObserver | null = null;
+
 function remember(cache: Map<string, string>, key: string, value: string): void {
   cache.set(key, value);
   if (cache.size <= CACHE_LIMIT) return;
@@ -126,33 +138,92 @@ function within<T extends Element>(root: HTMLElement, selector: string): T[] {
   return [...matches, ...root.querySelectorAll<T>(selector)];
 }
 
-function enhanceCodeBlocks(container: HTMLElement): void {
+function codeLanguageOf(code: HTMLElement): string {
+  const languageClass = [...code.classList].find((name) => name.startsWith('language-'));
+  return languageClass?.slice('language-'.length) ?? '';
+}
+
+function canHighlightCode(code: HTMLElement, language: string): boolean {
+  if (language === '' || hljs.getLanguage(language) === undefined) return false;
+  return (code.textContent ?? '').length <= HIGHLIGHT_RENDER_MAX_SOURCE;
+}
+
+/** 对单个代码元素执行（或复用缓存）语法高亮；不改变外层 .code-block 结构 */
+function highlightCodeElement(code: HTMLElement, language: string): void {
+  if (code.classList.contains('hljs')) return;
+  const source = code.textContent ?? '';
+  const cacheKey = `${language}\u0000${source}`;
+  const cached =
+    source.length <= HIGHLIGHT_CACHE_MAX_SOURCE ? highlightCache.get(cacheKey) : undefined;
+  if (cached !== undefined) {
+    code.innerHTML = cached;
+    code.classList.add('hljs');
+    return;
+  }
+  try {
+    hljs.highlightElement(code);
+    if (source.length <= HIGHLIGHT_CACHE_MAX_SOURCE) {
+      remember(highlightCache, cacheKey, code.innerHTML);
+    }
+  } catch {
+    /* 高亮失败时保留转义文本 */
+  }
+}
+
+function pendingCodeEntry(pre: HTMLPreElement): { code: HTMLElement; language: string } | null {
+  const code = pendingCodeBlocks.get(pre);
+  if (code === undefined) return null;
+  return { code, language: codeLanguageOf(code) };
+}
+
+function highlightPendingCodeBlock(pre: HTMLPreElement): void {
+  const entry = pendingCodeEntry(pre);
+  if (entry === null) return;
+  pendingCodeBlocks.delete(pre);
+  codeObserver?.unobserve(pre);
+  if (!pre.isConnected) return;
+  highlightCodeElement(entry.code, entry.language);
+}
+
+function prunePendingCodeBlocks(): void {
+  for (const pre of [...pendingCodeBlocks.keys()]) {
+    if (pre.isConnected) continue;
+    codeObserver?.unobserve(pre);
+    pendingCodeBlocks.delete(pre);
+  }
+}
+
+function observePendingCodeBlock(pre: HTMLPreElement, code: HTMLElement): void {
+  pendingCodeBlocks.set(pre, code);
+  if (typeof IntersectionObserver === 'undefined') {
+    highlightPendingCodeBlock(pre);
+    return;
+  }
+  if (codeObserver === null) {
+    codeObserver = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (!entry.isIntersecting) continue;
+          const target = entry.target;
+          if (target.tagName === 'PRE') highlightPendingCodeBlock(target as HTMLPreElement);
+        }
+      },
+      { rootMargin: '400px 0px' },
+    );
+  }
+  codeObserver.observe(pre);
+}
+
+function enhanceCodeBlocks(container: HTMLElement, lazy: boolean): void {
+  if (lazy) prunePendingCodeBlocks();
   for (const pre of within<HTMLPreElement>(container, 'pre')) {
     if (pre.closest('.code-block') !== null) continue;
     const code = pre.querySelector<HTMLElement>('code');
     if (code === null) continue;
 
-    const languageClass = [...code.classList].find((name) => name.startsWith('language-'));
-    const language = languageClass?.slice('language-'.length) ?? '';
-    if (language !== '' && hljs.getLanguage(language) !== undefined) {
-      const source = code.textContent ?? '';
-      const cacheKey = `${language}\u0000${source}`;
-      const cached =
-        source.length <= HIGHLIGHT_CACHE_MAX_SOURCE ? highlightCache.get(cacheKey) : undefined;
-      if (cached !== undefined) {
-        code.innerHTML = cached;
-        code.classList.add('hljs');
-      } else {
-        try {
-          hljs.highlightElement(code);
-          if (source.length <= HIGHLIGHT_CACHE_MAX_SOURCE) {
-            remember(highlightCache, cacheKey, code.innerHTML);
-          }
-        } catch {
-          /* 高亮失败时保留转义文本 */
-        }
-      }
-    }
+    const language = codeLanguageOf(code);
+    const eligible = canHighlightCode(code, language);
+    if (eligible && !lazy) highlightCodeElement(code, language);
 
     const wrapper = document.createElement('div');
     wrapper.className = 'code-block';
@@ -190,6 +261,7 @@ function enhanceCodeBlocks(container: HTMLElement): void {
     head.append(label, copy);
     pre.before(wrapper);
     wrapper.append(head, pre);
+    if (eligible && lazy) observePendingCodeBlock(pre, code);
   }
 }
 
@@ -437,13 +509,38 @@ function observeMermaid(container: HTMLElement, options: PreviewOptions): void {
   }
 }
 
+export interface DecoratePreviewBehavior {
+  /** 本次更新来自实时预览：代码块较多时改为滚入视口附近再高亮 */
+  readonly lazyCode?: boolean;
+}
+
+function countHighlightableCodeBlocks(nodes: readonly HTMLElement[]): number {
+  let count = 0;
+  for (const node of nodes) {
+    for (const pre of within<HTMLPreElement>(node, 'pre')) {
+      if (pre.closest('.code-block') !== null) continue;
+      const code = pre.querySelector<HTMLElement>('code');
+      if (code === null) continue;
+      if (canHighlightCode(code, codeLanguageOf(code))) count += 1;
+    }
+  }
+  return count;
+}
+
 /**
  * 对一批顶层块做渐进增强。局部更新时只传入发生变化的块；
  * 缓存与图表观察器跨调用复用，不会重复高亮或重复渲染。
+ * 导出 / 翻译结果等离屏容器保持全量立即高亮；实时预览可开启 lazyCode。
  */
-export function decoratePreviewNodes(nodes: readonly HTMLElement[], options: PreviewOptions): void {
+export function decoratePreviewNodes(
+  nodes: readonly HTMLElement[],
+  options: PreviewOptions,
+  behavior: DecoratePreviewBehavior = {},
+): void {
+  const lazy =
+    behavior.lazyCode === true && countHighlightableCodeBlocks(nodes) > EAGER_CODE_BLOCK_LIMIT;
   for (const node of nodes) {
-    enhanceCodeBlocks(node);
+    enhanceCodeBlocks(node, lazy);
     enhanceTables(node);
     enhanceLinks(node);
     addHeadingAnchors(node);
@@ -453,9 +550,22 @@ export function decoratePreviewNodes(nodes: readonly HTMLElement[], options: Pre
   }
 }
 
+/** 导出 / 打印前把所有尚未高亮的代码块补齐（懒高亮下屏幕外的块可能仍是纯文本） */
+export function highlightAllCode(container: HTMLElement): void {
+  const pres = within<HTMLPreElement>(container, 'pre');
+  for (const pre of pres) {
+    const code = pre.querySelector<HTMLElement>(':scope > code');
+    if (code === null) continue;
+    pendingCodeBlocks.delete(pre);
+    codeObserver?.unobserve(pre);
+    const language = codeLanguageOf(code);
+    if (canHighlightCode(code, language)) highlightCodeElement(code, language);
+  }
+}
+
 /** 演示幻灯片增强：表格包裹、代码高亮、外链、数学公式与 Mermaid。 */
 export function decoratePresentationSlide(root: HTMLElement, options: PreviewOptions): void {
-  enhanceCodeBlocks(root);
+  enhanceCodeBlocks(root, false);
   enhanceTables(root);
   enhanceLinks(root);
   if (options.math) renderMath(root);

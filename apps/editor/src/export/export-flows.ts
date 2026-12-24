@@ -18,7 +18,12 @@ import {
   nameOf,
 } from '../app/bridge.js';
 import type { ImageTools } from '../editor/image-tools.js';
-import { decoratePreviewNodes, type PreviewOptions, renderAllMermaid } from '../editor/preview.js';
+import {
+  decoratePreviewNodes,
+  highlightAllCode,
+  type PreviewOptions,
+  renderAllMermaid,
+} from '../editor/preview.js';
 import type { WorkspaceKnowledge } from '../knowledge/knowledge.js';
 import type { Settings, ThemeTone } from '../settings/settings.js';
 import { previewEl } from '../shared/dom.js';
@@ -156,6 +161,7 @@ export function createExportFlows(deps: ExportFlowsDeps): ExportFlows {
     const name = exportFileName(fileName);
     const title = fileName.replace(/\.(md|markdown|mdx|txt)$/iu, '');
     // 懒渲染下屏幕外的图表可能还没生成 SVG，导出前先补齐
+    highlightAllCode(previewEl);
     await renderAllMermaid(previewEl, deps.getPreviewOptions());
     const html = await standaloneHtml(
       title === '' ? t('未命名') : title,
@@ -187,6 +193,7 @@ export function createExportFlows(deps: ExportFlowsDeps): ExportFlows {
 
   async function exportWord(): Promise<void> {
     try {
+      highlightAllCode(previewEl);
       await renderAllMermaid(previewEl, deps.getPreviewOptions());
       const base = documentBaseName();
       const bytes = buildDocx(previewEl, base);
@@ -209,6 +216,7 @@ export function createExportFlows(deps: ExportFlowsDeps): ExportFlows {
 
   async function exportEpub(): Promise<void> {
     try {
+      highlightAllCode(previewEl);
       await renderAllMermaid(previewEl, deps.getPreviewOptions());
       const base = documentBaseName();
       const bytes = await buildEpub(previewEl, base, {

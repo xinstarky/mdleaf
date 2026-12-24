@@ -227,7 +227,7 @@ export function createRenderController(deps: RenderControllerDeps): RenderContro
             engine.render(tree),
             deps.getPreviewPatchOptions(),
           );
-          decoratePreviewNodes(nodes, deps.getPreviewOptions());
+          decoratePreviewNodes(nodes, deps.getPreviewOptions(), { lazyCode: true });
           enhanceTaskCheckboxes(previewEl, toggleTaskLine);
         } else {
           const { changed } = patchPreview(
@@ -235,7 +235,7 @@ export function createRenderController(deps: RenderControllerDeps): RenderContro
             engine.render(tree),
             deps.getPreviewPatchOptions(),
           );
-          decoratePreviewNodes(changed, deps.getPreviewOptions());
+          decoratePreviewNodes(changed, deps.getPreviewOptions(), { lazyCode: true });
           for (const node of changed) enhanceTaskCheckboxes(node, toggleTaskLine);
         }
       }

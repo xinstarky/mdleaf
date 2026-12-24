@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   decoratePresentationSlide,
   decoratePreviewNodes,
+  highlightAllCode,
   renderAllMermaid,
 } from '../../src/editor/preview.js';
 
@@ -156,5 +157,72 @@ describe('renderAllMermaid', () => {
       else host.mermaid = originalMermaid;
       vi.unstubAllGlobals();
     }
+  });
+});
+
+describe('代码块懒高亮', () => {
+  it('代码块较多时只观察视口附近块，滚入后高亮，导出前可一次补齐', () => {
+    type Callback = (entries: { isIntersecting: boolean; target: Element }[]) => void;
+    const callbacks: Callback[] = [];
+    const observed: Element[] = [];
+    class FakeIntersectionObserver {
+      constructor(callback: Callback) {
+        callbacks.push(callback);
+      }
+      observe(target: Element): void {
+        observed.push(target);
+      }
+      unobserve(target: Element): void {
+        const index = observed.indexOf(target);
+        if (index >= 0) observed.splice(index, 1);
+      }
+      disconnect(): void {
+        observed.length = 0;
+      }
+      takeRecords(): IntersectionObserverEntry[] {
+        return [];
+      }
+      root = null;
+      rootMargin = '';
+      thresholds = [];
+    }
+    vi.stubGlobal('IntersectionObserver', FakeIntersectionObserver);
+    try {
+      const root = element(
+        Array.from(
+          { length: 30 },
+          (_value, index) =>
+            `<pre><code class="language-js">const value${index} = ${index};</code></pre>`,
+        ).join(''),
+      );
+      decoratePreviewNodes([root], OPTIONS, { lazyCode: true });
+      const codes = [...root.querySelectorAll<HTMLElement>('code')];
+      expect(codes).toHaveLength(30);
+      expect(codes.every((code) => !code.classList.contains('hljs'))).toBe(true);
+      expect(observed).toHaveLength(30);
+
+      const firstPre = codes[0]?.parentElement;
+      expect(firstPre).not.toBeNull();
+      for (const callback of callbacks) {
+        callback([{ isIntersecting: true, target: firstPre as Element }]);
+      }
+      expect(codes[0]?.classList.contains('hljs')).toBe(true);
+      expect(codes[1]?.classList.contains('hljs')).toBe(false);
+      expect(observed).not.toContain(firstPre);
+
+      highlightAllCode(root);
+      expect(codes.every((code) => code.classList.contains('hljs'))).toBe(true);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('少量代码块即使开启懒高亮也立即高亮', () => {
+    const root = element(
+      '<pre><code class="language-js">const small = 1;</code></pre><pre><code class="language-js">const other = 2;</code></pre>',
+    );
+    decoratePreviewNodes([root], OPTIONS, { lazyCode: true });
+    const codes = [...root.querySelectorAll<HTMLElement>('code')];
+    expect(codes.every((code) => code.classList.contains('hljs'))).toBe(true);
   });
 });
