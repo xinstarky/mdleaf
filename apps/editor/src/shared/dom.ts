@@ -281,6 +281,7 @@ export const aiRetry: HTMLButtonElement = byId<HTMLButtonElement>('ai-retry');
 export const aiCopy: HTMLButtonElement = byId<HTMLButtonElement>('ai-copy');
 export const aiNewTab: HTMLButtonElement = byId<HTMLButtonElement>('ai-new-tab');
 export const aiApply: HTMLButtonElement = byId<HTMLButtonElement>('ai-apply');
+export const aiChatToggle: HTMLButtonElement = byId<HTMLButtonElement>('ai-chat-toggle');
 export const aiChatPanel: HTMLElement = byId<HTMLElement>('ai-chat-panel');
 export const aiChatResizer: HTMLDivElement = byId<HTMLDivElement>('ai-chat-resizer');
 export const aiChatDocName: HTMLSpanElement = byId<HTMLSpanElement>('ai-chat-doc-name');

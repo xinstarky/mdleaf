@@ -29,6 +29,7 @@ import {
   aiChatStatus,
   aiChatStop,
   aiChatSuggestions,
+  aiChatToggle,
   aiClose,
   aiCopy,
   aiDialog,
@@ -438,12 +439,21 @@ export function createTranslateAiDialogs(deps: TranslateAiDialogsDeps): Translat
       decoratePreviewNodes([container], deps.getPreviewOptions());
     },
     notify: (message, kind) => toast(message, kind ?? 'info'),
+    onOpenChange: (open) => {
+      aiChatToggle.setAttribute('aria-pressed', String(open));
+    },
   });
 
   function openAiChat(): void {
     if (!getAiFlow().ensureAiServiceConfigured()) return;
     aiChatBox.open();
   }
+
+  aiChatToggle.addEventListener('click', () => {
+    if (aiChatBox.isOpen()) aiChatBox.close();
+    else openAiChat();
+  });
+  aiChatToggle.setAttribute('aria-pressed', String(aiChatBox.isOpen()));
 
   return {
     previewTranslation,

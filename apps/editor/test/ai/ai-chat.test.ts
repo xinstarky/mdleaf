@@ -790,6 +790,24 @@ describe('ai-chat', () => {
     expect(returnFocus).toHaveBeenCalledTimes(1);
   });
 
+  it('打开与关闭面板时通知外部入口同步状态', () => {
+    const onOpenChange = vi.fn();
+    const ctx = setup({ onOpenChange });
+
+    ctx.controller.open();
+    expect(onOpenChange).toHaveBeenLastCalledWith(true);
+
+    ctx.closeButton.click();
+    expect(onOpenChange).toHaveBeenLastCalledWith(false);
+
+    ctx.controller.open();
+    ctx.inputEl.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
+    );
+    expect(onOpenChange).toHaveBeenLastCalledWith(false);
+    expect(onOpenChange).toHaveBeenCalledTimes(4);
+  });
+
   it('头部文档名在打开与发送时刷新，缺失时使用兜底文案', async () => {
     const ctx = setup();
     ctx.controller.open();

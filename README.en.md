@@ -4,7 +4,7 @@
 
 [简体中文](README.md) · [English](README.en.md) · [Download latest](https://github.com/xinstarky/mdleaf/releases/latest) · [Report an issue](https://github.com/xinstarky/mdleaf/issues)
 
-Current version: **v1.0.24** · See [CHANGELOG.md](CHANGELOG.md) for release notes.
+Current version: **v1.0.25** · See [CHANGELOG.md](CHANGELOG.md) for release notes.
 
 Mdleaf brings a reliable Markdown compilation core, command-line tools, and an editor for everyday writing together in one repository. Without an account or cloud hosting, you can write, organize knowledge, translate, export, and publish locally.
 
@@ -79,6 +79,7 @@ pnpm --filter @mdleaf/cli exec mdleaf check-links notes/*.md
 
 - Configure any OpenAI-compatible API with a base URL, key, model, target language, and glossary. Presets for common providers and model listing are included.
 - Translate a selection or the entire document, batch-translate tabs, cache translations, compare source and translation in the preview, and export bilingual static HTML.
+- The main toolbar includes an **AI Document Q&A** button that opens or closes the Q&A sidebar and stays in sync with the menu, command palette, panel close button, and Escape key.
 - AI writing uses the same configuration and provides Polish, Rewrite, Summarize, Proofread, Continue, diff review, a document Q&A sidebar, and custom prompts.
 - Translation and AI content is sent only when you explicitly run the corresponding action. Local and private-network endpoints can work without an API key.
 

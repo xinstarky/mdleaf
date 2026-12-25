@@ -24,6 +24,49 @@ test.beforeEach(async ({ page }) => {
   await expect(page.locator('.cm-content')).toBeVisible();
 });
 
+async function configureLocalAiService(page: Page): Promise<void> {
+  await page.locator('#settings-button').click();
+  await page.locator('#settings-tab-translation').click();
+  await page.locator('#translate-base-url').fill('http://127.0.0.1:11434/v1');
+  await page.locator('#translate-model').fill('test-model');
+  await page.locator('#settings-dialog .sheet-foot button[type="submit"]').click();
+  await expect(page.locator('#settings-dialog')).toBeHidden();
+}
+
+test('主工具栏 AI 问答按钮可切换侧栏，并同步菜单、关闭按钮与 Esc 状态', async ({ page }) => {
+  await configureLocalAiService(page);
+
+  const toggle = page.locator('#ai-chat-toggle');
+  const panel = page.locator('#ai-chat-panel');
+  await expect(toggle).toBeVisible();
+  await expect(toggle).toHaveAttribute('aria-controls', 'ai-chat-panel');
+  await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+
+  await toggle.click();
+  await expect(panel).toBeVisible();
+  await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+
+  await page.locator('#ai-chat-close').click();
+  await expect(panel).toBeHidden();
+  await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+
+  await page.locator('.menu-group[data-menu-group="tools"] .menu-trigger').click();
+  await page.locator('[data-menu-id="ai-chat"]').click();
+  await expect(panel).toBeVisible();
+  await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+
+  await toggle.click();
+  await expect(panel).toBeHidden();
+  await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+
+  await page.locator('.menu-group[data-menu-group="tools"] .menu-trigger').click();
+  await page.locator('[data-menu-id="ai-chat"]').click();
+  await expect(panel).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(panel).toBeHidden();
+  await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+});
+
 test('状态栏右侧开关可切换 GFM 与滚动同步并同步菜单勾选状态', async ({ page }) => {
   const gfm = page.locator('#gfm-badge');
   const sync = page.locator('#sync-badge');

@@ -43,6 +43,8 @@ export interface AiChatOptions {
   confirmClear?: () => Promise<boolean>;
   /** 关闭面板后把焦点还给编辑器 */
   returnFocus?: () => void;
+  /** 面板打开或关闭后同步外部入口状态 */
+  onOpenChange?: (open: boolean) => void;
   /** returnFocus 的别名 */
   focusEditor?: () => void;
 }
@@ -598,12 +600,14 @@ export function createAiChat(options: AiChatOptions): AiChatController {
     panel.hidden = false;
     syncEmptyState();
     updateSendButton();
+    options.onOpenChange?.(true);
     inputEl.focus();
   }
 
   function close(): void {
     abortActive();
     panel.hidden = true;
+    options.onOpenChange?.(false);
     if (options.returnFocus !== undefined) options.returnFocus();
     else options.focusEditor?.();
   }

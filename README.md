@@ -4,7 +4,7 @@
 
 [简体中文](README.md) · [English](README.en.md) · [下载最新版](https://github.com/xinstarky/mdleaf/releases/latest) · [问题反馈](https://github.com/xinstarky/mdleaf/issues)
 
-当前版本：**v1.0.24**　变更记录见 [CHANGELOG.md](CHANGELOG.md)。
+当前版本：**v1.0.25**　变更记录见 [CHANGELOG.md](CHANGELOG.md)。
 
 Mdleaf 将可靠的 Markdown 编译内核、命令行工具与日常写作编辑器整合在同一套仓库中。无需账号或云端托管，即可在本地完成写作、知识整理、翻译、导出与发布。
 
@@ -79,6 +79,7 @@ pnpm --filter @mdleaf/cli exec mdleaf check-links notes/*.md
 
 - 可配置任意 OpenAI 兼容 API，包括 Base URL、Key、模型、目标语言和术语表；内置常用服务商预设并支持获取模型列表。
 - 支持翻译选区或全文、批量翻译标签页、缓存译文、在预览中对照原文与译文，以及导出双语静态 HTML。
+- 主工具栏提供「AI 文档问答」按钮，可直接打开或关闭问答侧栏，并与菜单、命令面板、面板关闭按钮及 Esc 状态同步。
 - AI 写作复用同一配置，提供润色、改写、摘要、校对、续写、差异确认、文档问答侧栏和自定义提示词。
 - 翻译与 AI 内容只会在你明确触发对应操作时发送；本地和私有网段服务可以不填写 API Key。
 

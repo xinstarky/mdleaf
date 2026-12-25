@@ -114,12 +114,14 @@
   cursor: not-allowed;
 }
 
-#outline-toggle[aria-pressed="true"] {
+#outline-toggle[aria-pressed="true"],
+#ai-chat-toggle[aria-pressed="true"] {
   background: var(--accent-soft);
   color: var(--fg);
 }
 
-#outline-toggle[aria-pressed="true"]:hover {
+#outline-toggle[aria-pressed="true"]:hover,
+#ai-chat-toggle[aria-pressed="true"]:hover {
   background: color-mix(in srgb, var(--accent) 15%, transparent);
   color: var(--fg);
 }

@@ -169,6 +169,9 @@ describe('i18n', () => {
     expect(document.getElementById('ai-chat-panel')?.getAttribute('aria-label')).toBe(
       'AI Document Q&A',
     );
+    expect(document.getElementById('ai-chat-toggle')?.getAttribute('aria-label')).toBe(
+      'AI Document Q&A',
+    );
     expect(document.querySelector('#ai-chat-panel h2')?.textContent).toBe('AI Document Q&A');
     expect(document.querySelector('#ai-chat-doc .ai-chat-doc-label')?.textContent).toBe(
       'Current document',
