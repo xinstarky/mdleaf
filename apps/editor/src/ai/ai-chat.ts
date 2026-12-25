@@ -94,7 +94,6 @@ export interface AiChatController {
 }
 
 const AI_CHAT_TEMPERATURE = 0.3;
-const AI_CHAT_REASONING_EFFORT: ReasoningEffort = 'medium';
 const AI_CHAT_CONTEXT_LIMIT = 16_000;
 const STREAM_RENDER_INTERVAL_MS = 80;
 const DEFAULT_PANEL_WIDTH = 400;
@@ -109,13 +108,19 @@ const COPY_FEEDBACK_MS = 1500;
 const SMOOTH_SCROLL_MS = 340;
 const SELECTION_PREVIEW_LENGTH = 96;
 const THINKING_MODE_STORAGE_KEY = 'mdleaf-ai-chat-thinking-mode';
-
-type AiChatThinkingMode = 'standard' | 'deep';
+const THINKING_EFFORT_STORAGE_KEY = 'mdleaf-ai-chat-thinking-effort';
+const DEFAULT_THINKING_EFFORT: ReasoningEffort = 'medium';
 
 interface ChatRequestContext {
   selection: string;
-  thinkingMode: AiChatThinkingMode;
+  reasoningEffort: ReasoningEffort | undefined;
   userCreatedAt: number;
+}
+
+function normalizeThinkingEffort(value: string | null): ReasoningEffort {
+  return value === 'low' || value === 'medium' || value === 'high'
+    ? value
+    : DEFAULT_THINKING_EFFORT;
 }
 
 function buildDocumentContext(markdown: string, emptyText: string): string {
@@ -201,7 +206,9 @@ export function createAiChat(options: AiChatOptions): AiChatController {
   const historyEmpty = findElement<HTMLElement>('#ai-chat-history-empty');
   const historyEmptyTitle = findElement<HTMLElement>('#ai-chat-history-empty-title');
   const historyEmptyDesc = findElement<HTMLElement>('#ai-chat-history-empty-desc');
-  const modeButtons = Array.from(panel.querySelectorAll<HTMLButtonElement>('[data-ai-chat-mode]'));
+  const thinkingToggle = findElement<HTMLButtonElement>('#ai-chat-thinking-toggle');
+  const thinkingEffortWrap = findElement<HTMLElement>('#ai-chat-thinking-effort-wrap');
+  const thinkingEffortSelect = findElement<HTMLSelectElement>('#ai-chat-thinking-effort');
 
   const messages: AiChatHistoryMessage[] = [];
   let busy = false;
@@ -214,8 +221,9 @@ export function createAiChat(options: AiChatOptions): AiChatController {
   let jumpTimer = 0;
   let confirmingClear = false;
   let selectedContext = '';
-  let thinkingMode: AiChatThinkingMode =
-    readLocal(THINKING_MODE_STORAGE_KEY) === 'deep' ? 'deep' : 'standard';
+  const storedThinkingMode = readLocal(THINKING_MODE_STORAGE_KEY);
+  let thinkingEnabled = storedThinkingMode === 'on' || storedThinkingMode === 'deep';
+  let thinkingEffort = normalizeThinkingEffort(readLocal(THINKING_EFFORT_STORAGE_KEY));
   let sessionId = newAiChatSessionId();
   let sessionCreatedAt = Date.now();
   let historySessions: AiChatSessionSummary[] = [];
@@ -389,16 +397,26 @@ export function createAiChat(options: AiChatOptions): AiChatController {
   }
 
   function updateThinkingUi(): void {
-    for (const button of modeButtons) {
-      const active = button.dataset.aiChatMode === thinkingMode;
-      button.setAttribute('aria-pressed', String(active));
-      button.classList.toggle('active', active);
+    if (thinkingToggle !== null) {
+      thinkingToggle.setAttribute('aria-checked', String(thinkingEnabled));
+      thinkingToggle.classList.toggle('active', thinkingEnabled);
+    }
+    if (thinkingEffortWrap !== null) thinkingEffortWrap.hidden = !thinkingEnabled;
+    if (thinkingEffortSelect !== null) {
+      thinkingEffortSelect.disabled = !thinkingEnabled;
+      thinkingEffortSelect.value = thinkingEffort;
     }
   }
 
-  function setThinkingMode(mode: AiChatThinkingMode, persist = true): void {
-    thinkingMode = mode;
-    if (persist) writeLocal(THINKING_MODE_STORAGE_KEY, mode);
+  function setThinkingEnabled(enabled: boolean, persist = true): void {
+    thinkingEnabled = enabled;
+    if (persist) writeLocal(THINKING_MODE_STORAGE_KEY, enabled ? 'on' : 'off');
+    updateThinkingUi();
+  }
+
+  function setThinkingEffort(effort: ReasoningEffort, persist = true): void {
+    thinkingEffort = normalizeThinkingEffort(effort);
+    if (persist) writeLocal(THINKING_EFFORT_STORAGE_KEY, thinkingEffort);
     updateThinkingUi();
   }
 
@@ -870,7 +888,7 @@ export function createAiChat(options: AiChatOptions): AiChatController {
     return { root, bubble, markdownEl };
   }
 
-  function createThinkingIndicator(thinkingMode: AiChatThinkingMode): HTMLElement {
+  function createThinkingIndicator(reasoningEffort?: ReasoningEffort): HTMLElement {
     const wrap = document.createElement('div');
     wrap.className = 'ai-chat-thinking';
     wrap.setAttribute('role', 'status');
@@ -880,7 +898,13 @@ export function createAiChat(options: AiChatOptions): AiChatController {
     for (let index = 0; index < 3; index += 1) dots.append(document.createElement('span'));
     const label = document.createElement('span');
     label.className = 'ai-chat-thinking-text';
-    label.textContent = t(thinkingMode === 'deep' ? '正在深度思考…' : '正在思考…');
+    label.textContent = t(
+      reasoningEffort === 'high'
+        ? '正在深入思考…'
+        : reasoningEffort === 'low'
+          ? '正在快速思考…'
+          : '正在思考…',
+    );
     wrap.append(dots, label);
     return wrap;
   }
@@ -995,8 +1019,8 @@ export function createAiChat(options: AiChatOptions): AiChatController {
       ) {
         throw error;
       }
-      setThinkingMode('standard');
-      options.notify?.(t('当前模型不支持深度思考，已自动回退到标准模式'), 'warning');
+      setThinkingEnabled(false);
+      options.notify?.(t('当前模型不支持思考参数，已关闭思考并回退到普通回答'), 'warning');
       return streamChatCompletion({
         config,
         messages: chatMessages,
@@ -1020,7 +1044,7 @@ export function createAiChat(options: AiChatOptions): AiChatController {
     disableRetryButtons();
     const assistant = appendAssistantBubble();
     const { root: assistantRoot, bubble: assistantBubble, markdownEl } = assistant;
-    const thinkingEl = createThinkingIndicator(context.thinkingMode);
+    const thinkingEl = createThinkingIndicator(context.reasoningEffort);
     activeThinking = thinkingEl;
     assistantBubble.prepend(thinkingEl);
     setBusy(true);
@@ -1034,7 +1058,7 @@ export function createAiChat(options: AiChatOptions): AiChatController {
     ];
 
     const stream = options.stream ?? defaultStream;
-    const reasoningEffort = context.thinkingMode === 'deep' ? AI_CHAT_REASONING_EFFORT : undefined;
+    const reasoningEffort = context.reasoningEffort;
     let streamed = '';
     let streamStarted = false;
 
@@ -1124,7 +1148,7 @@ export function createAiChat(options: AiChatOptions): AiChatController {
       question,
       {
         selection: selectedContext,
-        thinkingMode,
+        reasoningEffort: thinkingEnabled ? thinkingEffort : undefined,
         userCreatedAt: Date.now(),
       },
       true,
@@ -1215,12 +1239,13 @@ export function createAiChat(options: AiChatOptions): AiChatController {
     close();
   });
 
-  for (const button of modeButtons) {
-    button.addEventListener('click', () => {
-      const mode = button.dataset.aiChatMode === 'deep' ? 'deep' : 'standard';
-      setThinkingMode(mode);
-    });
-  }
+  thinkingToggle?.addEventListener('click', () => {
+    setThinkingEnabled(!thinkingEnabled);
+  });
+
+  thinkingEffortSelect?.addEventListener('change', () => {
+    setThinkingEffort(normalizeThinkingEffort(thinkingEffortSelect.value));
+  });
 
   historyButton?.addEventListener('click', () => {
     if (historyOpen) closeHistoryView();

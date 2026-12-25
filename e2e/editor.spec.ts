@@ -161,12 +161,15 @@ test('AI 问答支持深度思考，并在本机历史中搜索和恢复对话',
   });
   await configureLocalAiService(page, 'http://127.0.0.1:4173/v1');
   await page.locator('#ai-chat-toggle').click();
-  await page.locator('[data-ai-chat-mode="deep"]').click();
-  await expect(page.locator('[data-ai-chat-mode="deep"]')).toHaveAttribute('aria-pressed', 'true');
+  const thinkingToggle = page.locator('#ai-chat-thinking-toggle');
+  await thinkingToggle.click();
+  await expect(thinkingToggle).toHaveAttribute('aria-checked', 'true');
+  await expect(page.locator('#ai-chat-thinking-effort-wrap')).toBeVisible();
+  await page.locator('#ai-chat-thinking-effort').selectOption('high');
   await page.locator('#ai-chat-input').fill('请记住这个历史问题');
   await page.locator('#ai-chat-send').click();
   await expect(page.locator('#ai-chat-messages')).toContainText('这是保存在本机的历史回答。');
-  expect(requestBodies[0]?.reasoning_effort).toBe('medium');
+  expect(requestBodies[0]?.reasoning_effort).toBe('high');
   expect('temperature' in (requestBodies[0] ?? {})).toBe(false);
 
   await page.locator('#ai-chat-history-button').click();

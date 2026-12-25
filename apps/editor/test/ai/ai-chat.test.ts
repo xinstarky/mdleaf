@@ -125,10 +125,18 @@ function setup(
     historyList,
     historyEmpty,
   );
-  const standardButton = document.createElement('button');
-  standardButton.dataset.aiChatMode = 'standard';
-  const deepButton = document.createElement('button');
-  deepButton.dataset.aiChatMode = 'deep';
+  const thinkingToggle = document.createElement('button');
+  thinkingToggle.id = 'ai-chat-thinking-toggle';
+  thinkingToggle.setAttribute('role', 'switch');
+  thinkingToggle.setAttribute('aria-checked', 'false');
+  const thinkingEffortWrap = document.createElement('label');
+  thinkingEffortWrap.id = 'ai-chat-thinking-effort-wrap';
+  thinkingEffortWrap.hidden = true;
+  const thinkingEffortSelect = document.createElement('select');
+  thinkingEffortSelect.id = 'ai-chat-thinking-effort';
+  thinkingEffortSelect.innerHTML =
+    '<option value="low">轻量</option><option value="medium">均衡</option><option value="high">深入</option>';
+  thinkingEffortWrap.append(thinkingEffortSelect);
   panel.append(
     resizerEl,
     docNameEl,
@@ -143,8 +151,8 @@ function setup(
     selectionClear,
     historyButton,
     historyView,
-    standardButton,
-    deepButton,
+    thinkingToggle,
+    thinkingEffortWrap,
   );
 
   document.body.append(
@@ -234,8 +242,9 @@ function setup(
     historyEmpty,
     historyEmptyTitle,
     historyEmptyDesc,
-    standardButton,
-    deepButton,
+    thinkingToggle,
+    thinkingEffortWrap,
+    thinkingEffortSelect,
     docKey,
     emptyEl,
     suggestionsEl,
@@ -325,7 +334,7 @@ describe('ai-chat', () => {
     expect(ctx.messagesEl.querySelectorAll('.ai-chat-msg')).toHaveLength(4);
   });
 
-  it('深度思考开关会持久化并在请求中传入 medium，同时更新思考占位', async () => {
+  it('思考开关与强度独立持久化，并按所选强度发送请求与更新占位', async () => {
     const ctx = setup();
     const pending = deferred<string>();
     let effort: ReasoningEffort | undefined;
@@ -334,30 +343,40 @@ describe('ai-chat', () => {
       return pending.promise;
     });
 
-    expect(ctx.standardButton.getAttribute('aria-pressed')).toBe('true');
-    ctx.deepButton.click();
-    expect(ctx.deepButton.getAttribute('aria-pressed')).toBe('true');
-    expect(ctx.standardButton.getAttribute('aria-pressed')).toBe('false');
-    expect(localStorage.getItem('mdleaf-ai-chat-thinking-mode')).toBe('deep');
+    expect(ctx.thinkingToggle.getAttribute('aria-checked')).toBe('false');
+    expect(ctx.thinkingEffortWrap.hidden).toBe(true);
+    expect(ctx.thinkingEffortSelect.disabled).toBe(true);
+    ctx.thinkingToggle.click();
+    expect(ctx.thinkingToggle.getAttribute('aria-checked')).toBe('true');
+    expect(ctx.thinkingEffortWrap.hidden).toBe(false);
+    expect(ctx.thinkingEffortSelect.disabled).toBe(false);
+    expect(ctx.thinkingEffortSelect.value).toBe('medium');
+    expect(localStorage.getItem('mdleaf-ai-chat-thinking-mode')).toBe('on');
+
+    ctx.thinkingEffortSelect.value = 'high';
+    ctx.thinkingEffortSelect.dispatchEvent(new Event('change'));
+    expect(localStorage.getItem('mdleaf-ai-chat-thinking-effort')).toBe('high');
 
     ctx.inputEl.value = '深入分析';
     const sent = ctx.controller.send();
     expect(ctx.messagesEl.querySelector('.ai-chat-thinking-text')?.textContent).toBe(
-      '正在深度思考…',
+      '正在深入思考…',
     );
     pending.resolve('深入回答');
     await sent;
-    expect(effort).toBe('medium');
+    expect(effort).toBe('high');
 
-    ctx.standardButton.click();
-    expect(localStorage.getItem('mdleaf-ai-chat-thinking-mode')).toBe('standard');
+    ctx.thinkingToggle.click();
+    expect(ctx.thinkingToggle.getAttribute('aria-checked')).toBe('false');
+    expect(ctx.thinkingEffortWrap.hidden).toBe(true);
+    expect(localStorage.getItem('mdleaf-ai-chat-thinking-mode')).toBe('off');
     ctx.stream.mockResolvedValueOnce('普通回答');
     ctx.inputEl.value = '普通问题';
     await ctx.controller.send();
     expect(ctx.stream.mock.calls[1]?.[3]).toBeUndefined();
   });
 
-  it('服务端拒绝深度思考参数时自动回退标准模式并重试', async () => {
+  it('服务端拒绝思考参数时自动关闭思考并回退普通回答', async () => {
     const fetchMock = vi
       .fn()
       .mockResolvedValueOnce(
@@ -376,7 +395,7 @@ describe('ai-chat', () => {
       );
     vi.stubGlobal('fetch', fetchMock);
     const ctx = setup({ useDefaultStream: true });
-    ctx.deepButton.click();
+    ctx.thinkingToggle.click();
     ctx.inputEl.value = '需要兼容的问题';
     await ctx.controller.send();
 
@@ -389,12 +408,22 @@ describe('ai-chat', () => {
     ) as Record<string, unknown>;
     expect(firstBody.reasoning_effort).toBe('medium');
     expect('reasoning_effort' in secondBody).toBe(false);
-    expect(ctx.standardButton.getAttribute('aria-pressed')).toBe('true');
+    expect(ctx.thinkingToggle.getAttribute('aria-checked')).toBe('false');
+    expect(ctx.thinkingEffortWrap.hidden).toBe(true);
     expect(ctx.notify).toHaveBeenCalledWith(
-      '当前模型不支持深度思考，已自动回退到标准模式',
+      '当前模型不支持思考参数，已关闭思考并回退到普通回答',
       'warning',
     );
     expect(ctx.messagesEl.textContent).toContain('标准模式回答');
+  });
+
+  it('兼容旧版 deep/standard 存储并恢复已选思考强度', () => {
+    localStorage.setItem('mdleaf-ai-chat-thinking-mode', 'deep');
+    localStorage.setItem('mdleaf-ai-chat-thinking-effort', 'low');
+    const ctx = setup();
+    expect(ctx.thinkingToggle.getAttribute('aria-checked')).toBe('true');
+    expect(ctx.thinkingEffortWrap.hidden).toBe(false);
+    expect(ctx.thinkingEffortSelect.value).toBe('low');
   });
 
   it('引用选区后只把选区加入上下文，移除引用后恢复全文', async () => {

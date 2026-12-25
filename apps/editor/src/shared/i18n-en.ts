@@ -748,15 +748,18 @@ export const EN: Record<string, string> = {
   'Enter 发送 · Shift+Enter 换行': 'Enter to send · Shift+Enter for new line',
   回到底部: 'Back to bottom',
   '正在思考…': 'Thinking…',
-  '正在深度思考…': 'Thinking deeply…',
-  标准: 'Standard',
-  深度思考: 'Deep thinking',
-  'AI 思考模式': 'AI thinking mode',
-  '直接回答问题，速度更快': 'Answer directly and respond faster',
-  '向兼容模型请求更深入的推理，响应可能更慢':
-    'Request deeper reasoning from compatible models; responses may be slower',
-  '当前模型不支持深度思考，已自动回退到标准模式':
-    'The current model does not support deep thinking; fell back to standard mode',
+  '正在快速思考…': 'Thinking briefly…',
+  '正在深入思考…': 'Thinking deeply…',
+  思考: 'Think',
+  '开启后请求模型进行推理，响应可能更慢':
+    'Ask the model to reason before answering; responses may be slower',
+  思考强度: 'Thinking effort',
+  强度: 'Effort',
+  轻量: 'Light',
+  均衡: 'Balanced',
+  深入: 'Deep',
+  '当前模型不支持思考参数，已关闭思考并回退到普通回答':
+    'The current model does not support thinking parameters; thinking was turned off and the response fell back to standard mode',
   历史: 'History',
   历史对话: 'Conversation history',
   对话历史: 'Conversation history',

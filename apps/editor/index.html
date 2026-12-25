@@ -430,15 +430,9 @@
       </div>
       <p id="ai-chat-status" class="ai-chat-status" role="status" hidden></p>
       <div class="ai-chat-compose">
-        <div class="ai-chat-compose-toolbar">
-          <div class="ai-chat-mode-switch" role="group" aria-label="AI 思考模式">
-            <button type="button" class="ai-chat-mode-button" data-ai-chat-mode="standard" aria-pressed="true" title="直接回答问题，速度更快">标准</button>
-            <button type="button" class="ai-chat-mode-button" data-ai-chat-mode="deep" aria-pressed="false" title="向兼容模型请求更深入的推理，响应可能更慢"><span data-icon="sparkles" data-icon-size="12" aria-hidden="true"></span><span>深度思考</span></button>
-          </div>
-          <div class="ai-chat-compose-context">
-            <span id="ai-chat-scope" class="ai-chat-scope">基于全文回答</span>
-            <button type="button" id="ai-chat-selection-button" class="ai-chat-selection-button">引用选区</button>
-          </div>
+        <div class="ai-chat-compose-meta">
+          <span id="ai-chat-scope" class="ai-chat-scope">基于全文回答</span>
+          <button type="button" id="ai-chat-selection-button" class="ai-chat-selection-button">引用选区</button>
         </div>
         <div id="ai-chat-selection" class="ai-chat-selection" hidden>
           <span id="ai-chat-selection-label" class="ai-chat-selection-label">已引用选区</span>
@@ -447,6 +441,21 @@
         </div>
         <textarea id="ai-chat-input" class="setting-input ai-chat-input" rows="2" placeholder="针对当前文档提问…" aria-label="输入问题"></textarea>
         <div class="ai-chat-actions">
+          <div class="ai-chat-reasoning-controls">
+            <button type="button" id="ai-chat-thinking-toggle" class="ai-chat-thinking-toggle" role="switch" aria-checked="false" title="开启后请求模型进行推理，响应可能更慢">
+              <span data-icon="sparkles" data-icon-size="13" aria-hidden="true"></span>
+              <span>思考</span>
+              <span class="ai-chat-thinking-switch" aria-hidden="true"><span></span></span>
+            </button>
+            <label id="ai-chat-thinking-effort-wrap" class="ai-chat-thinking-effort-wrap" title="思考强度" hidden>
+              <span class="ai-chat-thinking-effort-label">强度</span>
+              <select id="ai-chat-thinking-effort" class="ai-chat-thinking-effort" aria-label="思考强度">
+                <option value="low">轻量</option>
+                <option value="medium">均衡</option>
+                <option value="high">深入</option>
+              </select>
+            </label>
+          </div>
           <span id="ai-chat-hint" class="ai-chat-hint">Enter 发送 · Shift+Enter 换行</span>
           <div class="ai-chat-action-buttons">
             <button type="button" id="ai-chat-stop" class="btn ghost small" hidden>停止</button>

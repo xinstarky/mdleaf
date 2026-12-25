@@ -132,7 +132,11 @@ describe('i18n', () => {
     expect(t('请先在编辑器中选中要提问的文本')).toBe('Select some text in the editor first');
     expect(t('移除选区引用')).toBe('Remove selection reference');
     expect(t('针对选中的内容提问…')).toBe('Ask about the selected text…');
-    expect(t('深度思考')).toBe('Deep thinking');
+    expect(t('思考')).toBe('Think');
+    expect(t('思考强度')).toBe('Thinking effort');
+    expect(t('轻量')).toBe('Light');
+    expect(t('均衡')).toBe('Balanced');
+    expect(t('深入')).toBe('Deep');
     expect(t('历史对话')).toBe('Conversation history');
     expect(t('还没有对话记录')).toBe('No conversation history yet');
     expect(t('当前文档 · {count} 个对话 · 仅保存在本机', { count: 3 })).toBe(
@@ -208,10 +212,13 @@ describe('i18n', () => {
     expect(document.getElementById('ai-chat-history-button')?.getAttribute('title')).toBe(
       'Conversation history',
     );
-    expect(document.querySelector('[data-ai-chat-mode="standard"]')?.textContent).toBe('Standard');
-    expect(document.querySelector('[data-ai-chat-mode="deep"]')?.textContent).toContain(
-      'Deep thinking',
-    );
+    expect(document.getElementById('ai-chat-thinking-toggle')?.textContent).toContain('Think');
+    expect(document.querySelector('.ai-chat-thinking-effort-label')?.textContent).toBe('Effort');
+    expect(
+      [...document.querySelectorAll('#ai-chat-thinking-effort option')].map(
+        (option) => option.textContent,
+      ),
+    ).toEqual(['Light', 'Balanced', 'Deep']);
     const suggestions = [...document.querySelectorAll('.ai-chat-suggestion')].map(
       (node) => node.textContent,
     );
