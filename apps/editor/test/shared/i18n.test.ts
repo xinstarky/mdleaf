@@ -384,7 +384,7 @@ describe('i18n', () => {
     expect(document.querySelector('#preview p')?.textContent).toBe('设置');
   });
 
-  it('翻译设置的服务商卡片只显示服务商名称并会翻译，不再显示固定模型', () => {
+  it('翻译设置的服务商卡片与快速链接文案会翻译，不显示固定模型', () => {
     const body = /<body[^>]*>([\s\S]*)<\/body>/iu.exec(indexHtml)?.[1] ?? '';
     document.body.innerHTML = body.replace(/<(link|script)\b[^>]*>/giu, '');
 
@@ -397,6 +397,9 @@ describe('i18n', () => {
     expect(dialog?.textContent).toContain('Local & custom');
     const custom = dialog?.querySelector('[data-translate-preset="custom"]');
     expect(custom?.querySelector('.provider-name')?.textContent).toBe('Custom endpoint');
+    expect(dialog?.querySelector('.translate-provider-website-label')?.textContent).toBe(
+      'Quick link',
+    );
     const qwen = dialog?.querySelector('[data-translate-preset="qwen"]');
     expect(qwen?.querySelector('.provider-name')?.textContent).toBe('Qwen');
     const glm = dialog?.querySelector('[data-translate-preset="glm"] .provider-name');
@@ -412,6 +415,7 @@ describe('i18n', () => {
     expect(document.getElementById('translate-fetch-models-button')?.textContent).toBe(
       'Fetch models',
     );
+    expect(t('打开 {provider} 官网 ↗', { provider: t('通义千问') })).toBe('Open Qwen website ↗');
   });
 
   it('获取模型相关文案有英文映射', () => {

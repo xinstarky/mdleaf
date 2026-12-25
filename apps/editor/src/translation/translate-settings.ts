@@ -15,6 +15,8 @@ import {
 
 interface TranslateSettingsElements {
   presetButtons: HTMLButtonElement[];
+  websiteRow: HTMLElement;
+  websiteLink: HTMLAnchorElement;
   baseUrlInput: HTMLInputElement;
   modelInput: HTMLInputElement;
   apiKeyInput: HTMLInputElement;
@@ -55,6 +57,8 @@ export interface TranslateSettingsOptions {
   onModelOptionsChange?: (models: readonly string[]) => void;
   /** 成功获取模型并同步模型选项后回调，供宿主打开下拉框。 */
   onModelsFetched?: (models: readonly string[]) => void;
+  /** 打开当前服务商的官网或 API 控制台。 */
+  openWebsite?: (url: string) => void;
   fetchModels?: (options: FetchModelsOptions) => Promise<string[]>;
   translate?: (options: TranslateTestOptions) => Promise<string>;
 }
@@ -95,6 +99,22 @@ export function createTranslateSettings(
   let fetchedModels: readonly string[] = [];
   let fetchedBaseUrl = '';
 
+  function syncProviderWebsite(provider: TranslationProvider | undefined): void {
+    const websiteUrl = provider?.websiteUrl ?? '';
+    elements.websiteRow.hidden = websiteUrl === '';
+    if (websiteUrl === '') {
+      elements.websiteLink.removeAttribute('href');
+      elements.websiteLink.removeAttribute('title');
+      elements.websiteLink.textContent = '';
+      return;
+    }
+    elements.websiteLink.href = websiteUrl;
+    elements.websiteLink.title = websiteUrl;
+    elements.websiteLink.textContent = t('打开 {provider} 官网 ↗', {
+      provider: t(provider?.label ?? ''),
+    });
+  }
+
   const runTest =
     options.translate ?? ((testOptions: TranslateTestOptions) => translateMarkdown(testOptions));
   const fetchModelsImpl =
@@ -121,6 +141,7 @@ export function createTranslateSettings(
     }
     elements.apiKeyInput.placeholder = t(provider?.keyPlaceholder ?? 'sk-…');
     elements.modelInput.placeholder = t('输入模型 ID');
+    syncProviderWebsite(provider);
     if (
       fetchedBaseUrl !== '' &&
       normalizeTranslationBaseUrl(elements.baseUrlInput.value) !== fetchedBaseUrl
@@ -308,6 +329,13 @@ export function createTranslateSettings(
 
   elements.fetchModelsButton.addEventListener('click', () => {
     runFetchModels();
+  });
+
+  elements.websiteLink.addEventListener('click', (event) => {
+    const provider = findProviderByBaseUrl(elements.baseUrlInput.value);
+    if (provider === undefined) return;
+    event.preventDefault();
+    options.openWebsite?.(provider.websiteUrl);
   });
 
   elements.dialog.addEventListener('close', () => {

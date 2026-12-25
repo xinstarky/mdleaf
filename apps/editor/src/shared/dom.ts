@@ -203,6 +203,12 @@ export const batchList: HTMLDivElement = byId<HTMLDivElement>('batch-list');
 export const batchError: HTMLParagraphElement = byId<HTMLParagraphElement>('batch-error');
 export const batchCancel: HTMLButtonElement = byId<HTMLButtonElement>('batch-cancel');
 export const batchRun: HTMLButtonElement = byId<HTMLButtonElement>('batch-run');
+export const translateProviderWebsiteRow: HTMLElement = byId<HTMLElement>(
+  'translate-provider-website-row',
+);
+export const translateProviderWebsiteLink: HTMLAnchorElement = byId<HTMLAnchorElement>(
+  'translate-provider-website-link',
+);
 export const translateBaseUrlInput: HTMLInputElement = byId<HTMLInputElement>('translate-base-url');
 export const translateModelInput: HTMLInputElement = byId<HTMLInputElement>('translate-model');
 export const translateModelToggle: HTMLButtonElement =

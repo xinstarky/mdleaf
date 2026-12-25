@@ -26,6 +26,9 @@ function deferred<T>() {
 
 function setup() {
   const { dialog } = fakeDialog();
+  const websiteRow = document.createElement('div');
+  websiteRow.hidden = true;
+  const websiteLink = document.createElement('a');
   const baseUrlInput = document.createElement('input');
   const modelInput = document.createElement('input');
   const apiKeyInput = document.createElement('input');
@@ -50,6 +53,8 @@ function setup() {
   ];
   document.body.append(
     dialog,
+    websiteRow,
+    websiteLink,
     baseUrlInput,
     modelInput,
     apiKeyInput,
@@ -66,6 +71,7 @@ function setup() {
     'm1',
     'm2',
   ]);
+  const openWebsite = vi.fn();
   let providerId = '';
   const applyPreset = vi.fn((provider: { id: string }, _model: string) => {
     providerId = provider.id;
@@ -79,6 +85,8 @@ function setup() {
   const controller = createTranslateSettings({
     elements: {
       presetButtons,
+      websiteRow,
+      websiteLink,
       baseUrlInput,
       modelInput,
       apiKeyInput,
@@ -97,6 +105,7 @@ function setup() {
     onModelsFetched,
     fetchModels,
     translate,
+    openWebsite,
   });
 
   const buttonById = (id: string): HTMLButtonElement => {
@@ -108,6 +117,8 @@ function setup() {
   return {
     controller,
     dialog,
+    websiteRow,
+    websiteLink,
     baseUrlInput,
     modelInput,
     apiKeyInput,
@@ -120,6 +131,7 @@ function setup() {
     buttonById,
     translate,
     fetchModels,
+    openWebsite,
     applyPreset,
     applyCustom,
     onModelOptionsChange,
@@ -141,6 +153,40 @@ afterEach(() => {
 });
 
 describe('translate-settings', () => {
+  it('为每个内置服务商配置 HTTPS 官网或控制台链接', () => {
+    for (const provider of TRANSLATION_PROVIDERS) {
+      expect(provider.websiteUrl).toMatch(/^https:\/\//u);
+    }
+  });
+
+  it('按当前服务更新下方快速链接，可打开对应官网', () => {
+    const ctx = setup();
+    ctx.baseUrlInput.value = 'https://api.deepseek.com';
+    ctx.controller.refresh();
+
+    expect(ctx.websiteRow.hidden).toBe(false);
+    expect(ctx.websiteLink.getAttribute('href')).toBe('https://platform.deepseek.com/');
+    expect(ctx.websiteLink.title).toBe('https://platform.deepseek.com/');
+    expect(ctx.websiteLink.textContent).toBe('打开 DeepSeek 官网 ↗');
+
+    const click = new MouseEvent('click', { bubbles: true, cancelable: true });
+    ctx.websiteLink.dispatchEvent(click);
+    expect(click.defaultPrevented).toBe(true);
+    expect(ctx.openWebsite).toHaveBeenCalledWith('https://platform.deepseek.com/');
+
+    ctx.baseUrlInput.value = 'https://dashscope.aliyuncs.com/compatible-mode/v1';
+    ctx.controller.refresh();
+    expect(ctx.websiteLink.getAttribute('href')).toBe('https://bailian.console.aliyun.com/');
+    expect(ctx.websiteLink.textContent).toBe('打开 通义千问 官网 ↗');
+
+    ctx.baseUrlInput.value = 'https://example.com/v1';
+    ctx.setProviderId(CUSTOM_PROVIDER_ID);
+    ctx.controller.refresh();
+    expect(ctx.websiteRow.hidden).toBe(true);
+    expect(ctx.websiteLink.hasAttribute('href')).toBe(false);
+    expect(ctx.websiteLink.textContent).toBe('');
+  });
+
   it('点击服务商只填充地址并激活，不填入固定模型也不改动 API Key', () => {
     const ctx = setup();
     ctx.apiKeyInput.value = 'sk-keep';

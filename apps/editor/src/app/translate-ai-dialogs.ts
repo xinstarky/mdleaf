@@ -90,6 +90,8 @@ import {
   translateModelToggle,
   translateNewTab,
   translatePresetButtons,
+  translateProviderWebsiteLink,
+  translateProviderWebsiteRow,
   translateResult,
   translateResultActions,
   translateResultPreview,
@@ -107,6 +109,7 @@ import {
   translateTestButton,
   translateTestStatus,
 } from '../shared/dom.js';
+import { errorMessage } from '../shared/errors.js';
 import { t } from '../shared/i18n.js';
 import {
   type BatchTranslateDialog,
@@ -136,6 +139,7 @@ import {
 } from '../translation/translation-cache.js';
 import { createLanguageCombobox, type LanguageCombobox } from '../ui/language-combobox.js';
 import { toast } from '../ui/toast.js';
+import { openExternal } from './bridge.js';
 import { writeClipboard } from './clipboard.js';
 
 export interface TranslateAiDialogsDeps {
@@ -318,6 +322,8 @@ export function createTranslateAiDialogs(deps: TranslateAiDialogsDeps): Translat
   const translateSettingsController = createTranslateSettings({
     elements: {
       presetButtons: translatePresetButtons,
+      websiteRow: translateProviderWebsiteRow,
+      websiteLink: translateProviderWebsiteLink,
       baseUrlInput: translateBaseUrlInput,
       modelInput: translateModelInput,
       apiKeyInput: translateApiKeyInput,
@@ -354,6 +360,11 @@ export function createTranslateAiDialogs(deps: TranslateAiDialogsDeps): Translat
     },
     onModelsFetched: () => {
       modelPicker?.open();
+    },
+    openWebsite: (url) => {
+      void openExternal(url).catch((error: unknown) => {
+        toast(t('无法打开链接：{error}', { error: errorMessage(error) }), 'error', 3200);
+      });
     },
   });
 

@@ -787,6 +787,8 @@ export const EN: Record<string, string> = {
   百度千帆: 'Baidu Qianfan',
   腾讯混元: 'Tencent Hunyuan',
   硅基流动: 'SiliconFlow',
+  快速链接: 'Quick link',
+  '打开 {provider} 官网 ↗': 'Open {provider} website ↗',
   国内服务: 'Domestic services',
   国际服务: 'International services',
   本地与自定义: 'Local & custom',

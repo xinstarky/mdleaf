@@ -1,6 +1,6 @@
 {
   "name": "@mdleaf/core",
-  "version": "1.0.25",
+  "version": "1.0.26",
   "description": "Lightweight, plugin-first Markdown parser core",
   "license": "MIT",
   "author": "xinstarky",

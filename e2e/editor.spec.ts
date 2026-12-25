@@ -24,6 +24,45 @@ test.beforeEach(async ({ page }) => {
   await expect(page.locator('.cm-content')).toBeVisible();
 });
 
+test('服务商设置下方提供当前服务的快速官网链接', async ({ page }) => {
+  await page.locator('#settings-button').click();
+  await page.locator('#settings-tab-translation').click();
+
+  const websites = {
+    deepseek: 'https://platform.deepseek.com/',
+    qwen: 'https://bailian.console.aliyun.com/',
+    kimi: 'https://platform.moonshot.cn/',
+    glm: 'https://open.bigmodel.cn/',
+    ark: 'https://console.volcengine.com/ark',
+    qianfan: 'https://console.bce.baidu.com/qianfan/overview',
+    hunyuan: 'https://console.cloud.tencent.com/hunyuan',
+    siliconflow: 'https://cloud.siliconflow.cn/',
+    openai: 'https://platform.openai.com/api-keys',
+    gemini: 'https://aistudio.google.com/app/apikey',
+    openrouter: 'https://openrouter.ai/keys',
+    ollama: 'https://ollama.com/',
+    lmstudio: 'https://lmstudio.ai/',
+  } as const;
+  const row = page.locator('#translate-provider-website-row');
+  const link = page.locator('#translate-provider-website-link');
+  await expect(row).toBeHidden();
+
+  for (const [id, url] of Object.entries(websites)) {
+    await page.locator(`[data-translate-preset="${id}"]`).click();
+    await expect(row).toBeVisible();
+    await expect(link).toHaveAttribute('href', url);
+  }
+
+  await page.locator('[data-translate-preset="qwen"]').click();
+  await expect(link).toHaveText('打开 通义千问 官网 ↗');
+  await expect(page.locator('#translate-base-url')).toHaveValue(
+    'https://dashscope.aliyuncs.com/compatible-mode/v1',
+  );
+
+  await page.locator('[data-translate-preset="custom"]').click();
+  await expect(row).toBeHidden();
+});
+
 async function configureLocalAiService(page: Page): Promise<void> {
   await page.locator('#settings-button').click();
   await page.locator('#settings-tab-translation').click();

@@ -39,6 +39,8 @@ export interface TranslationProvider {
   baseUrl: string;
   /** API Key 输入框占位提示。 */
   keyPlaceholder: string;
+  /** 服务商官网或 API 控制台，用于设置页快速打开。 */
+  websiteUrl: string;
 }
 
 export const TRANSLATION_PROVIDERS: readonly TranslationProvider[] = [
@@ -48,6 +50,7 @@ export const TRANSLATION_PROVIDERS: readonly TranslationProvider[] = [
     category: 'cn',
     baseUrl: 'https://api.deepseek.com',
     keyPlaceholder: 'sk-…',
+    websiteUrl: 'https://platform.deepseek.com/',
   },
   {
     id: 'qwen',
@@ -55,6 +58,7 @@ export const TRANSLATION_PROVIDERS: readonly TranslationProvider[] = [
     category: 'cn',
     baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
     keyPlaceholder: 'sk-…',
+    websiteUrl: 'https://bailian.console.aliyun.com/',
   },
   {
     id: 'kimi',
@@ -62,6 +66,7 @@ export const TRANSLATION_PROVIDERS: readonly TranslationProvider[] = [
     category: 'cn',
     baseUrl: 'https://api.moonshot.cn/v1',
     keyPlaceholder: 'sk-…',
+    websiteUrl: 'https://platform.moonshot.cn/',
   },
   {
     id: 'glm',
@@ -69,6 +74,7 @@ export const TRANSLATION_PROVIDERS: readonly TranslationProvider[] = [
     category: 'cn',
     baseUrl: 'https://open.bigmodel.cn/api/paas/v4',
     keyPlaceholder: 'id.secret',
+    websiteUrl: 'https://open.bigmodel.cn/',
   },
   {
     id: 'ark',
@@ -76,6 +82,7 @@ export const TRANSLATION_PROVIDERS: readonly TranslationProvider[] = [
     category: 'cn',
     baseUrl: 'https://ark.cn-beijing.volces.com/api/v3',
     keyPlaceholder: 'API Key',
+    websiteUrl: 'https://console.volcengine.com/ark',
   },
   {
     id: 'qianfan',
@@ -83,6 +90,7 @@ export const TRANSLATION_PROVIDERS: readonly TranslationProvider[] = [
     category: 'cn',
     baseUrl: 'https://qianfan.baidubce.com/v2',
     keyPlaceholder: 'API Key',
+    websiteUrl: 'https://console.bce.baidu.com/qianfan/overview',
   },
   {
     id: 'hunyuan',
@@ -90,6 +98,7 @@ export const TRANSLATION_PROVIDERS: readonly TranslationProvider[] = [
     category: 'cn',
     baseUrl: 'https://api.hunyuan.cloud.tencent.com/v1',
     keyPlaceholder: 'API Key',
+    websiteUrl: 'https://console.cloud.tencent.com/hunyuan',
   },
   {
     id: 'siliconflow',
@@ -97,6 +106,7 @@ export const TRANSLATION_PROVIDERS: readonly TranslationProvider[] = [
     category: 'cn',
     baseUrl: 'https://api.siliconflow.cn/v1',
     keyPlaceholder: 'sk-…',
+    websiteUrl: 'https://cloud.siliconflow.cn/',
   },
   {
     id: 'openai',
@@ -104,6 +114,7 @@ export const TRANSLATION_PROVIDERS: readonly TranslationProvider[] = [
     category: 'global',
     baseUrl: 'https://api.openai.com/v1',
     keyPlaceholder: 'sk-…',
+    websiteUrl: 'https://platform.openai.com/api-keys',
   },
   {
     id: 'gemini',
@@ -111,6 +122,7 @@ export const TRANSLATION_PROVIDERS: readonly TranslationProvider[] = [
     category: 'global',
     baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai/',
     keyPlaceholder: 'AIza…',
+    websiteUrl: 'https://aistudio.google.com/app/apikey',
   },
   {
     id: 'openrouter',
@@ -118,6 +130,7 @@ export const TRANSLATION_PROVIDERS: readonly TranslationProvider[] = [
     category: 'global',
     baseUrl: 'https://openrouter.ai/api/v1',
     keyPlaceholder: 'sk-or-…',
+    websiteUrl: 'https://openrouter.ai/keys',
   },
   {
     id: 'ollama',
@@ -125,6 +138,7 @@ export const TRANSLATION_PROVIDERS: readonly TranslationProvider[] = [
     category: 'local',
     baseUrl: 'http://127.0.0.1:11434/v1',
     keyPlaceholder: '本地可留空',
+    websiteUrl: 'https://ollama.com/',
   },
   {
     id: 'lmstudio',
@@ -132,6 +146,7 @@ export const TRANSLATION_PROVIDERS: readonly TranslationProvider[] = [
     category: 'local',
     baseUrl: 'http://127.0.0.1:1234/v1',
     keyPlaceholder: '本地可留空',
+    websiteUrl: 'https://lmstudio.ai/',
   },
 ] as const;
 

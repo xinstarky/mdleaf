@@ -429,6 +429,51 @@ select.setting-input:hover:not(:disabled) {
   min-width: 0;
 }
 
+.translate-provider-website-row {
+  display: flex;
+  grid-column: 1 / -1;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-width: 0;
+  padding: 9px 12px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--surface-2);
+}
+
+.translate-provider-website-row[hidden] {
+  display: none;
+}
+
+.translate-provider-website-label {
+  flex: 0 0 auto;
+  color: var(--fg-subtle);
+  font-size: var(--sheet-desc-size);
+}
+
+.translate-provider-website-link {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--accent);
+  font-size: var(--sheet-body-size);
+  font-weight: 600;
+  text-align: right;
+  text-decoration: none;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.translate-provider-website-link:hover {
+  text-decoration: underline;
+}
+
+.translate-provider-website-link:focus-visible {
+  border-radius: 4px;
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
 .provider-group {
   display: grid;
   grid-template-columns: 82px minmax(0, 1fr);
