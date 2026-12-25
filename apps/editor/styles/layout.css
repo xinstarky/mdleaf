@@ -120,6 +120,19 @@
   color: var(--fg);
 }
 
+#ai-chat-toggle {
+  width: auto;
+  gap: 6px;
+  padding: 0 9px;
+}
+
+.ai-chat-toggle-label {
+  font-size: 12px;
+  font-weight: 550;
+  line-height: 1;
+  white-space: nowrap;
+}
+
 #outline-toggle[aria-pressed="true"]:hover,
 #ai-chat-toggle[aria-pressed="true"]:hover {
   background: color-mix(in srgb, var(--accent) 15%, transparent);

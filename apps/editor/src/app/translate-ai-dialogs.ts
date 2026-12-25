@@ -440,6 +440,7 @@ export function createTranslateAiDialogs(deps: TranslateAiDialogsDeps): Translat
     resizerEl: aiChatResizer,
     docNameEl: aiChatDocName,
     getDocumentName: () => deps.getFileName(),
+    getSelectionText: () => editor.getSelectedText(),
     confirmClear: () => deps.confirmAsk(t('确认清空当前对话吗？'), t('清空'), t('清空对话')),
     returnFocus: () => editor.focus(),
     ensureReady: () => getAiFlow().ensureAiServiceConfigured(),

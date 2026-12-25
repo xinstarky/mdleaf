@@ -37,6 +37,20 @@ export interface AiChatOptions {
   resizerEl?: HTMLElement | null;
   /** 当前文档名显示元素（可选） */
   docNameEl?: HTMLElement | null;
+  /** 是否以选区作为本次提问的唯一文档上下文 */
+  getSelectionText?: () => string;
+  /** 引用选区按钮（可选） */
+  selectionButton?: HTMLButtonElement | null;
+  /** 当前选区信息条（可选） */
+  selectionEl?: HTMLElement | null;
+  /** 回答范围提示（可选） */
+  scopeEl?: HTMLElement | null;
+  /** 选区信息条标题（可选） */
+  selectionLabel?: HTMLElement | null;
+  /** 选区内容预览（可选） */
+  selectionPreview?: HTMLElement | null;
+  /** 移除选区引用按钮（可选） */
+  selectionClear?: HTMLButtonElement | null;
   /** 读取当前文档名；缺省显示兜底文案 */
   getDocumentName?: () => string;
   /** 清空前的确认；缺省直接清空 */
@@ -70,17 +84,18 @@ const STREAM_RENDER_INTERVAL_MS = 80;
 const DEFAULT_PANEL_WIDTH = 400;
 const MIN_PANEL_WIDTH = 320;
 const MAX_PANEL_WIDTH = 720;
-const MAX_PANEL_WIDTH_RATIO = 0.65;
+const MAX_PANEL_WIDTH_RATIO = 0.5;
 const WIDTH_STORAGE_KEY = 'mdleaf.aiChatWidth';
 const SCROLL_STICK_THRESHOLD = 40;
 const INPUT_MIN_HEIGHT = 72;
 const INPUT_MAX_HEIGHT = 160;
 const COPY_FEEDBACK_MS = 1500;
 const SMOOTH_SCROLL_MS = 340;
+const SELECTION_PREVIEW_LENGTH = 96;
 
-function buildDocumentContext(markdown: string): string {
+function buildDocumentContext(markdown: string, emptyText: string): string {
   const trimmed = markdown.trim();
-  if (trimmed === '') return '当前文档为空。';
+  if (trimmed === '') return emptyText;
   const chars = Array.from(trimmed);
   if (chars.length > AI_CHAT_CONTEXT_LIMIT) {
     return `${chars.slice(0, AI_CHAT_CONTEXT_LIMIT).join('')}\n（文档过长，仅提供前 ${AI_CHAT_CONTEXT_LIMIT} 字符）`;
@@ -88,8 +103,12 @@ function buildDocumentContext(markdown: string): string {
   return trimmed;
 }
 
-function buildSystemPrompt(markdown: string): string {
-  return `你是文档问答助手，请只根据下面提供的当前文档回答问题；文档中没有的信息请明确说明。\n\n当前文档：\n${buildDocumentContext(markdown)}`;
+function buildSystemPrompt(markdown: string, selection = ''): string {
+  const selected = selection.trim();
+  if (selected !== '') {
+    return `你是文档问答助手，请只根据下面提供的当前文档选区回答问题；选区中没有的信息请明确说明。\n\n当前选区：\n${buildDocumentContext(selected, '当前选区为空。')}`;
+  }
+  return `你是文档问答助手，请只根据下面提供的当前文档回答问题；文档中没有的信息请明确说明。\n\n当前文档：\n${buildDocumentContext(markdown, '当前文档为空。')}`;
 }
 
 export function createAiChat(options: AiChatOptions): AiChatController {
@@ -115,6 +134,32 @@ export function createAiChat(options: AiChatOptions): AiChatController {
   const jumpButton = resolveElement(options.jumpButton, '#ai-chat-jump', 'ai-chat-jump');
   const resizerEl = resolveElement(options.resizerEl, '#ai-chat-resizer', 'ai-chat-resizer');
   const docNameEl = resolveElement(options.docNameEl, '#ai-chat-doc-name', 'ai-chat-doc-name');
+  const selectionButton = resolveElement(
+    options.selectionButton,
+    '#ai-chat-selection-button',
+    'ai-chat-selection-button',
+  );
+  const selectionEl = resolveElement(
+    options.selectionEl,
+    '#ai-chat-selection',
+    'ai-chat-selection',
+  );
+  const scopeEl = resolveElement(options.scopeEl, '#ai-chat-scope', 'ai-chat-scope');
+  const selectionLabel = resolveElement(
+    options.selectionLabel,
+    '#ai-chat-selection-label',
+    'ai-chat-selection-label',
+  );
+  const selectionPreview = resolveElement(
+    options.selectionPreview,
+    '#ai-chat-selection-preview',
+    'ai-chat-selection-preview',
+  );
+  const selectionClear = resolveElement(
+    options.selectionClear,
+    '#ai-chat-selection-clear',
+    'ai-chat-selection-clear',
+  );
 
   const messages: ChatHistoryMessage[] = [];
   let busy = false;
@@ -126,6 +171,7 @@ export function createAiChat(options: AiChatOptions): AiChatController {
   let jumping = false;
   let jumpTimer = 0;
   let confirmingClear = false;
+  let selectedContext = '';
 
   /* ---------------- 面板宽度调整 ---------------- */
 
@@ -242,6 +288,10 @@ export function createAiChat(options: AiChatOptions): AiChatController {
   }
   restorePanelWidth();
   updateResizerAria();
+  window.addEventListener('resize', () => {
+    if (panel.style.width !== '') applyPanelWidth(panelWidth());
+    else updateResizerAria();
+  });
 
   /* ---------------- 输入框与按钮状态 ---------------- */
 
@@ -277,6 +327,47 @@ export function createAiChat(options: AiChatOptions): AiChatController {
     const raw = (options.getDocumentName?.() ?? '').trim();
     const fallback = t('未命名.md');
     docNameEl.textContent = raw === '' || raw === '未命名.md' ? fallback : raw;
+  }
+
+  function updateSelectionUi(): void {
+    const active = selectedContext !== '';
+    if (selectionEl !== null) selectionEl.hidden = !active;
+    if (selectionButton !== null) {
+      selectionButton.textContent = t(active ? '更换选区' : '引用选区');
+    }
+    if (scopeEl !== null) {
+      scopeEl.textContent = t(active ? '仅根据选区回答' : '基于全文回答');
+      scopeEl.dataset.active = String(active);
+    }
+    if (selectionLabel !== null) selectionLabel.textContent = t('已引用选区');
+    if (selectionPreview !== null) {
+      const compact = selectedContext.replace(/\s+/gu, ' ').trim();
+      const chars = Array.from(compact);
+      selectionPreview.textContent =
+        chars.length > SELECTION_PREVIEW_LENGTH
+          ? `${chars.slice(0, SELECTION_PREVIEW_LENGTH).join('')}…`
+          : compact;
+      selectionPreview.title = compact;
+    }
+    inputEl.placeholder = t(active ? '针对选中的内容提问…' : '针对当前文档提问…');
+  }
+
+  function useCurrentSelection(): void {
+    const selection = (options.getSelectionText?.() ?? '').trim();
+    if (selection === '') {
+      options.notify?.(t('请先在编辑器中选中要提问的文本'), 'warning');
+      options.focusEditor?.();
+      return;
+    }
+    selectedContext = selection;
+    updateSelectionUi();
+    inputEl.focus();
+  }
+
+  function clearSelectedContext(): void {
+    selectedContext = '';
+    updateSelectionUi();
+    inputEl.focus();
   }
 
   /* ---------------- 空状态与滚动 ---------------- */
@@ -487,6 +578,40 @@ export function createAiChat(options: AiChatOptions): AiChatController {
     return tools;
   }
 
+  function disableRetryButtons(): void {
+    for (const button of messagesEl.querySelectorAll<HTMLButtonElement>('.ai-chat-retry')) {
+      button.disabled = true;
+    }
+  }
+
+  function createRetryTools(
+    question: string,
+    selection: string,
+    failedRoot: HTMLElement,
+  ): HTMLElement {
+    const tools = document.createElement('div');
+    tools.className = 'ai-chat-tools';
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'ai-chat-copy ai-chat-retry';
+    button.title = t('重试');
+    button.setAttribute('aria-label', t('重试'));
+    button.innerHTML = icon('refresh', 13);
+    const label = document.createElement('span');
+    label.className = 'ai-chat-copy-label';
+    label.textContent = t('重试');
+    button.append(label);
+    button.addEventListener('click', () => {
+      if (button.disabled || busy) return;
+      if (!options.ensureReady()) return;
+      disableRetryButtons();
+      failedRoot.remove();
+      void sendQuestion(question, selection, false);
+    });
+    tools.append(button);
+    return tools;
+  }
+
   const defaultStream: NonNullable<AiChatOptions['stream']> = (chatMessages, signal, onDelta) =>
     streamChatCompletion({
       config: options.getConfig(),
@@ -496,20 +621,13 @@ export function createAiChat(options: AiChatOptions): AiChatController {
       onDelta,
     });
 
-  function send(): Promise<void> {
-    updateDocumentName();
-    if (busy) return Promise.resolve();
-    const question = inputEl.value.trim();
-    if (question === '') return Promise.resolve();
-    if (!options.ensureReady()) return Promise.resolve();
-
-    inputEl.value = '';
-    resetInputHeight();
+  function sendQuestion(question: string, selection: string, appendUser: boolean): Promise<void> {
     const requestId = ++requestSeq;
     const controller = new AbortController();
     aborter = controller;
 
-    appendUserBubble(question);
+    if (appendUser) appendUserBubble(question);
+    disableRetryButtons();
     const assistant = appendAssistantBubble();
     const { root: assistantRoot, bubble: assistantBubble, markdownEl } = assistant;
     const thinkingEl = createThinkingIndicator();
@@ -520,7 +638,7 @@ export function createAiChat(options: AiChatOptions): AiChatController {
     scrollToBottom(true);
 
     const requestMessages: ChatMessage[] = [
-      { role: 'system', content: buildSystemPrompt(options.getDocumentText()) },
+      { role: 'system', content: buildSystemPrompt(options.getDocumentText(), selection) },
       ...messages.map((message): ChatMessage => ({ role: message.role, content: message.content })),
       { role: 'user', content: question },
     ];
@@ -579,12 +697,14 @@ export function createAiChat(options: AiChatOptions): AiChatController {
             const message = describeTranslationError(error);
             markdownEl.classList.add('ai-chat-error');
             markdownEl.textContent = message;
+            assistantRoot.append(createRetryTools(question, selection, assistantRoot));
             options.notify?.(message, 'error');
             scrollToBottom();
           },
         )
         .finally(() => {
           removeThinking(thinkingEl);
+          if (controller.signal.aborted && !streamStarted) assistantRoot.remove();
           if (requestId === requestSeq) {
             aborter = null;
             clearStreamTimer();
@@ -595,9 +715,22 @@ export function createAiChat(options: AiChatOptions): AiChatController {
     });
   }
 
+  function send(): Promise<void> {
+    updateDocumentName();
+    if (busy) return Promise.resolve();
+    const question = inputEl.value.trim();
+    if (question === '') return Promise.resolve();
+    if (!options.ensureReady()) return Promise.resolve();
+
+    inputEl.value = '';
+    resetInputHeight();
+    return sendQuestion(question, selectedContext, true);
+  }
+
   function open(): void {
     updateDocumentName();
     panel.hidden = false;
+    document.documentElement.dataset.aiChat = 'on';
     syncEmptyState();
     updateSendButton();
     options.onOpenChange?.(true);
@@ -607,6 +740,7 @@ export function createAiChat(options: AiChatOptions): AiChatController {
   function close(): void {
     abortActive();
     panel.hidden = true;
+    document.documentElement.dataset.aiChat = 'off';
     options.onOpenChange?.(false);
     if (options.returnFocus !== undefined) options.returnFocus();
     else options.focusEditor?.();
@@ -633,7 +767,9 @@ export function createAiChat(options: AiChatOptions): AiChatController {
 
   function resetForDocumentSwitch(): void {
     confirmingClear = false;
+    selectedContext = '';
     clear();
+    updateSelectionUi();
     updateDocumentName();
   }
 
@@ -672,6 +808,10 @@ export function createAiChat(options: AiChatOptions): AiChatController {
     close();
   });
 
+  selectionButton?.addEventListener('click', useCurrentSelection);
+
+  selectionClear?.addEventListener('click', clearSelectedContext);
+
   inputEl.addEventListener('keydown', (event: KeyboardEvent) => {
     if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
       event.preventDefault();
@@ -694,6 +834,7 @@ export function createAiChat(options: AiChatOptions): AiChatController {
   });
 
   updateDocumentName();
+  updateSelectionUi();
   updateSendButton();
   updateClearButton();
   syncEmptyState();

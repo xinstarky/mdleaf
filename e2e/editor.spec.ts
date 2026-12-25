@@ -84,6 +84,22 @@ test('主工具栏 AI 问答按钮可切换侧栏，并同步菜单、关闭按�
   await toggle.click();
   await expect(panel).toBeVisible();
   await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const panes = document.getElementById('panes')?.getBoundingClientRect();
+        const chat = document.getElementById('ai-chat-panel')?.getBoundingClientRect();
+        const shell = document.getElementById('shell')?.getBoundingClientRect();
+        if (panes === undefined || chat === undefined || shell === undefined) return false;
+        return (
+          getComputedStyle(document.getElementById('ai-chat-panel') as HTMLElement).position ===
+            'relative' &&
+          chat.left >= panes.right - 1 &&
+          chat.right <= shell.right + 1
+        );
+      }),
+    )
+    .toBe(true);
 
   await page.locator('#ai-chat-close').click();
   await expect(panel).toBeHidden();
@@ -104,6 +120,28 @@ test('主工具栏 AI 问答按钮可切换侧栏，并同步菜单、关闭按�
   await page.keyboard.press('Escape');
   await expect(panel).toBeHidden();
   await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+});
+
+test('AI 问答可引用编辑器选区作为回答范围', async ({ page }) => {
+  await configureLocalAiService(page);
+  const editor = page.locator('.cm-content');
+  await editor.click();
+  await page.keyboard.press('Control+a');
+  await page.keyboard.insertText('第一段内容。\n第二段需要重点解释。');
+  await page.keyboard.press('Control+a');
+
+  await page.locator('#ai-chat-toggle').click();
+  await page.locator('#ai-chat-selection-button').click();
+
+  await expect(page.locator('#ai-chat-selection')).toBeVisible();
+  await expect(page.locator('#ai-chat-scope')).toHaveText('仅根据选区回答');
+  await expect(page.locator('#ai-chat-selection-preview')).toContainText('第二段需要重点解释');
+  await expect(page.locator('#ai-chat-selection-button')).toHaveText('更换选区');
+
+  await page.locator('#ai-chat-selection-clear').click();
+  await expect(page.locator('#ai-chat-selection')).toBeHidden();
+  await expect(page.locator('#ai-chat-scope')).toHaveText('基于全文回答');
+  await expect(page.locator('#ai-chat-selection-button')).toHaveText('引用选区');
 });
 
 test('状态栏右侧开关可切换 GFM 与滚动同步并同步菜单勾选状态', async ({ page }) => {

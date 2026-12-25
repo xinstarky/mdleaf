@@ -103,6 +103,17 @@
   }
 }
 
+@media (max-width: 720px) {
+  #ai-chat-toggle {
+    width: 30px;
+    padding: 0;
+  }
+
+  .ai-chat-toggle-label {
+    display: none;
+  }
+}
+
 @media (max-width: 620px) {
   .titlebar {
     gap: 1px;

@@ -70,7 +70,32 @@ function setup(
   const suggestionsEl = document.createElement('div');
   const jumpButton = document.createElement('button');
   jumpButton.hidden = true;
-  panel.append(resizerEl, docNameEl, emptyEl, suggestionsEl, jumpButton);
+  const selectionButton = document.createElement('button');
+  selectionButton.id = 'ai-chat-selection-button';
+  const selectionEl = document.createElement('div');
+  selectionEl.id = 'ai-chat-selection';
+  selectionEl.hidden = true;
+  const scopeEl = document.createElement('span');
+  scopeEl.id = 'ai-chat-scope';
+  const selectionLabel = document.createElement('span');
+  selectionLabel.id = 'ai-chat-selection-label';
+  const selectionPreview = document.createElement('span');
+  selectionPreview.id = 'ai-chat-selection-preview';
+  const selectionClear = document.createElement('button');
+  selectionClear.id = 'ai-chat-selection-clear';
+  panel.append(
+    resizerEl,
+    docNameEl,
+    emptyEl,
+    suggestionsEl,
+    jumpButton,
+    selectionButton,
+    selectionEl,
+    scopeEl,
+    selectionLabel,
+    selectionPreview,
+    selectionClear,
+  );
 
   document.body.append(
     panel,
@@ -85,6 +110,7 @@ function setup(
 
   let doc = '当前文档正文。';
   let docName = '';
+  let selection = '';
   let ready = true;
   const stream = vi.fn(
     async (_messages: ChatMessage[], _signal: AbortSignal, _onDelta: (delta: string) => void) =>
@@ -111,6 +137,7 @@ function setup(
     resizerEl,
     docNameEl,
     getDocumentName: () => docName,
+    getSelectionText: () => selection,
     ensureReady: () => ready,
     getDocumentText: () => doc,
     getConfig: () => ({ baseUrl: 'https://api.example.com/v1', apiKey: 'k', model: 'm' }),
@@ -134,6 +161,12 @@ function setup(
     statusEl,
     resizerEl,
     docNameEl,
+    selectionButton,
+    selectionEl,
+    scopeEl,
+    selectionLabel,
+    selectionPreview,
+    selectionClear,
     emptyEl,
     suggestionsEl,
     jumpButton,
@@ -146,6 +179,9 @@ function setup(
     setDocName(next: string) {
       docName = next;
     },
+    setSelection(next: string) {
+      selection = next;
+    },
     setReady(next: boolean) {
       ready = next;
     },
@@ -154,6 +190,7 @@ function setup(
 
 afterEach(() => {
   document.body.replaceChildren();
+  document.documentElement.removeAttribute('data-ai-chat');
   localStorage.clear();
   vi.unstubAllGlobals();
   vi.useRealTimers();
@@ -216,6 +253,41 @@ describe('ai-chat', () => {
     expect(second[2]?.content).toBe('# 回答');
     expect(second[3]?.content).toBe('第二个问题');
     expect(ctx.messagesEl.querySelectorAll('.ai-chat-msg')).toHaveLength(4);
+  });
+
+  it('引用选区后只把选区加入上下文，移除引用后恢复全文', async () => {
+    const ctx = setup();
+    ctx.selectionButton.click();
+    expect(ctx.notify).toHaveBeenLastCalledWith('请先在编辑器中选中要提问的文本', 'warning');
+    expect(ctx.selectionEl.hidden).toBe(true);
+
+    ctx.setSelection('  ## 重点\n需要保留的结论  ');
+    ctx.selectionButton.click();
+    expect(ctx.selectionEl.hidden).toBe(false);
+    expect(ctx.selectionButton.textContent).toBe('更换选区');
+    expect(ctx.scopeEl.textContent).toBe('仅根据选区回答');
+    expect(ctx.scopeEl.dataset.active).toBe('true');
+    expect(ctx.selectionPreview.textContent).toBe('## 重点 需要保留的结论');
+    expect(ctx.inputEl.placeholder).toBe('针对选中的内容提问…');
+
+    ctx.inputEl.value = '这段说了什么？';
+    await ctx.controller.send();
+    const selectedRequest = ctx.stream.mock.calls[0]?.[0] as ChatMessage[];
+    expect(selectedRequest[0]?.content).toContain('当前选区');
+    expect(selectedRequest[0]?.content).toContain('需要保留的结论');
+    expect(selectedRequest[0]?.content).not.toContain('当前文档正文');
+
+    ctx.selectionClear.click();
+    expect(ctx.selectionEl.hidden).toBe(true);
+    expect(ctx.selectionButton.textContent).toBe('引用选区');
+    expect(ctx.scopeEl.textContent).toBe('基于全文回答');
+    expect(ctx.inputEl.placeholder).toBe('针对当前文档提问…');
+
+    ctx.inputEl.value = '整篇文档呢？';
+    await ctx.controller.send();
+    const documentRequest = ctx.stream.mock.calls[1]?.[0] as ChatMessage[];
+    expect(documentRequest[0]?.content).toContain('当前文档正文');
+    expect(documentRequest[0]?.content).not.toContain('当前选区');
   });
 
   it('ensureReady 为 false 时不清空输入也不发送', async () => {
@@ -299,6 +371,7 @@ describe('ai-chat', () => {
     expect(ctx.notify).not.toHaveBeenCalled();
     expect(ctx.messagesEl.querySelector('.ai-chat-error')).toBeNull();
     expect(ctx.messagesEl.querySelector('.ai-chat-thinking')).toBeNull();
+    expect(ctx.messagesEl.querySelector('.ai-chat-msg.assistant')).toBeNull();
 
     ctx.stream.mockResolvedValueOnce('ok');
     ctx.inputEl.value = '新的问题';
@@ -311,6 +384,8 @@ describe('ai-chat', () => {
   it('resetForDocumentSwitch 清空历史并刷新文档名，后续请求不携带旧对话', async () => {
     const ctx = setup();
     ctx.setDocName('A.md');
+    ctx.setSelection('A 的选区');
+    ctx.selectionButton.click();
     ctx.inputEl.value = 'A 的问题';
     await ctx.controller.send();
     expect(ctx.messagesEl.textContent).toContain('A 的问题');
@@ -320,6 +395,8 @@ describe('ai-chat', () => {
     expect(ctx.messagesEl.childElementCount).toBe(0);
     expect(ctx.docNameEl.textContent).toBe('B.md');
     expect(ctx.clearButton.disabled).toBe(true);
+    expect(ctx.selectionEl.hidden).toBe(true);
+    expect(ctx.scopeEl.textContent).toBe('基于全文回答');
 
     ctx.inputEl.value = 'B 的问题';
     await ctx.controller.send();
@@ -366,7 +443,7 @@ describe('ai-chat', () => {
     expect(ctx.notify).toHaveBeenCalledWith(expect.stringContaining('无法连接翻译服务'), 'error');
     expect(ctx.sendButton.disabled).toBe(true);
     expect(ctx.stopButton.hidden).toBe(true);
-    expect(ctx.messagesEl.querySelector('.ai-chat-tools')).toBeNull();
+    expect(ctx.messagesEl.querySelector('.ai-chat-retry')).not.toBeNull();
 
     ctx.stream.mockResolvedValueOnce('ok');
     ctx.inputEl.value = '重试问题';
@@ -374,6 +451,28 @@ describe('ai-chat', () => {
     const request = ctx.stream.mock.calls[1]?.[0] as ChatMessage[];
     expect(request.map((message) => message.role)).toEqual(['system', 'user']);
     expect(request[1]?.content).toBe('重试问题');
+  });
+
+  it('失败回答可原地重试，不重复显示用户问题或保留旧错误气泡', async () => {
+    const ctx = setup();
+    ctx.stream.mockRejectedValueOnce(new TranslationError('network', 'offline'));
+    ctx.stream.mockResolvedValueOnce('重试后的回答');
+    ctx.inputEl.value = '需要重试的问题';
+    await ctx.controller.send();
+
+    const retry = ctx.messagesEl.querySelector<HTMLButtonElement>('.ai-chat-retry');
+    expect(retry).not.toBeNull();
+    expect(retry?.textContent).toContain('重试');
+    expect(ctx.messagesEl.querySelectorAll('.ai-chat-msg.user')).toHaveLength(1);
+
+    retry?.click();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(ctx.messagesEl.querySelectorAll('.ai-chat-msg.user')).toHaveLength(1);
+    expect(ctx.messagesEl.querySelector('.ai-chat-retry')).toBeNull();
+    expect(ctx.messagesEl.querySelector('.ai-chat-error')).toBeNull();
+    expect(ctx.messagesEl.textContent).toContain('重试后的回答');
+    expect(ctx.stream).toHaveBeenCalledTimes(2);
   });
 
   it('文档为空与超长时给出合适上下文', async () => {
@@ -402,6 +501,7 @@ describe('ai-chat', () => {
     ctx.controller.open();
     expect(ctx.controller.isOpen()).toBe(true);
     expect(ctx.panel.hidden).toBe(false);
+    expect(document.documentElement.dataset.aiChat).toBe('on');
 
     let signal: AbortSignal | undefined;
     ctx.stream.mockImplementationOnce(
@@ -418,6 +518,7 @@ describe('ai-chat', () => {
     ctx.controller.close();
     expect(ctx.controller.isOpen()).toBe(false);
     expect(ctx.panel.hidden).toBe(true);
+    expect(document.documentElement.dataset.aiChat).toBe('off');
     expect(signal?.aborted).toBe(true);
     await sent;
   });

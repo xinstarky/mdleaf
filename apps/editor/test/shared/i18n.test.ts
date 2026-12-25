@@ -121,8 +121,17 @@ describe('i18n', () => {
     expect(t('清空对话')).toBe('Clear chat');
     expect(t('AI 文档问答')).toBe('AI Document Q&A');
     expect(t('AI 文档问答…')).toBe('AI Document Q&A…');
+    expect(t('AI 问答')).toBe('AI Q&A');
     expect(t('关闭 AI 文档问答')).toBe('Close AI document Q&A');
     expect(t('当前文档')).toBe('Current document');
+    expect(t('基于全文回答')).toBe('Answer from the full document');
+    expect(t('仅根据选区回答')).toBe('Answer from the selection only');
+    expect(t('引用选区')).toBe('Use selection');
+    expect(t('更换选区')).toBe('Change selection');
+    expect(t('已引用选区')).toBe('Selection cited');
+    expect(t('请先在编辑器中选中要提问的文本')).toBe('Select some text in the editor first');
+    expect(t('移除选区引用')).toBe('Remove selection reference');
+    expect(t('针对选中的内容提问…')).toBe('Ask about the selected text…');
     expect(t('向当前文档提问')).toBe('Ask about the current document');
     expect(t('我会仅根据当前文档内容回答，并记住本次对话上下文。')).toBe(
       'I answer only based on the current document and remember the context of this conversation.',
@@ -173,6 +182,10 @@ describe('i18n', () => {
       'AI Document Q&A',
     );
     expect(document.querySelector('#ai-chat-panel h2')?.textContent).toBe('AI Document Q&A');
+    expect(document.getElementById('ai-chat-scope')?.textContent).toBe(
+      'Answer from the full document',
+    );
+    expect(document.getElementById('ai-chat-selection-button')?.textContent).toBe('Use selection');
     expect(document.querySelector('#ai-chat-doc .ai-chat-doc-label')?.textContent).toBe(
       'Current document',
     );
