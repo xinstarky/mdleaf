@@ -1,55 +1,97 @@
-# Mdleaf — 轻量 Markdown 编译器与编辑器
+# Mdleaf
 
-[English](README.en.md) · 中文
+**本地优先的开源 Markdown 工具链与 Windows 桌面编辑器。**
 
-当前版本：**v1.0.23**，变更记录见 [CHANGELOG.md](CHANGELOG.md)。
+[简体中文](README.md) · [English](README.en.md) · [下载最新版](https://github.com/xinstarky/mdleaf/releases/latest) · [问题反馈](https://github.com/xinstarky/mdleaf/issues)
 
-Mdleaf 是一套以 MIT 许可证开源、本地优先的 Markdown 工具链：
+当前版本：**v1.0.24**　变更记录见 [CHANGELOG.md](CHANGELOG.md)。
 
-- 零运行时依赖的 TypeScript Markdown 内核（支持 **CommonMark 0.31.2** 与 **GFM**）
-- 官方插件、命令行工具（CLI）以及 Tauri 2 桌面编辑器（Windows，中英双语界面）
-- 无需账号，不含遥测与使用统计，不收集用户数据
-- 所有功能均可使用，不存在任何计费、授权或功能限制
+Mdleaf 将可靠的 Markdown 编译内核、命令行工具与日常写作编辑器整合在同一套仓库中。无需账号或云端托管，即可在本地完成写作、知识整理、翻译、导出与发布。
 
-项目地址：<https://github.com/xinstarky/mdleaf>
+## 核心亮点
 
-## 仓库结构
-
-```text
-packages/core      @mdleaf/core      内核（分词 → AST → transform → 渲染 → 消毒）
-packages/plugins   @mdleaf/plugins   官方插件
-packages/cli       @mdleaf/cli       Mdleaf 命令行（html / ast / lint / fmt / check-links）
-apps/editor        @mdleaf/editor    双栏编辑器（浏览器与桌面共用同一份代码）
-apps/desktop       @mdleaf/desktop   Tauri 2 桌面壳
-tooling/                             语料跑测、无 DOM 护栏、基准测试、静态服务器与发布脚本
-```
-
-## 环境要求
-
-- Node.js >= 22.18
-- pnpm 12.26.0（可通过 `corepack enable` 或 `npm install -g pnpm@12.26.0` 安装）
-- 桌面端：Rust stable 与 [Tauri 2 依赖](https://tauri.app/start/prerequisites/)；Windows 需要 WebView2（Windows 11 已自带），打包安装程序还需要 NSIS 工具链
-- 批量导出 PDF（桌面端）：本机需安装 Edge 或 Chrome（Windows 11 通常自带 Edge）
+- **一套内核，多个入口**：浏览器与桌面端共用编辑器，桌面端、CLI 和插件共享同一套 Markdown 处理管线。
+- **安全默认**：原始 HTML 默认转义，链接经过协议白名单过滤；远程内容保护默认开启。
+- **完整写作链路**：实时预览、知识管理、本地历史、双语导出、打印、AI 写作与静态站点发布均内置。
+- **本地优先**：无账号、无遥测；只有在你主动操作或明确配置后，相关功能才会访问网络。
 
 ## 快速开始
 
+### 使用桌面版
+
+- 从 [GitHub Releases](https://github.com/xinstarky/mdleaf/releases/latest) 下载 Windows 安装包或便携版。
+- 支持 Windows 10/11 x64；安装包会注册 `.md`、`.markdown` 和 `.mdx` 文件关联。
+- 便携版不会写入文件关联，数据保存在同目录的 `mdleaf-data/` 中。
+- 批量导出 PDF 需要本机安装 Edge 或 Chrome；Windows 11 通常已自带 Edge。
+
+### 从源码运行
+
+需要 Node.js >= 22.18 和 pnpm 12.26.0。运行桌面端还需要 Rust stable、[Tauri 2 依赖](https://tauri.app/start/prerequisites/)及 WebView2；打包安装程序需要 NSIS 工具链。
+
 ```bash
-git clone https://github.com/xinstarky/mdleaf.git
-cd mdleaf
 pnpm install
-pnpm build          # 按依赖顺序构建（core → plugins → cli/editor）
-pnpm test           # 单元测试 + CommonMark 语料 + GFM 门禁
-pnpm test:e2e       # Playwright 端到端测试（测试脚本会先重新构建编辑器）
-pnpm typecheck
-pnpm lint
-pnpm version:check  # 检查各包、桌面配置与 README 中的版本号是否一致
+pnpm build
+
+pnpm --filter @mdleaf/editor dev   # 浏览器开发预览
+pnpm --filter @mdleaf/desktop dev  # Tauri 桌面开发窗口
 ```
 
-其他脚本（`check:specs`、`check:no-dom`、`check:unused`、`check:audit`、`bench` 等）见根目录的 `package.json`。
+### 使用 CLI
 
-## 使用示例
+先在仓库根目录运行 `pnpm build`，再通过工作区脚本调用：
 
-`@mdleaf/core` 目前只在仓库内部通过 `workspace:*` 引用；如果要在其他项目中使用，请先本地构建，或将其 vendor 到你的项目中。
+```bash
+pnpm --filter @mdleaf/cli exec mdleaf html README.md --gfm --out docs/readme.html
+pnpm --filter @mdleaf/cli exec mdleaf ast note.md --pretty
+pnpm --filter @mdleaf/cli exec mdleaf lint notes/*.md --json
+pnpm --filter @mdleaf/cli exec mdleaf fmt note.md --write
+pnpm --filter @mdleaf/cli exec mdleaf check-links notes/*.md
+```
+
+`fmt` 只修复可安全自动处理的问题，不改动代码围栏内容，并保留 CRLF 与行尾硬换行。`check-links` 默认启用 GFM 与 `wikilink`，检查本地链接、图片、页内锚点和 `[[双链]]`。完整参数可运行 `mdleaf --help` 查看。
+
+## 编辑器能力
+
+### 写作与导航
+
+- 基于 CodeMirror 6，提供编辑、分栏和预览三种视图；预览按顶层块增量更新并复用未变化的 DOM，支持 KaTeX 公式、Mermaid 图表、代码高亮与复制。
+- 支持多标签、命令面板、专注模式、跨启动会话恢复、自动保存、最近文件、关闭确认，以及可筛选并跟随滚动位置的大纲。
+- 状态栏显示字数、行数、任务完成度与写作目标；编辑区和预览区支持滚动同步。
+- 输入 `:` 可触发片段补全；实时检查标题空格、空标题、层级跳跃、未闭合围栏、空链接、引用空格和连续空行，并可跳转定位。
+- Frontmatter 可可视化编辑标题、标签、日期和自定义字段，并保留注释与未知字段；表格支持增删行列、对齐和管道符转义，CSV 可转换为 GFM 表格。
+- 内置周报、技术文档、读书笔记与论文模板，也支持自定义模板和 `{{变量}}`。本地历史会在停顿约 30 秒、手动保存及恢复前自动建立快照，每篇最多保留 30 条。
+
+### 知识管理与工作区
+
+- 支持 `[[双链]]` 跳转、frontmatter 与正文标签、反向链接，以及可导出为 SVG 的知识关系图。
+- 桌面端可记住上次工作区，提供目录树、新建/重命名/删除、拖拽移动、外部修改自动重载、按正则/全词/文件名搜索及批量替换。
+- 粘贴或拖入图片时，会保存到文档旁的 `assets/` 目录，处理重名并将大图转为 WebP；可在预览右键菜单中重命名并同步更新引用。
+
+### 导出、发布与演示
+
+- 可导出独立 HTML、Word（DOCX）和 EPUB 3；HTML 提供默认、暖纸阅读、深色演示三种模板及目录、页眉页脚和纸张选项。
+- 应用内打印支持预览、指定打印机、静默打印或保存 PDF，并可设置纸张、方向、页边距、缩放、每张页数、页码范围、双面、份数、彩色/黑白、背景图形和页眉页脚。
+- 可按工作区批量导出 HTML/PDF；批量 PDF 由本机 Edge 或 Chrome 的无头模式生成。
+- 可将工作区发布为单目录静态站点，将双链转换为相对链接并内嵌本地图片，也可通过内置局域网服务分享。
+- 演示模式按分隔线分页，没有分隔线时按 H1/H2 分页；朗读（TTS）使用本机 Web Speech API 读取选区或全文。
+
+### 翻译与 AI
+
+- 可配置任意 OpenAI 兼容 API，包括 Base URL、Key、模型、目标语言和术语表；内置常用服务商预设并支持获取模型列表。
+- 支持翻译选区或全文、批量翻译标签页、缓存译文、在预览中对照原文与译文，以及导出双语静态 HTML。
+- AI 写作复用同一配置，提供润色、改写、摘要、校对、续写、差异确认、文档问答侧栏和自定义提示词。
+- 翻译与 AI 内容只会在你明确触发对应操作时发送；本地和私有网段服务可以不填写 API Key。
+
+### 桌面集成与安全
+
+- 内置浅色、深色、暖纸、青竹、深海、咖啡、樱花、海盐、暮紫、墨绿十套主题，支持跟随系统、高对比度适配、排版设置和自定义 CSS；导入 CSS 时会移除 `@import` 与外部 `url()` 等内容。
+- 支持系统托盘、关闭到托盘、窗口置顶、单实例聚焦、文件关联和便携数据目录。
+- 默认阻止主预览、译文预览、演示、历史版本、翻译/AI 对话框及 AI 问答加载远程资源；可在「设置 → 安全」中调整。桌面端 CSP 会额外禁止明文 HTTP 远程图片，具体边界见 [PRIVACY.md](PRIVACY.md)。
+- 仅在构建时设置 `MDLEAF_UPDATE_API_URL` 后启用版本更新。应用最多每 24 小时读取一次版本信息，不会自动下载或安装；下载与安装必须手动触发，并通过 ECDSA P-256 清单签名、SHA-256 与文件大小校验。
+
+## 内核与扩展
+
+`@mdleaf/core` 采用 `tokenizer → AST → transform → renderer → sanitizer` 管线，支持 CommonMark 0.31.2 与 GFM。官方插件包括 `container`、`heading-ids`、`toc`、`frontmatter`、`footnote`、`math`、`mermaid` 和 `wikilink`；其中 `standard()` 预设包含 `container`、`heading-ids`、`toc`、`frontmatter` 与 `footnote`。
 
 ```ts
 import { createProcessor, gfm } from '@mdleaf/core';
@@ -58,72 +100,61 @@ const processor = createProcessor({ plugins: gfm() });
 processor.toHtml('# 标题\n\n- [x] 任务\n');
 ```
 
-官方插件：`container` / `heading-ids` / `toc` / `frontmatter` / `footnote` / `math` / `mermaid` / `wikilink`。其中 `standard()` 预设包含 `container` + `heading-ids` + `toc` + `frontmatter` + `footnote`，`math`、`mermaid`、`wikilink` 需要单独启用。默认采用安全策略：原始 HTML 会被转义，URL 会经过协议白名单过滤；只有完全可信的内容才应使用 `html: 'allow'`。
+默认配置会转义原始 HTML 并过滤 URL 协议；只有完全可信的内容才应使用 `html: 'allow'`。自定义插件的 `transform` 应保持幂等，因为增量解析可能对部分复用的树再次执行变换。插件挂点抛出的非内核错误默认会隔离到 `processor.diagnostics`，设置 `strict: true` 可改为立即失败。
 
-自定义插件需注意：`transform` 必须幂等，因为增量解析可能对一棵部分复用的树重复执行 `transform`（返回新树是最稳妥的写法）；插件挂点抛出的非内核错误默认被隔离并记入 `processor.diagnostics`，设置 `strict: true` 可改为 fail-fast。
+`@mdleaf/core` 目前面向仓库内通过 `workspace:*` 使用，尚未作为独立 npm 包发布。
 
-CLI（在仓库内先运行 `pnpm build`，再使用 `pnpm --filter @mdleaf/cli exec mdleaf ...` 或 `node packages/cli/dist/cli.mjs ...`）：
+## 项目结构
 
-```bash
-mdleaf html README.md --gfm --out docs/
-mdleaf html note.md --gfm --plugin container --plugin footnote --watch --out note.html
-mdleaf ast note.md --pretty
-mdleaf lint notes/*.md                 # 与编辑器相同的格式检查规则；有警告时退出码 1
-mdleaf lint note.md --json             # 结构化输出，便于 CI 或脚本消费
-mdleaf fmt note.md                     # 输出到标准输出；--write 原地写回；--check 仅检查
-mdleaf check-links notes/*.md          # 检查本地链接、图片、页内锚点与 [[双链]]
-cat note.md | mdleaf html --html allow --no-sanitize   # 仅限完全可信内容
+```text
+packages/core      @mdleaf/core      分词 → AST → transform → 渲染 → 消毒
+packages/plugins   @mdleaf/plugins   官方插件
+packages/cli       @mdleaf/cli       html / ast / lint / fmt / check-links
+apps/editor        @mdleaf/editor    浏览器与桌面端共用的编辑器
+apps/desktop       @mdleaf/desktop   Tauri 2 桌面壳
+tooling/                             规范语料、护栏、基准、静态服务器与发布脚本
 ```
 
-使用 `--out` 时，单个输入会被当作文件名，多个输入则会被当作输出目录；`--plugin` 可以重复指定；`--html allow` 和 `--no-sanitize` 只能在内容完全可信时使用。`fmt` 只做可安全自动处理的修改（补全标题与引用后的空格、折叠连续空行、去首尾空行），不改动代码围栏内的内容并保留 CRLF 与行尾硬换行；`check-links` 默认启用 GFM 与 `wikilink`，并会在读取到的 Markdown 文件中检查 `#小节` 锚点。
+## 质量与兼容性
 
-## 编辑器功能
+| 测试范围 | 当前结果 | 说明 |
+| --- | ---: | --- |
+| CommonMark 0.31.2 全量语料 | **652/652（100%）** | 精确一致 |
+| GFM 模式（同一 CommonMark 语料） | 641/652 | 5 例来自 Autolinks，6 例来自 tagfilter |
+| cmark-gfm `gfm-spec.txt` | 661/670 | 按上游语料与官方 runner 语义计分 |
+| cmark-gfm `gfm-extensions.txt` | 23/30 | 按围栏标注逐例启用扩展 |
 
-- **编辑与预览**：基于 CodeMirror 6，提供编辑、分栏、预览三种视图；预览按顶层块增量更新，并复用未变化的 DOM；支持 KaTeX 公式、Mermaid 图表、代码高亮与复制。
-- **多标签与会话**：支持多标签编辑、命令面板、专注模式、跨启动会话恢复、自动保存、最近文件和关闭确认。
-- **大纲与侧栏**：侧栏宽度可调，支持大纲跳转与筛选、滚动时大纲自动跟随当前小节、文档信息与知识卡片、编辑区与预览区滚动同步；状态栏显示字数、行数、任务清单与写作目标进度。
-- **文档信息（Frontmatter）**：可视化编辑标题、标签、日期和自定义字段；保留注释与未知字段，写回时只产生最小 diff，并可撤销。
-- **表格与 CSV**：可视化增删行列、逐列设置对齐方式、转义管道符；可将 CSV 文本转换为 GFM 表格插入文档，支持预览与撤销。
-- **补全与检查**：输入 `:` 触发片段补全；实时检查标题空格、空标题、层级跳跃、未闭合围栏、空链接、引用空格与连续空行，问题以波浪线标出，并可跳转定位。
-- **翻译与双语导出**：可配置任意 OpenAI 兼容 API（Base URL、Key、模型、目标语言、术语表），内置常用服务商预设，并支持获取模型列表；支持翻译选区或全文、批量翻译标签页、缓存译文、在预览中对照原文与译文，以及导出双语静态 HTML。只有在你明确触发翻译时才会发送内容；本地和私有网段服务可以不填 API Key。
-- **AI 写作与文档问答**：复用同一份配置完成润色、改写、摘要、校对和续写，支持流式输出、查看差异后再确认替换、文档问答侧栏和自定义提示词模板；只有在你明确执行相应操作时才会发送内容。
-- **本地历史版本**：在编辑停顿约 30 秒、手动保存以及恢复之前自动保存快照；每个文档最多保留 30 条，仅存储在本机 IndexedDB 中。
-- **导出与打印**：支持导出独立 HTML（桌面端会内嵌本地图片），提供默认、暖纸阅读、深色演示三种模板，以及目录、页眉、页脚、纸张等选项；支持应用内打印预览与自绘打印窗口，可选择打印机静默打印或直接生成并保存 PDF，并提供纸张大小、方向、页边距、缩放、每张纸页数、页码范围、双面打印、多份排序、彩色/黑白、背景图形与页眉页脚等常规打印设置；也可导出 Word（DOCX）和 EPUB 3，并可按工作区批量导出 HTML/PDF（批量 PDF 由本机 Edge 或 Chrome 的无头模式生成）。
-- **发布与分享**：可将工作区导出为单目录静态站点（双链转为相对链接，本地图片内嵌），并通过内置的局域网静态文件服务分享。
-- **知识管理**：解析并跳转 `[[双链]]`，支持 frontmatter 标签与正文标签，侧栏提供标签与反向链接卡片，并可导出 SVG 格式的知识关系图。
-- **图片处理**：粘贴或拖拽图片时自动保存到文档旁的 `assets/` 目录（文件名可读，重名自动去重，大图转为 WebP）；可在预览的右键菜单中重命名，并同步更新引用。
-- **文档模板**：内置周报、技术文档、读书笔记和论文模板，也支持自定义模板与 `{{变量}}` 渲染。
-- **演示与朗读**：演示模式按分隔线分页（没有分隔线时按 H1/H2 分页）并全屏放映；朗读（TTS）使用本机 Web Speech API 读出选区或全文。
-- **文件夹工作区（桌面端）**：记住上次打开的工作区，支持目录树浏览、新建/重命名/删除/拖拽移动 Markdown 文件，检测外部修改并自动重新加载，还支持按正则、全词或文件名过滤搜索以及批量替换。
-- **桌面集成**：常驻系统托盘，可选择关闭到托盘，支持窗口置顶、单实例聚焦、文件关联（`.md` / `.markdown` / `.mdx`）以及便携数据目录（`mdleaf-data/`）。
-- **主题与自定义 CSS**：默认界面采用暖纸底色与低饱和叶绿强调色，强调自然纸感与克制的边框/阴影层级；内置浅色、深色、暖纸、青竹、深海、咖啡、樱花、海盐、暮紫、墨绿十套主题，并支持跟随系统、高对比度适配与排版设置；可导入自定义 CSS（应用前会移除 `@import`、外部 `url()` 等）。
-- **远程内容保护**：默认禁止主预览、译文预览、演示、历史版本、翻译/AI 对话框和 AI 问答加载 `http://`、`https://` 及协议相对地址的资源，并在插入 DOM 前移除远程地址；可在「设置 → 安全」中按需关闭。桌面端 CSP 还会额外禁止明文 HTTP 远程图片。应用层保护与桌面端 CSP 是两层独立机制：关闭应用层保护后，桌面端仍禁止明文 `http://` 远程图片但允许 `https://` 远程图片；导出的文件始终保留原始的远程图片地址（见 [PRIVACY.md](PRIVACY.md)）。
-- **可选版本更新**：仅当构建时设置了更新地址 `MDLEAF_UPDATE_API_URL` 时才启用。应用在启动时以及之后每 24 小时最多检查一次（只读取版本信息，不会自动下载或安装）；更新清单必须通过内嵌公钥的 ECDSA P-256 离线签名验证。发现新版本时会显示提示条，可在「设置 → 更新」中查看更新说明并手动触发下载，校验 SHA-256 后安装或替换便携版并重启；也可以忽略该版本或手动检查更新。
+关闭 tagfilter 后，GFM 模式对 CommonMark 语料的结果为 647/652。GFM 官方语料按 cmark-gfm 上游 runner 语义计分，包括 `--no-normalize` 下要求精确相等。所有剩余失败及原因都记录在 [gfm-exclusions.json](tooling/test-utils/fixtures/gfm-exclusions.json)。这些结果不代表对 GitHub 生产环境的行为认证，且 `spec.txt` 基于 CommonMark **0.29**，剩余 Emphasis 差异来自版本不同。
 
-更多实现细节和完整变更记录请见 [CHANGELOG.md](CHANGELOG.md) 或源码。
-
-## 测试与指标
-
-- `pnpm test`：包含 134 个测试文件、1529 个用例，涵盖 CommonMark 全量比对、GFM 官方语料门禁、增量解析对比测试以及 CLI 的 lint / fmt / check-links；`pnpm test:e2e` 另外运行 38 条 Playwright 浏览器端到端流程。
-- CommonMark 精确一致率为 **652/652（100%）**。启用 GFM 后为 641/652：其中 5 例来自 Autolinks（GFM 语义不同），6 例来自 tagfilter（九个原始标签的 `<` 被转义）；关闭 tagfilter 后恢复为 647/652，`gfm-spec.test.ts` 对每一例的归属都做了锁定。
-- GFM 官方语料（`pnpm gfm:corpus`，`pnpm test` 也会运行）：`gfm-spec.txt` 为 **661/670**，`gfm-extensions.txt` 为 **23/30**。统计口径遵循 cmark-gfm 上游语料和官方 runner 的语义：恰好 32 个反引号才算开块、示例编号先自增再判断 `disabled`、`→` 两侧都替换为 TAB、`<IGNORE>` 视为通过、`--no-normalize` 要求精确相等、按围栏标注逐例启用扩展。这**并不**代表对 GitHub 生产环境的行为认证，而且 `spec.txt` 基于 CommonMark **0.29**（剩余 9 例 Emphasis 差异来自版本不同）。所有剩余失败及原因都记录在 `tooling/test-utils/fixtures/gfm-exclusions.json` 中。
-- 内置 255 个命名实体（不是完整的 HTML5 集合）；规范跑测特意使用 `sanitize: false`。
+规范跑测使用 `sanitize: false` 以便精确比较；实际使用默认启用消毒。内核内置 255 个命名实体，并非完整 HTML5 集合。
 
 ## 开发与发布
 
-- 仓库托管在 GitHub：<https://github.com/xinstarky/mdleaf>
-- CI：`.github/workflows/ci.yml`（lint / typecheck / test / e2e / build / audit）
-- 提交前请在本地运行 `pnpm lint`、`pnpm typecheck`、`pnpm test` 等检查
-- 桌面端构建：`pnpm --filter @mdleaf/desktop exec tauri build --bundles nsis`
-- 更新检查为可选功能，构建时通过环境变量 `MDLEAF_UPDATE_API_URL` 指定（必须使用域名 + HTTPS；未设置时，构建产物不启用更新检查）
-- 完整的发布流程及可选更新发布流程见 [docs/RELEASE.md](docs/RELEASE.md)
+提交前请运行：
+
+```bash
+pnpm lint
+pnpm typecheck
+pnpm test
+pnpm test:e2e
+pnpm build
+```
+
+完整发布检查还包括 `check:specs`、`gfm:corpus`、`check:no-dom`、`check:unused`、`check:audit`、`check:notices`、`version:check`、Rust 格式化/Clippy/测试及 Windows 冒烟测试。CI 配置见 [.github/workflows/ci.yml](.github/workflows/ci.yml)，完整的版本、签名、打包、更新清单和发布步骤见 [docs/RELEASE.md](docs/RELEASE.md)。
+
+桌面端与 NSIS 安装包可通过以下命令构建，完成后运行 `node tooling/sync-desktop.mjs` 同步根目录启动器：
+
+```bash
+pnpm --filter @mdleaf/desktop exec tauri build --bundles nsis
+node tooling/sync-desktop.mjs
+```
 
 ## 隐私与安全
 
-Mdleaf 是一款本地优先的桌面工具：没有账号，也没有遥测或使用统计，项目开发者不会收集任何用户数据。所有可能产生网络请求的功能都在 [PRIVACY.md](PRIVACY.md) 中说明，并且只会在你主动操作或明确配置后才会发送数据。安全漏洞请通过 GitHub 仓库私下报告，详见 [SECURITY.md](SECURITY.md)。
+Mdleaf 没有账号、遥测或使用统计，项目开发者不收集用户数据。所有可能产生网络请求的功能及其边界都记录在 [PRIVACY.md](PRIVACY.md)。安全漏洞请按 [SECURITY.md](SECURITY.md) 私下报告，不要直接公开利用细节。
 
 ## 开源许可
 
-Mdleaf 采用 [MIT License](LICENSE) 开源发布，可自由使用、修改与分发。
+Mdleaf 以 [MIT License](LICENSE) 开源，所有功能均可使用，不存在计费、授权或功能限制。
 
-第三方组件许可证见 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)。CommonMark / GFM 规范语料来自 CommonMark 规范与 [github/cmark-gfm](https://github.com/github/cmark-gfm)（cmark-gfm 语料为 CC-BY-SA 4.0），来源见 [tooling/test-utils/fixtures/SPECSOURCES.json](tooling/test-utils/fixtures/SPECSOURCES.json)。
+第三方组件许可见 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)。CommonMark 与 GFM 规范语料来源见 [SPECSOURCES.json](tooling/test-utils/fixtures/SPECSOURCES.json)。
