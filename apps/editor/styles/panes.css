@@ -270,6 +270,8 @@ body.resizing .cm-editor {
 
 #editor .cm-scroller {
   height: 100%;
+  padding-inline: max(0px, calc((100% - var(--editor-measure)) / 2));
+  scrollbar-gutter: stable;
 }
 
 #editor .cm-content {

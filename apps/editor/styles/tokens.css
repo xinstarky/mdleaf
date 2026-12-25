@@ -78,6 +78,7 @@
   --shadow-panel: -8px 0 28px rgba(28, 26, 22, 0.1);
   --editor-font-size: 14px;
   --editor-line-height: 1.72;
+  --editor-measure: 760px;
   --reading-width: 42rem;
   --reading-font-size: 16px;
   --reading-line-height: 1.8;

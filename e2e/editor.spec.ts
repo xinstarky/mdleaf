@@ -829,6 +829,67 @@ test('窄屏下侧栏以抽屉方式打开与收起', async ({ page }) => {
   await expect(toggle).toHaveAttribute('aria-pressed', 'false');
 });
 
+test('仅编辑模式在宽屏下将正文列居中并限制行宽', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.locator('.segmented [data-view="edit"]').click();
+  await expect(page.locator('body')).toHaveAttribute('data-view', 'edit');
+
+  const metrics = await page.evaluate(() => {
+    const pane = document.querySelector('.editor-pane')!.getBoundingClientRect();
+    const line = document.querySelector('.cm-line')!.getBoundingClientRect();
+    const scroller = document.querySelector('.cm-scroller') as HTMLElement;
+    const styles = getComputedStyle(scroller);
+    return {
+      lineWidth: line.width,
+      paneCenter: pane.left + pane.width / 2,
+      lineCenter: line.left + line.width / 2,
+      paddingLeft: Number.parseFloat(styles.paddingLeft),
+      paddingRight: Number.parseFloat(styles.paddingRight),
+      scrollbarGutter: styles.scrollbarGutter,
+    };
+  });
+
+  expect(metrics.lineWidth).toBeGreaterThan(640);
+  expect(metrics.lineWidth).toBeLessThanOrEqual(680);
+  expect(Math.abs(metrics.lineCenter - metrics.paneCenter)).toBeLessThan(16);
+  expect(metrics.paddingLeft).toBeGreaterThan(150);
+  expect(metrics.paddingRight).toBe(metrics.paddingLeft);
+  expect(metrics.scrollbarGutter).toBe('stable');
+
+  await page.setViewportSize({ width: 600, height: 900 });
+  await expect
+    .poll(async () =>
+      page
+        .locator('.cm-line')
+        .first()
+        .evaluate((el) => el.getBoundingClientRect().width),
+    )
+    .toBeGreaterThan(480);
+  const overflow = await page.evaluate(
+    () => document.documentElement.scrollWidth - window.innerWidth,
+  );
+  expect(overflow).toBeLessThanOrEqual(0);
+});
+
+test('中等宽度下顶栏操作组仍贴靠左右两侧', async ({ page }) => {
+  await page.setViewportSize({ width: 900, height: 700 });
+  const metrics = await page.evaluate(() => {
+    const bar = document.querySelector('.appbar')!.getBoundingClientRect();
+    const left = document.querySelector('.appbar-left')!.getBoundingClientRect();
+    const right = document.querySelector('.appbar-right')!.getBoundingClientRect();
+    const center = document.querySelector('.appbar-center') as HTMLElement;
+    return {
+      leftGap: left.left - bar.left,
+      rightGap: bar.right - right.right,
+      centerDisplay: getComputedStyle(center).display,
+    };
+  });
+
+  expect(metrics.centerDisplay).toBe('none');
+  expect(metrics.leftGap).toBeLessThanOrEqual(12);
+  expect(metrics.rightGap).toBeLessThanOrEqual(12);
+});
+
 test('编辑表格对话框支持增删行列并写回源码', async ({ page }) => {
   const editor = page.locator('.cm-content');
   await editor.click();
