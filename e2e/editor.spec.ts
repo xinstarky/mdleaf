@@ -165,8 +165,13 @@ test('AI 问答支持深度思考，并在本机历史中搜索和恢复对话',
   const thinkingToggle = page.locator('#ai-chat-thinking-toggle');
   await thinkingToggle.click();
   await expect(thinkingToggle).toHaveAttribute('aria-checked', 'true');
-  await expect(page.locator('#ai-chat-thinking-effort-wrap')).toBeVisible();
-  await page.locator('#ai-chat-thinking-effort').selectOption('high');
+  const thinkingConfig = page.locator('#ai-chat-thinking-config');
+  await expect(thinkingConfig).toBeVisible();
+  await thinkingConfig.click();
+  await expect(page.locator('#ai-chat-thinking-menu')).toBeVisible();
+  await page.locator('[data-thinking-option="high"]').click();
+  await expect(page.locator('#ai-chat-thinking-menu')).toBeHidden();
+  await expect(page.locator('#ai-chat-thinking-value')).toHaveText('高');
   await page.locator('#ai-chat-input').fill('请记住这个历史问题');
   await page.locator('#ai-chat-send').click();
   await expect(page.locator('#ai-chat-messages')).toContainText('这是保存在本机的历史回答。');

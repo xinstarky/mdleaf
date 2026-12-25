@@ -761,6 +761,7 @@ export const EN: Record<string, string> = {
   思考预算: 'Thinking budget',
   '思考预算（留空时使用模型默认值）': 'Thinking budget (leave blank to use the model default)',
   '模型官方支持的思考强度：{values}': 'Official model effort levels: {values}',
+  模型官方档位: 'Official model levels',
   极低: 'Minimal',
   低: 'Low',
   中: 'Medium',

@@ -125,22 +125,45 @@ function setup(
     historyList,
     historyEmpty,
   );
+  const reasoningControls = document.createElement('div');
+  reasoningControls.id = 'ai-chat-reasoning-controls';
+  const thinkingAlways = document.createElement('span');
+  thinkingAlways.id = 'ai-chat-thinking-always';
+  thinkingAlways.hidden = true;
   const thinkingToggle = document.createElement('button');
   thinkingToggle.id = 'ai-chat-thinking-toggle';
   thinkingToggle.setAttribute('role', 'switch');
   thinkingToggle.setAttribute('aria-checked', 'false');
-  const thinkingEffortWrap = document.createElement('label');
-  thinkingEffortWrap.id = 'ai-chat-thinking-effort-wrap';
-  thinkingEffortWrap.hidden = true;
-  const thinkingEffortSelect = document.createElement('select');
-  thinkingEffortSelect.id = 'ai-chat-thinking-effort';
-  thinkingEffortSelect.innerHTML =
-    '<option value="low">低</option><option value="medium">中</option><option value="high">高</option>';
+  const thinkingConfig = document.createElement('button');
+  thinkingConfig.id = 'ai-chat-thinking-config';
+  thinkingConfig.hidden = true;
+  const thinkingEffortLabel = document.createElement('span');
+  thinkingEffortLabel.id = 'ai-chat-thinking-effort-label';
+  const thinkingValue = document.createElement('span');
+  thinkingValue.id = 'ai-chat-thinking-value';
+  thinkingConfig.append(thinkingEffortLabel, thinkingValue);
+  const thinkingMenu = document.createElement('div');
+  thinkingMenu.id = 'ai-chat-thinking-menu';
+  thinkingMenu.hidden = true;
+  const thinkingOptions = document.createElement('div');
+  thinkingOptions.id = 'ai-chat-thinking-options';
+  thinkingMenu.append(thinkingOptions);
+  const thinkingBudgetWrap = document.createElement('label');
+  thinkingBudgetWrap.id = 'ai-chat-thinking-budget-wrap';
+  thinkingBudgetWrap.hidden = true;
+  const thinkingBudgetLabel = document.createElement('span');
+  thinkingBudgetLabel.id = 'ai-chat-thinking-budget-label';
   const thinkingBudget = document.createElement('input');
   thinkingBudget.id = 'ai-chat-thinking-budget';
   thinkingBudget.type = 'number';
-  thinkingBudget.hidden = true;
-  thinkingEffortWrap.append(thinkingEffortSelect, thinkingBudget);
+  thinkingBudgetWrap.append(thinkingBudgetLabel, thinkingBudget);
+  reasoningControls.append(
+    thinkingAlways,
+    thinkingToggle,
+    thinkingConfig,
+    thinkingBudgetWrap,
+    thinkingMenu,
+  );
   panel.append(
     resizerEl,
     docNameEl,
@@ -155,8 +178,7 @@ function setup(
     selectionClear,
     historyButton,
     historyView,
-    thinkingToggle,
-    thinkingEffortWrap,
+    reasoningControls,
   );
 
   document.body.append(
@@ -246,9 +268,16 @@ function setup(
     historyEmpty,
     historyEmptyTitle,
     historyEmptyDesc,
+    reasoningControls,
+    thinkingAlways,
     thinkingToggle,
-    thinkingEffortWrap,
-    thinkingEffortSelect,
+    thinkingConfig,
+    thinkingEffortLabel,
+    thinkingValue,
+    thinkingMenu,
+    thinkingOptions,
+    thinkingBudgetWrap,
+    thinkingBudgetLabel,
     thinkingBudget,
     docKey,
     emptyEl,
@@ -351,17 +380,18 @@ describe('ai-chat', () => {
     });
 
     expect(ctx.thinkingToggle.getAttribute('aria-checked')).toBe('false');
-    expect(ctx.thinkingEffortWrap.hidden).toBe(true);
-    expect(ctx.thinkingEffortSelect.disabled).toBe(true);
+    expect(ctx.thinkingConfig.hidden).toBe(true);
     ctx.thinkingToggle.click();
     expect(ctx.thinkingToggle.getAttribute('aria-checked')).toBe('true');
-    expect(ctx.thinkingEffortWrap.hidden).toBe(false);
-    expect(ctx.thinkingEffortSelect.disabled).toBe(false);
-    expect(ctx.thinkingEffortSelect.value).toBe('medium');
+    expect(ctx.thinkingConfig.hidden).toBe(false);
+    expect(ctx.thinkingValue.textContent).toBe('中');
     expect(localStorage.getItem('mdleaf-ai-chat-thinking-mode')).toBe('on');
 
-    ctx.thinkingEffortSelect.value = 'high';
-    ctx.thinkingEffortSelect.dispatchEvent(new Event('change'));
+    ctx.thinkingConfig.click();
+    expect(ctx.thinkingMenu.hidden).toBe(false);
+    ctx.thinkingOptions.querySelector<HTMLButtonElement>('[data-thinking-option="high"]')?.click();
+    expect(ctx.thinkingValue.textContent).toBe('高');
+    expect(ctx.thinkingMenu.hidden).toBe(true);
     expect(localStorage.getItem('mdleaf-ai-chat-thinking-effort')).toBe('high');
 
     ctx.inputEl.value = '深入分析';
@@ -375,7 +405,7 @@ describe('ai-chat', () => {
 
     ctx.thinkingToggle.click();
     expect(ctx.thinkingToggle.getAttribute('aria-checked')).toBe('false');
-    expect(ctx.thinkingEffortWrap.hidden).toBe(true);
+    expect(ctx.thinkingConfig.hidden).toBe(true);
     expect(localStorage.getItem('mdleaf-ai-chat-thinking-mode')).toBe('off');
     ctx.stream.mockResolvedValueOnce('普通回答');
     ctx.inputEl.value = '普通问题';
@@ -418,7 +448,7 @@ describe('ai-chat', () => {
     expect(firstBody.reasoning_effort).toBe('medium');
     expect('reasoning_effort' in secondBody).toBe(false);
     expect(ctx.thinkingToggle.getAttribute('aria-checked')).toBe('false');
-    expect(ctx.thinkingEffortWrap.hidden).toBe(true);
+    expect(ctx.thinkingConfig.hidden).toBe(true);
     expect(ctx.notify).toHaveBeenCalledWith(
       '当前模型不支持思考参数，已关闭思考并回退到普通回答',
       'warning',
@@ -431,8 +461,8 @@ describe('ai-chat', () => {
     localStorage.setItem('mdleaf-ai-chat-thinking-effort', 'low');
     const ctx = setup();
     expect(ctx.thinkingToggle.getAttribute('aria-checked')).toBe('true');
-    expect(ctx.thinkingEffortWrap.hidden).toBe(false);
-    expect(ctx.thinkingEffortSelect.value).toBe('low');
+    expect(ctx.thinkingConfig.hidden).toBe(false);
+    expect(ctx.thinkingValue.textContent).toBe('低');
   });
 
   it('按模型能力隐藏固定思考开关，并展示 Kimi K3 官方档位', () => {
@@ -444,13 +474,15 @@ describe('ai-chat', () => {
       }),
     });
     expect(ctx.thinkingToggle.hidden).toBe(true);
-    expect(ctx.thinkingEffortWrap.hidden).toBe(false);
-    expect(ctx.thinkingEffortSelect.value).toBe('max');
-    expect([...ctx.thinkingEffortSelect.options].map((option) => option.value)).toEqual([
-      'low',
-      'high',
-      'max',
-    ]);
+    expect(ctx.thinkingAlways.hidden).toBe(false);
+    expect(ctx.thinkingConfig.hidden).toBe(false);
+    expect(ctx.thinkingValue.textContent).toBe('最大');
+    ctx.thinkingConfig.click();
+    expect(
+      [...ctx.thinkingOptions.querySelectorAll('[data-thinking-option]')].map(
+        (option) => (option as HTMLElement).dataset.thinkingOption,
+      ),
+    ).toEqual(['low', 'high', 'max']);
   });
 
   it('硅基流动模型显示官方思考预算，并发送 enable_thinking 与 thinking_budget', async () => {
@@ -462,9 +494,9 @@ describe('ai-chat', () => {
       }),
     });
     expect(ctx.thinkingToggle.hidden).toBe(false);
-    expect(ctx.thinkingBudget.hidden).toBe(true);
+    expect(ctx.thinkingBudgetWrap.hidden).toBe(true);
     ctx.thinkingToggle.click();
-    expect(ctx.thinkingBudget.hidden).toBe(false);
+    expect(ctx.thinkingBudgetWrap.hidden).toBe(false);
     ctx.thinkingBudget.value = '4096';
     ctx.thinkingBudget.dispatchEvent(new Event('change'));
     ctx.inputEl.value = '使用思考预算';

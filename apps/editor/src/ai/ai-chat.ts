@@ -212,15 +212,21 @@ export function createAiChat(options: AiChatOptions): AiChatController {
   const historyEmptyTitle = findElement<HTMLElement>('#ai-chat-history-empty-title');
   const historyEmptyDesc = findElement<HTMLElement>('#ai-chat-history-empty-desc');
   const reasoningControls = findElement<HTMLElement>('#ai-chat-reasoning-controls');
+  const thinkingAlways = findElement<HTMLElement>('#ai-chat-thinking-always');
   const thinkingToggle = findElement<HTMLButtonElement>('#ai-chat-thinking-toggle');
-  const thinkingEffortWrap = findElement<HTMLElement>('#ai-chat-thinking-effort-wrap');
+  const thinkingConfig = findElement<HTMLButtonElement>('#ai-chat-thinking-config');
   const thinkingEffortLabel = findElement<HTMLElement>('#ai-chat-thinking-effort-label');
-  const thinkingEffortSelect = findElement<HTMLSelectElement>('#ai-chat-thinking-effort');
+  const thinkingValue = findElement<HTMLElement>('#ai-chat-thinking-value');
+  const thinkingMenu = findElement<HTMLElement>('#ai-chat-thinking-menu');
+  const thinkingOptions = findElement<HTMLElement>('#ai-chat-thinking-options');
+  const thinkingBudgetWrap = findElement<HTMLElement>('#ai-chat-thinking-budget-wrap');
+  const thinkingBudgetLabel = findElement<HTMLElement>('#ai-chat-thinking-budget-label');
   const thinkingBudget = findElement<HTMLInputElement>('#ai-chat-thinking-budget');
   let currentProfile = resolveReasoningProfile(options.getConfig());
   let currentProfileConfigKey = `${options.getConfig().baseUrl}\n${options.getConfig().model}`;
   let reasoningFallbackKey = '';
   let reasoningDiscoverySeq = 0;
+  let reasoningMenuOpen = false;
 
   const messages: AiChatHistoryMessage[] = [];
   let busy = false;
@@ -444,49 +450,58 @@ export function createAiChat(options: AiChatOptions): AiChatController {
       active && currentProfile.control === 'effort' && currentProfile.options.length > 1;
     const showBudget = active && currentProfile.control === 'budget';
     const showToggle = currentProfile.allowDisable;
-    const showControls = !hiddenByProfile && (showToggle || showEffort || showBudget);
+    const showAlways = !hiddenByProfile && !showToggle && (showEffort || showBudget);
+    const showControls = !hiddenByProfile && (showToggle || showAlways || showEffort || showBudget);
+    if (!showEffort) reasoningMenuOpen = false;
     if (reasoningControls !== null) reasoningControls.hidden = !showControls;
+    if (thinkingAlways !== null) thinkingAlways.hidden = !showAlways;
     if (thinkingToggle !== null) {
       thinkingToggle.hidden = hiddenByProfile || !showToggle;
       thinkingToggle.setAttribute('aria-checked', String(active));
       thinkingToggle.classList.toggle('active', active);
     }
-
-    const showDetail = !hiddenByProfile && (showEffort || showBudget);
-    if (thinkingEffortWrap !== null) {
-      thinkingEffortWrap.hidden = !showDetail;
-      thinkingEffortWrap.title =
-        currentProfile.control === 'budget'
-          ? t('思考预算（留空时使用模型默认值）')
-          : t('模型官方支持的思考强度：{values}', {
-              values: currentProfile.options.map((option) => option.value).join(' / '),
-            });
+    const selected = profileOptionValue();
+    if (thinkingConfig !== null) {
+      thinkingConfig.hidden = hiddenByProfile || !showEffort;
+      thinkingConfig.setAttribute('aria-expanded', String(reasoningMenuOpen && showEffort));
+      thinkingConfig.classList.toggle('active', reasoningMenuOpen && showEffort);
+      thinkingConfig.title = t('模型官方支持的思考强度：{values}', {
+        values: currentProfile.options.map((option) => option.value).join(' / '),
+      });
     }
-    if (thinkingEffortLabel !== null) {
-      thinkingEffortLabel.textContent = t(
-        currentProfile.allowDisable
-          ? currentProfile.control === 'budget'
-            ? '预算'
-            : '强度'
-          : '始终思考',
-      );
+    if (thinkingEffortLabel !== null) thinkingEffortLabel.textContent = t('强度');
+    if (thinkingValue !== null) {
+      const selectedOption = currentProfile.options.find((option) => option.value === selected);
+      thinkingValue.textContent = selectedOption === undefined ? '' : t(selectedOption.labelKey);
     }
-    if (thinkingEffortSelect !== null) {
-      thinkingEffortSelect.hidden = hiddenByProfile || !showEffort;
-      thinkingEffortSelect.disabled = !showEffort;
-      thinkingEffortSelect.replaceChildren(
-        ...currentProfile.options.map((option) => {
-          const element = document.createElement('option');
-          element.value = option.value;
-          element.textContent = t(option.labelKey);
-          return element;
-        }),
-      );
-      const selected = profileOptionValue();
-      if (selected !== undefined) thinkingEffortSelect.value = selected;
+    if (thinkingMenu !== null) thinkingMenu.hidden = !reasoningMenuOpen || !showEffort;
+    if (thinkingOptions !== null) {
+      const fragment = document.createDocumentFragment();
+      for (const option of currentProfile.options) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'ai-chat-thinking-option';
+        button.dataset.thinkingOption = option.value;
+        button.setAttribute('role', 'menuitemradio');
+        button.setAttribute('aria-checked', String(option.value === selected));
+        if (option.value === selected) button.classList.add('selected');
+        const label = document.createElement('span');
+        label.className = 'ai-chat-thinking-option-label';
+        label.textContent = t(option.labelKey);
+        const value = document.createElement('code');
+        value.className = 'ai-chat-thinking-option-value';
+        value.textContent = option.value;
+        const check = document.createElement('span');
+        check.className = 'ai-chat-thinking-option-check';
+        check.innerHTML = icon('check', 14);
+        button.append(label, value, check);
+        fragment.append(button);
+      }
+      thinkingOptions.replaceChildren(fragment);
     }
+    if (thinkingBudgetWrap !== null) thinkingBudgetWrap.hidden = hiddenByProfile || !showBudget;
+    if (thinkingBudgetLabel !== null) thinkingBudgetLabel.textContent = t('预算');
     if (thinkingBudget !== null) {
-      thinkingBudget.hidden = hiddenByProfile || !showBudget;
       thinkingBudget.disabled = !showBudget;
       thinkingBudget.min = String(currentProfile.budgetMin ?? 1);
       thinkingBudget.value = thinkingBudgetValue === undefined ? '' : String(thinkingBudgetValue);
@@ -515,6 +530,14 @@ export function createAiChat(options: AiChatOptions): AiChatController {
       else writeLocal(THINKING_BUDGET_STORAGE_KEY, String(thinkingBudgetValue));
     }
     updateThinkingUi();
+  }
+
+  function setReasoningMenuOpen(open: boolean, focusSelection = false): void {
+    reasoningMenuOpen = open;
+    updateThinkingUi();
+    if (open && focusSelection) {
+      thinkingOptions?.querySelector<HTMLButtonElement>('.selected')?.focus();
+    }
   }
 
   async function discoverCurrentReasoningProfile(): Promise<void> {
@@ -681,6 +704,7 @@ export function createAiChat(options: AiChatOptions): AiChatController {
 
   async function openHistoryView(): Promise<void> {
     if (historyView === null) return;
+    setReasoningMenuOpen(false);
     historyOpen = true;
     historyFilter = '';
     if (historySearch !== null) historySearch.value = '';
@@ -1315,6 +1339,8 @@ export function createAiChat(options: AiChatOptions): AiChatController {
 
   function close(): void {
     abortActive();
+    reasoningMenuOpen = false;
+    updateThinkingUi();
     closeHistoryView(false);
     panel.hidden = true;
     document.documentElement.dataset.aiChat = 'off';
@@ -1391,8 +1417,18 @@ export function createAiChat(options: AiChatOptions): AiChatController {
     setThinkingEnabled(!thinkingEnabled);
   });
 
-  thinkingEffortSelect?.addEventListener('change', () => {
-    setThinkingOption(thinkingEffortSelect.value);
+  thinkingConfig?.addEventListener('click', () => {
+    setReasoningMenuOpen(!reasoningMenuOpen, !reasoningMenuOpen);
+  });
+
+  thinkingOptions?.addEventListener('click', (event: MouseEvent) => {
+    const target = event.target;
+    if (!(target instanceof Element)) return;
+    const option = target.closest<HTMLButtonElement>('[data-thinking-option]');
+    if (option === null) return;
+    reasoningMenuOpen = false;
+    setThinkingOption(option.dataset.thinkingOption ?? '');
+    thinkingConfig?.focus();
   });
 
   thinkingBudget?.addEventListener('change', () => {
@@ -1455,11 +1491,24 @@ export function createAiChat(options: AiChatOptions): AiChatController {
     if (!isOpen() || !panel.isConnected) return;
     if (document.querySelector('dialog[open]') !== null) return;
     event.preventDefault();
+    if (reasoningMenuOpen) {
+      setReasoningMenuOpen(false);
+      thinkingConfig?.focus();
+      return;
+    }
     if (historyOpen) {
       closeHistoryView();
       return;
     }
     close();
+  });
+
+  document.addEventListener('pointerdown', (event: PointerEvent) => {
+    if (!reasoningMenuOpen) return;
+    const target = event.target;
+    if (!(target instanceof Node)) return;
+    if (reasoningControls?.contains(target)) return;
+    setReasoningMenuOpen(false);
   });
 
   updateDocumentName();

@@ -134,6 +134,9 @@ describe('i18n', () => {
     expect(t('针对选中的内容提问…')).toBe('Ask about the selected text…');
     expect(t('思考')).toBe('Think');
     expect(t('思考强度')).toBe('Thinking effort');
+    expect(t('始终思考')).toBe('Always thinking');
+    expect(t('预算')).toBe('Budget');
+    expect(t('模型官方档位')).toBe('Official model levels');
     expect(t('极低')).toBe('Minimal');
     expect(t('低')).toBe('Low');
     expect(t('中')).toBe('Medium');
@@ -216,12 +219,14 @@ describe('i18n', () => {
       'Conversation history',
     );
     expect(document.getElementById('ai-chat-thinking-toggle')?.textContent).toContain('Think');
-    expect(document.querySelector('.ai-chat-thinking-effort-label')?.textContent).toBe('Effort');
-    expect(
-      [...document.querySelectorAll('#ai-chat-thinking-effort option')].map(
-        (option) => option.textContent,
-      ),
-    ).toEqual(['Low', 'Medium', 'High']);
+    expect(document.getElementById('ai-chat-thinking-effort-label')?.textContent).toBe('Effort');
+    expect(document.getElementById('ai-chat-thinking-budget-label')?.textContent).toBe('Budget');
+    expect(document.querySelector('.ai-chat-thinking-menu-head span')?.textContent).toBe(
+      'Thinking effort',
+    );
+    expect(document.querySelector('.ai-chat-thinking-menu-head small')?.textContent).toBe(
+      'Official model levels',
+    );
     const suggestions = [...document.querySelectorAll('.ai-chat-suggestion')].map(
       (node) => node.textContent,
     );
