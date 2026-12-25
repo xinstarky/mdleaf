@@ -149,6 +149,11 @@ const highlightStyle = HighlightStyle.define([
   { tag: [tags.quote, tags.comment], color: 'var(--fg-muted)', fontStyle: 'italic' },
   { tag: tags.meta, color: 'var(--fg-subtle)' },
   { tag: [tags.processingInstruction, tags.punctuation], color: 'var(--fg-subtle)' },
+  {
+    tag: [tags.function(tags.variableName), tags.className, tags.definition(tags.variableName)],
+    color: 'var(--syntax-title)',
+  },
+  { tag: tags.typeName, color: 'var(--syntax-code)' },
   { tag: tags.keyword, color: 'var(--syntax-keyword)' },
   { tag: [tags.string, tags.special(tags.string)], color: 'var(--syntax-string)' },
   { tag: [tags.number, tags.bool, tags.null], color: 'var(--syntax-number)' },

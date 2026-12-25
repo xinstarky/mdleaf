@@ -773,3 +773,98 @@ test('编辑表格对话框支持增删行列并写回源码', async ({ page }) 
   await expect(editor).toContainText('香蕉');
   await expect(editor).not.toContainText('苹果');
 });
+
+test('各主题为代码区域提供独立且可读的语法配色', async ({ page }) => {
+  const themes = [
+    { palette: 'light', tone: 'light' },
+    { palette: 'dark', tone: 'dark' },
+    { palette: 'paper', tone: 'light' },
+    { palette: 'sage', tone: 'light' },
+    { palette: 'midnight', tone: 'dark' },
+    { palette: 'mocha', tone: 'dark' },
+    { palette: 'sakura', tone: 'light' },
+    { palette: 'mist', tone: 'light' },
+    { palette: 'dusk', tone: 'dark' },
+    { palette: 'forest', tone: 'dark' },
+  ] as const;
+
+  const reports = await page.evaluate((definitions) => {
+    const root = document.documentElement;
+    const previousTheme = root.dataset.theme;
+    const previousPalette = root.dataset.palette;
+    const sample = document.createElement('div');
+    sample.className = 'markdown-body';
+    sample.innerHTML = `
+      <div class="code-block">
+        <pre><code class="hljs">
+          <span class="hljs-built_in">console</span>
+          <span class="hljs-keyword">const</span>
+          <span class="hljs-string">"mdleaf"</span>
+          <span class="hljs-number">42</span>
+          <span class="hljs-title">render</span>
+        </code></pre>
+      </div>
+      <p><code data-inline-code>inline</code></p>
+    `;
+    document.body.append(sample);
+
+    const luminance = (color: string): number => {
+      const channels = (color.match(/[\d.]+/gu) ?? []).slice(0, 3).map((value) => {
+        const channel = Number(value) / 255;
+        return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+      });
+      return (
+        0.2126 * (channels[0] ?? 0) + 0.7152 * (channels[1] ?? 0) + 0.0722 * (channels[2] ?? 0)
+      );
+    };
+    const contrast = (foreground: string, background: string): number => {
+      const lighter = Math.max(luminance(foreground), luminance(background));
+      const darker = Math.min(luminance(foreground), luminance(background));
+      return (lighter + 0.05) / (darker + 0.05);
+    };
+
+    try {
+      return definitions.map(({ palette, tone }) => {
+        root.dataset.theme = tone;
+        root.dataset.palette = palette;
+        const block = sample.querySelector('.code-block');
+        const inlineCode = sample.querySelector('[data-inline-code]');
+        if (block === null || inlineCode === null) throw new Error('缺少代码配色样例');
+        const background = getComputedStyle(block).backgroundColor;
+        const colors = [
+          '.hljs-built_in',
+          '.hljs-keyword',
+          '.hljs-string',
+          '.hljs-number',
+          '.hljs-title',
+        ].map((selector) => {
+          const token = sample.querySelector(selector);
+          if (token === null) throw new Error(`缺少语法样例：${selector}`);
+          return getComputedStyle(token).color;
+        });
+        const inlineStyle = getComputedStyle(inlineCode);
+        return {
+          palette,
+          colors,
+          minimumContrast: Math.min(
+            ...colors.map((color) => contrast(color, background)),
+            contrast(inlineStyle.color, inlineStyle.backgroundColor),
+          ),
+        };
+      });
+    } finally {
+      sample.remove();
+      root.dataset.theme = previousTheme ?? '';
+      root.dataset.palette = previousPalette ?? '';
+    }
+  }, themes);
+
+  const signatures = reports.map((report) => report.colors.join('|'));
+  expect(new Set(signatures).size).toBe(themes.length);
+  for (const report of reports) {
+    expect(new Set(report.colors).size, `${report.palette} 语法色层次不足`).toBe(5);
+    expect(report.minimumContrast, `${report.palette} 代码文字对比度不足`).toBeGreaterThanOrEqual(
+      4.5,
+    );
+  }
+});

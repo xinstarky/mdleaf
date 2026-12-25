@@ -577,7 +577,7 @@ pre.mermaid svg {
 .hljs-title,
 .hljs-section,
 .hljs-name {
-  color: var(--accent);
+  color: var(--syntax-title);
 }
 
 .hljs-built_in,

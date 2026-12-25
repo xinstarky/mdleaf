@@ -50,6 +50,7 @@
   --syntax-keyword: #6a5582;
   --syntax-string: #386b53;
   --syntax-number: #8c601f;
+  --syntax-title: #2f638a;
   --ui: "Segoe UI Variable Text", "Segoe UI", ui-sans-serif, system-ui, -apple-system,
     "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans SC", sans-serif;
   --mono: "Cascadia Code", ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", monospace;
@@ -129,6 +130,7 @@
   --syntax-keyword: #c7a0ba;
   --syntax-string: #96c6aa;
   --syntax-number: #d9b46f;
+  --syntax-title: #88b9e6;
   --switch-knob: #f0efeb;
   --backdrop: rgba(4, 4, 4, 0.62);
   --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.3);
@@ -154,6 +156,11 @@
   --preview-bg: #fffdf9;
   --sidebar-bg: #f6f1e8;
   --code-bg: #f2ebdf;
+  --syntax-code: #8a4f24;
+  --syntax-keyword: #6b4b7d;
+  --syntax-string: #4f6b39;
+  --syntax-number: #945b0c;
+  --syntax-title: #345b6e;
 }
 
 /* ---- 青竹：低饱和草木绿，安静清爽 ---- */
@@ -173,6 +180,11 @@
   --preview-bg: #fdfefb;
   --sidebar-bg: #f4f7f0;
   --code-bg: #edf3e8;
+  --syntax-code: #7c5235;
+  --syntax-keyword: #5f5885;
+  --syntax-string: #2f6846;
+  --syntax-number: #7d5c18;
+  --syntax-title: #2f626b;
 }
 
 /* ---- 深海：深蓝夜幕，冷静专注 ---- */
@@ -193,6 +205,11 @@
   --preview-bg: #101928;
   --sidebar-bg: #0c1422;
   --code-bg: #09111f;
+  --syntax-code: #f0c27c;
+  --syntax-keyword: #c5abf4;
+  --syntax-string: #82d2ae;
+  --syntax-number: #ef9f87;
+  --syntax-title: #82b9f4;
 }
 
 /* ---- 咖啡：暖棕夜读，柔和护眼 ---- */
@@ -213,6 +230,11 @@
   --preview-bg: #1c1712;
   --sidebar-bg: #17130f;
   --code-bg: #120d08;
+  --syntax-code: #f2b978;
+  --syntax-keyword: #e3a5bf;
+  --syntax-string: #abd39c;
+  --syntax-number: #e3bd73;
+  --syntax-title: #8bc8c8;
 }
 
 /* ---- 樱花：柔粉暖调，轻盈柔和 ---- */
@@ -232,6 +254,11 @@
   --preview-bg: #fffcfc;
   --sidebar-bg: #f8f1f2;
   --code-bg: #f5ebeb;
+  --syntax-code: #985044;
+  --syntax-keyword: #8c3f7f;
+  --syntax-string: #356b5a;
+  --syntax-number: #955b12;
+  --syntax-title: #5f5d99;
 }
 
 /* ---- 海盐：清爽冷蓝，通透安静 ---- */
@@ -251,6 +278,11 @@
   --preview-bg: #fcfefe;
   --sidebar-bg: #f3f7f9;
   --code-bg: #eaf2f6;
+  --syntax-code: #365f83;
+  --syntax-keyword: #5b4f94;
+  --syntax-string: #2e6c62;
+  --syntax-number: #86621f;
+  --syntax-title: #87507f;
 }
 
 /* ---- 暮紫：深紫夜幕，柔和神秘 ---- */
@@ -271,6 +303,11 @@
   --preview-bg: #171721;
   --sidebar-bg: #14141d;
   --code-bg: #0d0d15;
+  --syntax-code: #e8b7e2;
+  --syntax-keyword: #baa9f5;
+  --syntax-string: #8fe1be;
+  --syntax-number: #f2b37f;
+  --syntax-title: #f3a3be;
 }
 
 /* ---- 墨绿：静谧深林，沉静护眼 ---- */
@@ -291,6 +328,11 @@
   --preview-bg: #121a16;
   --sidebar-bg: #101814;
   --code-bg: #09100c;
+  --syntax-code: #f0cb8e;
+  --syntax-keyword: #b9d48c;
+  --syntax-string: #8bcbb7;
+  --syntax-number: #e8a975;
+  --syntax-title: #8ebbe0;
 }
 
 /* ---- 设置页主题缩略图：与上方主题定义保持同源 ---- */
