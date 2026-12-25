@@ -1,7 +1,15 @@
 // @vitest-environment happy-dom
+import 'fake-indexeddb/auto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { type AiChatOptions, createAiChat } from '../../src/ai/ai-chat.js';
-import { type ChatMessage, TranslationError } from '../../src/translation/translation.js';
+import { listAiChatSessions } from '../../src/ai/ai-chat-history.js';
+import {
+  type ChatMessage,
+  type ReasoningEffort,
+  TranslationError,
+} from '../../src/translation/translation.js';
+
+let setupSequence = 0;
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -83,6 +91,44 @@ function setup(
   selectionPreview.id = 'ai-chat-selection-preview';
   const selectionClear = document.createElement('button');
   selectionClear.id = 'ai-chat-selection-clear';
+  const historyButton = document.createElement('button');
+  historyButton.id = 'ai-chat-history-button';
+  const historyView = document.createElement('section');
+  historyView.id = 'ai-chat-history-view';
+  historyView.hidden = true;
+  const historyClose = document.createElement('button');
+  historyClose.id = 'ai-chat-history-close';
+  const historyNew = document.createElement('button');
+  historyNew.id = 'ai-chat-history-new';
+  const historyClear = document.createElement('button');
+  historyClear.id = 'ai-chat-history-clear';
+  historyClear.hidden = true;
+  const historySearch = document.createElement('input');
+  historySearch.id = 'ai-chat-history-search';
+  const historyMeta = document.createElement('p');
+  historyMeta.id = 'ai-chat-history-meta';
+  const historyList = document.createElement('div');
+  historyList.id = 'ai-chat-history-list';
+  const historyEmpty = document.createElement('div');
+  historyEmpty.id = 'ai-chat-history-empty';
+  const historyEmptyTitle = document.createElement('h3');
+  historyEmptyTitle.id = 'ai-chat-history-empty-title';
+  const historyEmptyDesc = document.createElement('p');
+  historyEmptyDesc.id = 'ai-chat-history-empty-desc';
+  historyEmpty.append(historyEmptyTitle, historyEmptyDesc);
+  historyView.append(
+    historyClose,
+    historyNew,
+    historyClear,
+    historySearch,
+    historyMeta,
+    historyList,
+    historyEmpty,
+  );
+  const standardButton = document.createElement('button');
+  standardButton.dataset.aiChatMode = 'standard';
+  const deepButton = document.createElement('button');
+  deepButton.dataset.aiChatMode = 'deep';
   panel.append(
     resizerEl,
     docNameEl,
@@ -95,6 +141,10 @@ function setup(
     selectionLabel,
     selectionPreview,
     selectionClear,
+    historyButton,
+    historyView,
+    standardButton,
+    deepButton,
   );
 
   document.body.append(
@@ -112,9 +162,14 @@ function setup(
   let docName = '';
   let selection = '';
   let ready = true;
+  const docKey = `test-doc-${++setupSequence}`;
   const stream = vi.fn(
-    async (_messages: ChatMessage[], _signal: AbortSignal, _onDelta: (delta: string) => void) =>
-      '# 回答',
+    async (
+      _messages: ChatMessage[],
+      _signal: AbortSignal,
+      _onDelta: (delta: string) => void,
+      _reasoningEffort?: ReasoningEffort,
+    ) => '# 回答',
   );
   const renderAssistant = vi.fn((markdown: string, container: HTMLElement) => {
     container.innerHTML = markdown;
@@ -137,6 +192,7 @@ function setup(
     resizerEl,
     docNameEl,
     getDocumentName: () => docName,
+    getDocumentKey: () => docKey,
     getSelectionText: () => selection,
     ensureReady: () => ready,
     getDocumentText: () => doc,
@@ -167,6 +223,20 @@ function setup(
     selectionLabel,
     selectionPreview,
     selectionClear,
+    historyButton,
+    historyView,
+    historyClose,
+    historyNew,
+    historyClear,
+    historySearch,
+    historyMeta,
+    historyList,
+    historyEmpty,
+    historyEmptyTitle,
+    historyEmptyDesc,
+    standardButton,
+    deepButton,
+    docKey,
     emptyEl,
     suggestionsEl,
     jumpButton,
@@ -255,6 +325,78 @@ describe('ai-chat', () => {
     expect(ctx.messagesEl.querySelectorAll('.ai-chat-msg')).toHaveLength(4);
   });
 
+  it('深度思考开关会持久化并在请求中传入 medium，同时更新思考占位', async () => {
+    const ctx = setup();
+    const pending = deferred<string>();
+    let effort: ReasoningEffort | undefined;
+    ctx.stream.mockImplementationOnce((_messages, _signal, _onDelta, reasoningEffort) => {
+      effort = reasoningEffort;
+      return pending.promise;
+    });
+
+    expect(ctx.standardButton.getAttribute('aria-pressed')).toBe('true');
+    ctx.deepButton.click();
+    expect(ctx.deepButton.getAttribute('aria-pressed')).toBe('true');
+    expect(ctx.standardButton.getAttribute('aria-pressed')).toBe('false');
+    expect(localStorage.getItem('mdleaf-ai-chat-thinking-mode')).toBe('deep');
+
+    ctx.inputEl.value = '深入分析';
+    const sent = ctx.controller.send();
+    expect(ctx.messagesEl.querySelector('.ai-chat-thinking-text')?.textContent).toBe(
+      '正在深度思考…',
+    );
+    pending.resolve('深入回答');
+    await sent;
+    expect(effort).toBe('medium');
+
+    ctx.standardButton.click();
+    expect(localStorage.getItem('mdleaf-ai-chat-thinking-mode')).toBe('standard');
+    ctx.stream.mockResolvedValueOnce('普通回答');
+    ctx.inputEl.value = '普通问题';
+    await ctx.controller.send();
+    expect(ctx.stream.mock.calls[1]?.[3]).toBeUndefined();
+  });
+
+  it('服务端拒绝深度思考参数时自动回退标准模式并重试', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ error: { message: 'reasoning_effort is unsupported' } }), {
+          status: 400,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            choices: [{ message: { role: 'assistant', content: '标准模式回答' } }],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        ),
+      );
+    vi.stubGlobal('fetch', fetchMock);
+    const ctx = setup({ useDefaultStream: true });
+    ctx.deepButton.click();
+    ctx.inputEl.value = '需要兼容的问题';
+    await ctx.controller.send();
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    const firstBody = JSON.parse(
+      String((fetchMock.mock.calls[0] as unknown as [string, RequestInit])[1].body),
+    ) as Record<string, unknown>;
+    const secondBody = JSON.parse(
+      String((fetchMock.mock.calls[1] as unknown as [string, RequestInit])[1].body),
+    ) as Record<string, unknown>;
+    expect(firstBody.reasoning_effort).toBe('medium');
+    expect('reasoning_effort' in secondBody).toBe(false);
+    expect(ctx.standardButton.getAttribute('aria-pressed')).toBe('true');
+    expect(ctx.notify).toHaveBeenCalledWith(
+      '当前模型不支持深度思考，已自动回退到标准模式',
+      'warning',
+    );
+    expect(ctx.messagesEl.textContent).toContain('标准模式回答');
+  });
+
   it('引用选区后只把选区加入上下文，移除引用后恢复全文', async () => {
     const ctx = setup();
     ctx.selectionButton.click();
@@ -288,6 +430,81 @@ describe('ai-chat', () => {
     const documentRequest = ctx.stream.mock.calls[1]?.[0] as ChatMessage[];
     expect(documentRequest[0]?.content).toContain('当前文档正文');
     expect(documentRequest[0]?.content).not.toContain('当前选区');
+  });
+
+  it('完整回答自动保存到本机历史，可搜索、新建并恢复原对话', async () => {
+    const ctx = setup();
+    ctx.inputEl.value = '请解释核心结论';
+    ctx.stream.mockResolvedValueOnce('这是完整回答。');
+    await ctx.controller.send();
+
+    await vi.waitFor(async () => {
+      await expect(listAiChatSessions(ctx.docKey)).resolves.toHaveLength(1);
+    });
+    ctx.historyButton.click();
+    await vi.waitFor(() => {
+      expect(ctx.historyView.hidden).toBe(false);
+      expect(ctx.historyList.querySelectorAll('.ai-chat-history-item')).toHaveLength(1);
+    });
+    expect(ctx.historyList.textContent).toContain('请解释核心结论');
+    expect(ctx.historyList.textContent).toContain('2 条消息');
+
+    ctx.historySearch.value = '不存在的问题';
+    ctx.historySearch.dispatchEvent(new Event('input'));
+    expect(ctx.historyEmpty.hidden).toBe(false);
+    expect(ctx.historyEmptyTitle.textContent).toBe('没有匹配的对话');
+    ctx.historySearch.value = '核心结论';
+    ctx.historySearch.dispatchEvent(new Event('input'));
+    expect(ctx.historyEmpty.hidden).toBe(true);
+    expect(ctx.historyList.querySelectorAll('.ai-chat-history-item')).toHaveLength(1);
+
+    ctx.historyNew.click();
+    expect(ctx.messagesEl.childElementCount).toBe(0);
+    expect(ctx.historyView.hidden).toBe(true);
+
+    ctx.historyButton.click();
+    await vi.waitFor(() => {
+      expect(ctx.historyList.querySelectorAll('.ai-chat-history-item')).toHaveLength(1);
+    });
+    ctx.historyList.querySelector<HTMLButtonElement>('[data-history-open]')?.click();
+    await vi.waitFor(() => {
+      expect(ctx.historyView.hidden).toBe(true);
+      expect(ctx.messagesEl.querySelectorAll('.ai-chat-msg')).toHaveLength(2);
+    });
+    expect(ctx.messagesEl.textContent).toContain('请解释核心结论');
+    expect(ctx.messagesEl.textContent).toContain('这是完整回答。');
+  });
+
+  it('历史记录可确认删除单条和清空当前文档全部记录', async () => {
+    const confirmDeleteHistory = vi.fn().mockResolvedValue(true);
+    const confirmClearHistory = vi.fn().mockResolvedValue(true);
+    const ctx = setup({ confirmDeleteHistory, confirmClearHistory });
+    for (const question of ['第一条问题', '第二条问题']) {
+      ctx.inputEl.value = question;
+      ctx.stream.mockResolvedValueOnce(`回答：${question}`);
+      await ctx.controller.send();
+      ctx.controller.clear();
+    }
+    await vi.waitFor(async () => {
+      await expect(listAiChatSessions(ctx.docKey)).resolves.toHaveLength(2);
+    });
+
+    ctx.historyButton.click();
+    await vi.waitFor(() => {
+      expect(ctx.historyList.querySelectorAll('.ai-chat-history-item')).toHaveLength(2);
+    });
+    ctx.historyList.querySelector<HTMLButtonElement>('[data-history-delete]')?.click();
+    await vi.waitFor(async () => {
+      expect(confirmDeleteHistory).toHaveBeenCalledTimes(1);
+      await expect(listAiChatSessions(ctx.docKey)).resolves.toHaveLength(1);
+    });
+
+    ctx.historyClear.click();
+    await vi.waitFor(async () => {
+      expect(confirmClearHistory).toHaveBeenCalledTimes(1);
+      await expect(listAiChatSessions(ctx.docKey)).resolves.toHaveLength(0);
+    });
+    expect(ctx.historyEmpty.hidden).toBe(false);
   });
 
   it('ensureReady 为 false 时不清空输入也不发送', async () => {

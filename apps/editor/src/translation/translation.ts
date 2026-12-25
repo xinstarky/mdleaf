@@ -399,10 +399,14 @@ export interface ChatCompletionOptions {
   config: TranslationConfig;
   messages: ChatMessage[];
   temperature?: number;
+  /** OpenAI 兼容推理强度；设置时不再发送 temperature，避免部分推理模型拒绝该组合 */
+  reasoningEffort?: ReasoningEffort;
   fetchImpl?: FetchLike | undefined;
   signal?: AbortSignal | undefined;
   timeoutMs?: number | undefined;
 }
+
+export type ReasoningEffort = 'low' | 'medium' | 'high';
 
 export interface ChatStreamOptions extends ChatCompletionOptions {
   onDelta: (delta: string) => void;
@@ -448,11 +452,25 @@ function extractContent(body: unknown): { content: string; finishReason: string 
   return { content, finishReason };
 }
 
+function chatRequestBody(
+  model: string,
+  messages: ChatMessage[],
+  temperature: number,
+  stream: boolean,
+  reasoningEffort: ReasoningEffort | undefined,
+): Record<string, unknown> {
+  if (reasoningEffort !== undefined) {
+    return { model, messages, reasoning_effort: reasoningEffort, stream };
+  }
+  return { model, messages, temperature, stream };
+}
+
 export async function chatCompletion(options: ChatCompletionOptions): Promise<string> {
   const {
     config,
     messages,
     temperature = DEFAULT_TEMPERATURE,
+    reasoningEffort,
     signal,
     timeoutMs = DEFAULT_TRANSLATION_TIMEOUT_MS,
   } = options;
@@ -489,12 +507,7 @@ export async function chatCompletion(options: ChatCompletionOptions): Promise<st
       response = await fetchImpl(endpoint, {
         method: 'POST',
         headers,
-        body: JSON.stringify({
-          model,
-          messages,
-          temperature,
-          stream: false,
-        }),
+        body: JSON.stringify(chatRequestBody(model, messages, temperature, false, reasoningEffort)),
         signal: controller.signal,
       });
     } catch (error) {
@@ -595,6 +608,7 @@ export async function streamChatCompletion(options: ChatStreamOptions): Promise<
     config,
     messages,
     temperature = DEFAULT_TEMPERATURE,
+    reasoningEffort,
     onDelta,
     signal,
     timeoutMs = DEFAULT_TRANSLATION_TIMEOUT_MS,
@@ -651,12 +665,7 @@ export async function streamChatCompletion(options: ChatStreamOptions): Promise<
       response = await fetchImpl(endpoint, {
         method: 'POST',
         headers,
-        body: JSON.stringify({
-          model,
-          messages,
-          temperature,
-          stream: true,
-        }),
+        body: JSON.stringify(chatRequestBody(model, messages, temperature, true, reasoningEffort)),
         signal: controller.signal,
       });
     } catch (error) {

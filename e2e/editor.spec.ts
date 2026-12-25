@@ -63,10 +63,13 @@ test('服务商设置下方提供当前服务的快速官网链接', async ({ pa
   await expect(row).toBeHidden();
 });
 
-async function configureLocalAiService(page: Page): Promise<void> {
+async function configureLocalAiService(
+  page: Page,
+  baseUrl = 'http://127.0.0.1:11434/v1',
+): Promise<void> {
   await page.locator('#settings-button').click();
   await page.locator('#settings-tab-translation').click();
-  await page.locator('#translate-base-url').fill('http://127.0.0.1:11434/v1');
+  await page.locator('#translate-base-url').fill(baseUrl);
   await page.locator('#translate-model').fill('test-model');
   await page.locator('#settings-dialog .sheet-foot button[type="submit"]').click();
   await expect(page.locator('#settings-dialog')).toBeHidden();
@@ -142,6 +145,47 @@ test('AI 问答可引用编辑器选区作为回答范围', async ({ page }) => 
   await expect(page.locator('#ai-chat-selection')).toBeHidden();
   await expect(page.locator('#ai-chat-scope')).toHaveText('基于全文回答');
   await expect(page.locator('#ai-chat-selection-button')).toHaveText('引用选区');
+});
+
+test('AI 问答支持深度思考，并在本机历史中搜索和恢复对话', async ({ page }) => {
+  const requestBodies: Record<string, unknown>[] = [];
+  await page.route('**/v1/chat/completions', async (route) => {
+    requestBodies.push(route.request().postDataJSON() as Record<string, unknown>);
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        choices: [{ message: { role: 'assistant', content: '这是保存在本机的历史回答。' } }],
+      }),
+    });
+  });
+  await configureLocalAiService(page, 'http://127.0.0.1:4173/v1');
+  await page.locator('#ai-chat-toggle').click();
+  await page.locator('[data-ai-chat-mode="deep"]').click();
+  await expect(page.locator('[data-ai-chat-mode="deep"]')).toHaveAttribute('aria-pressed', 'true');
+  await page.locator('#ai-chat-input').fill('请记住这个历史问题');
+  await page.locator('#ai-chat-send').click();
+  await expect(page.locator('#ai-chat-messages')).toContainText('这是保存在本机的历史回答。');
+  expect(requestBodies[0]?.reasoning_effort).toBe('medium');
+  expect('temperature' in (requestBodies[0] ?? {})).toBe(false);
+
+  await page.locator('#ai-chat-history-button').click();
+  const history = page.locator('#ai-chat-history-view');
+  await expect(history).toBeVisible();
+  await expect(history).toContainText('请记住这个历史问题');
+  await page.locator('#ai-chat-history-search').fill('没有这条记录');
+  await expect(page.locator('#ai-chat-history-empty')).toContainText('没有匹配的对话');
+  await page.locator('#ai-chat-history-search').fill('历史问题');
+  await expect(history.locator('.ai-chat-history-item')).toHaveCount(1);
+
+  await page.locator('#ai-chat-history-new').click();
+  await expect(history).toBeHidden();
+  await expect(page.locator('#ai-chat-empty')).toBeVisible();
+  await page.locator('#ai-chat-history-button').click();
+  await page.locator('.ai-chat-history-open').click();
+  await expect(history).toBeHidden();
+  await expect(page.locator('#ai-chat-messages')).toContainText('请记住这个历史问题');
+  await expect(page.locator('#ai-chat-messages')).toContainText('这是保存在本机的历史回答。');
 });
 
 test('状态栏右侧开关可切换 GFM 与滚动同步并同步菜单勾选状态', async ({ page }) => {

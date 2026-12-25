@@ -150,6 +150,7 @@ export interface TranslateAiDialogsDeps {
   getTranslateFlow(): TranslateFlow;
   getAiFlow(): AiFlow;
   getFileName(): string;
+  getDocumentKey(): string;
   getPreviewOptions(): PreviewOptions;
   confirmAsk(message: string, okText?: string, title?: string): Promise<boolean>;
   showDocument(
@@ -440,8 +441,13 @@ export function createTranslateAiDialogs(deps: TranslateAiDialogsDeps): Translat
     resizerEl: aiChatResizer,
     docNameEl: aiChatDocName,
     getDocumentName: () => deps.getFileName(),
+    getDocumentKey: () => deps.getDocumentKey(),
     getSelectionText: () => editor.getSelectedText(),
     confirmClear: () => deps.confirmAsk(t('确认清空当前对话吗？'), t('清空'), t('清空对话')),
+    confirmDeleteHistory: (title) =>
+      deps.confirmAsk(t('确认删除对话“{title}”吗？', { title }), t('删除'), t('删除对话历史')),
+    confirmClearHistory: () =>
+      deps.confirmAsk(t('确认清空当前文档的全部对话历史吗？'), t('清空'), t('清空对话历史')),
     returnFocus: () => editor.focus(),
     ensureReady: () => getAiFlow().ensureAiServiceConfigured(),
     getDocumentText: () => editor.getValue(),

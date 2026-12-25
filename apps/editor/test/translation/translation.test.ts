@@ -752,6 +752,27 @@ function deltaEvent(content: unknown): string {
 }
 
 describe('streamChatCompletion', () => {
+  it('深度思考请求发送 reasoning_effort 且不携带 temperature', async () => {
+    const fetchImpl = vi.fn(async () => sseResponse([deltaEvent('深入回答'), 'data: [DONE]\n\n']));
+    const deltas: string[] = [];
+    await expect(
+      streamChatCompletion({
+        config,
+        messages: [{ role: 'user', content: '分析一下' }],
+        temperature: 0.4,
+        reasoningEffort: 'medium',
+        fetchImpl,
+        onDelta: (delta) => deltas.push(delta),
+      }),
+    ).resolves.toBe('深入回答');
+    expect(deltas).toEqual(['深入回答']);
+    const [, init] = fetchImpl.mock.calls[0] as unknown as [string, RequestInit];
+    const body = JSON.parse(String(init.body)) as Record<string, unknown>;
+    expect(body.reasoning_effort).toBe('medium');
+    expect(body.stream).toBe(true);
+    expect('temperature' in body).toBe(false);
+  });
+
   it('解析跨 chunk、多行 data、忽略注释与空事件并按顺序回调 onDelta', async () => {
     const chunks = [
       ': keep-alive\n\n',

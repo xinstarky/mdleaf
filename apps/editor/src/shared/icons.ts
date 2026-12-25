@@ -22,7 +22,10 @@ type IconName =
   | 'edit-3'
   | 'eye'
   | 'sparkles'
-  | 'refresh';
+  | 'refresh'
+  | 'plus'
+  | 'history'
+  | 'trash';
 
 const PATHS: Record<IconName, string> = {
   'chevron-down': '<polyline points="6 9 12 15 18 9"/>',
@@ -59,6 +62,10 @@ const PATHS: Record<IconName, string> = {
     '<path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9Z"/><path d="M19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8Z"/>',
   refresh:
     '<path d="M21 12a9 9 0 0 1-15.5 6.2L3 16"/><path d="M3 21v-5h5"/><path d="M3 12a9 9 0 0 1 15.5-6.2L21 8"/><path d="M21 3v5h-5"/>',
+  plus: '<line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>',
+  history: '<path d="M3 12a9 9 0 1 0 2.6-6.4L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/>',
+  trash:
+    '<path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v5M14 11v5"/>',
 };
 
 export function icon(name: IconName, size = 18): string {

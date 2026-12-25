@@ -377,10 +377,42 @@
           </div>
         </div>
         <div class="ai-chat-head-actions">
+          <button type="button" id="ai-chat-history-button" class="ai-chat-head-btn ai-chat-head-icon-text" title="历史对话" aria-label="历史对话" aria-controls="ai-chat-history-view" aria-expanded="false">
+            <span data-icon="history" data-icon-size="14" aria-hidden="true"></span>
+            <span>历史</span>
+          </button>
           <button type="button" id="ai-chat-clear" class="ai-chat-head-btn" title="清空对话" aria-label="清空对话" disabled>清空</button>
           <button type="button" id="ai-chat-close" class="icon-button" aria-label="关闭 AI 文档问答" title="关闭 AI 文档问答"><span data-icon="x"></span></button>
         </div>
       </header>
+      <section id="ai-chat-history-view" class="ai-chat-history" aria-label="对话历史" hidden>
+        <header class="ai-chat-history-head">
+          <div class="ai-chat-history-head-title">
+            <div class="ai-chat-history-head-row">
+              <span class="ai-chat-head-icon" data-icon="history" data-icon-size="16" aria-hidden="true"></span>
+              <h2>对话历史</h2>
+            </div>
+            <p id="ai-chat-history-meta" class="ai-chat-history-meta">当前文档 · 仅保存在本机</p>
+          </div>
+          <div class="ai-chat-history-actions">
+            <button type="button" id="ai-chat-history-new" class="ai-chat-history-new" title="新对话" aria-label="新对话"><span data-icon="plus" data-icon-size="13" aria-hidden="true"></span><span>新对话</span></button>
+            <button type="button" id="ai-chat-history-close" class="icon-button" title="关闭对话历史" aria-label="关闭对话历史"><span data-icon="x"></span></button>
+          </div>
+        </header>
+        <div class="ai-chat-history-tools">
+          <label class="ai-chat-history-search">
+            <span data-icon="search" data-icon-size="14" aria-hidden="true"></span>
+            <input id="ai-chat-history-search" type="search" placeholder="搜索历史对话…" aria-label="搜索历史对话" autocomplete="off" spellcheck="false" />
+          </label>
+          <button type="button" id="ai-chat-history-clear" class="ai-chat-history-clear" hidden>清空历史</button>
+        </div>
+        <div id="ai-chat-history-list" class="ai-chat-history-list" role="list" aria-label="对话记录"></div>
+        <div id="ai-chat-history-empty" class="ai-chat-history-empty">
+          <div class="ai-chat-history-empty-icon" aria-hidden="true"><span data-icon="history" data-icon-size="22"></span></div>
+          <h3 id="ai-chat-history-empty-title">还没有对话记录</h3>
+          <p id="ai-chat-history-empty-desc">完成一次问答后会自动保存在本机，便于继续之前的讨论。</p>
+        </div>
+      </section>
       <div class="ai-chat-body">
         <div id="ai-chat-messages" class="ai-chat-messages" role="log" aria-live="polite" data-no-translate></div>
         <div id="ai-chat-empty" class="ai-chat-empty">
@@ -398,9 +430,15 @@
       </div>
       <p id="ai-chat-status" class="ai-chat-status" role="status" hidden></p>
       <div class="ai-chat-compose">
-        <div class="ai-chat-compose-meta">
-          <span id="ai-chat-scope" class="ai-chat-scope">基于全文回答</span>
-          <button type="button" id="ai-chat-selection-button" class="ai-chat-selection-button">引用选区</button>
+        <div class="ai-chat-compose-toolbar">
+          <div class="ai-chat-mode-switch" role="group" aria-label="AI 思考模式">
+            <button type="button" class="ai-chat-mode-button" data-ai-chat-mode="standard" aria-pressed="true" title="直接回答问题，速度更快">标准</button>
+            <button type="button" class="ai-chat-mode-button" data-ai-chat-mode="deep" aria-pressed="false" title="向兼容模型请求更深入的推理，响应可能更慢"><span data-icon="sparkles" data-icon-size="12" aria-hidden="true"></span><span>深度思考</span></button>
+          </div>
+          <div class="ai-chat-compose-context">
+            <span id="ai-chat-scope" class="ai-chat-scope">基于全文回答</span>
+            <button type="button" id="ai-chat-selection-button" class="ai-chat-selection-button">引用选区</button>
+          </div>
         </div>
         <div id="ai-chat-selection" class="ai-chat-selection" hidden>
           <span id="ai-chat-selection-label" class="ai-chat-selection-label">已引用选区</span>

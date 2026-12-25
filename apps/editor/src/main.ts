@@ -812,6 +812,7 @@ const translateAiDialogs = createTranslateAiDialogs({
   getTranslateFlow: () => translateFlow,
   getAiFlow: () => aiFlow,
   getFileName: () => fileName,
+  getDocumentKey: () => activeHistoryKey(),
   getPreviewOptions: () => previewOptions(),
   confirmAsk: (message, okText, title) => confirmPrompt.ask(message, okText, title),
   showDocument: (name, contents, path, handle, persisted) =>

@@ -132,6 +132,13 @@ describe('i18n', () => {
     expect(t('请先在编辑器中选中要提问的文本')).toBe('Select some text in the editor first');
     expect(t('移除选区引用')).toBe('Remove selection reference');
     expect(t('针对选中的内容提问…')).toBe('Ask about the selected text…');
+    expect(t('深度思考')).toBe('Deep thinking');
+    expect(t('历史对话')).toBe('Conversation history');
+    expect(t('还没有对话记录')).toBe('No conversation history yet');
+    expect(t('当前文档 · {count} 个对话 · 仅保存在本机', { count: 3 })).toBe(
+      'Current document · 3 conversations · stored locally only',
+    );
+    expect(t('确认删除对话“{title}”吗？', { title: '方案' })).toBe('Delete conversation “方案”?');
     expect(t('向当前文档提问')).toBe('Ask about the current document');
     expect(t('我会仅根据当前文档内容回答，并记住本次对话上下文。')).toBe(
       'I answer only based on the current document and remember the context of this conversation.',
@@ -195,9 +202,15 @@ describe('i18n', () => {
     expect(document.getElementById('ai-chat-empty')?.textContent).toContain(
       'I answer only based on the current document and remember the context of this conversation.',
     );
-    expect(document.querySelector('#ai-chat-panel .ai-chat-head-btn')?.textContent).toBe('Clear');
-    expect(document.querySelector('#ai-chat-panel .ai-chat-head-btn')?.getAttribute('title')).toBe(
-      'Clear chat',
+    expect(document.getElementById('ai-chat-clear')?.textContent).toBe('Clear');
+    expect(document.getElementById('ai-chat-clear')?.getAttribute('title')).toBe('Clear chat');
+    expect(document.getElementById('ai-chat-history-button')?.textContent).toContain('History');
+    expect(document.getElementById('ai-chat-history-button')?.getAttribute('title')).toBe(
+      'Conversation history',
+    );
+    expect(document.querySelector('[data-ai-chat-mode="standard"]')?.textContent).toBe('Standard');
+    expect(document.querySelector('[data-ai-chat-mode="deep"]')?.textContent).toContain(
+      'Deep thinking',
     );
     const suggestions = [...document.querySelectorAll('.ai-chat-suggestion')].map(
       (node) => node.textContent,

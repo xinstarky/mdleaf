@@ -4,9 +4,22 @@ import { readLocal, removeLocal, writeLocal } from '../shared/storage.js';
 import {
   type ChatMessage,
   describeTranslationError,
+  type ReasoningEffort,
   streamChatCompletion,
   type TranslationConfig,
+  TranslationError,
 } from '../translation/translation.js';
+import {
+  type AiChatHistoryMessage,
+  type AiChatSession,
+  type AiChatSessionSummary,
+  clearAiChatSessions,
+  deleteAiChatSession,
+  getAiChatSession,
+  listAiChatSessions,
+  newAiChatSessionId,
+  saveAiChatSession,
+} from './ai-chat-history.js';
 
 export interface AiChatOptions {
   panel: HTMLElement;
@@ -24,6 +37,7 @@ export interface AiChatOptions {
     messages: ChatMessage[],
     signal: AbortSignal,
     onDelta: (delta: string) => void,
+    reasoningEffort?: ReasoningEffort,
   ) => Promise<string>;
   renderAssistant: (markdown: string, container: HTMLElement) => void;
   notify?: (message: string, kind?: 'info' | 'success' | 'warning' | 'error') => void;
@@ -53,8 +67,14 @@ export interface AiChatOptions {
   selectionClear?: HTMLButtonElement | null;
   /** 读取当前文档名；缺省显示兜底文案 */
   getDocumentName?: () => string;
+  /** 历史记录使用的稳定文档标识；缺省按文档名归组 */
+  getDocumentKey?: () => string;
   /** 清空前的确认；缺省直接清空 */
   confirmClear?: () => Promise<boolean>;
+  /** 删除单条历史前的确认；缺省直接删除 */
+  confirmDeleteHistory?: (title: string) => Promise<boolean>;
+  /** 清空当前文档全部历史前的确认；缺省直接清空 */
+  confirmClearHistory?: () => Promise<boolean>;
   /** 关闭面板后把焦点还给编辑器 */
   returnFocus?: () => void;
   /** 面板打开或关闭后同步外部入口状态 */
@@ -73,12 +93,8 @@ export interface AiChatController {
   send(): Promise<void>;
 }
 
-interface ChatHistoryMessage {
-  role: 'user' | 'assistant';
-  content: string;
-}
-
 const AI_CHAT_TEMPERATURE = 0.3;
+const AI_CHAT_REASONING_EFFORT: ReasoningEffort = 'medium';
 const AI_CHAT_CONTEXT_LIMIT = 16_000;
 const STREAM_RENDER_INTERVAL_MS = 80;
 const DEFAULT_PANEL_WIDTH = 400;
@@ -92,6 +108,15 @@ const INPUT_MAX_HEIGHT = 160;
 const COPY_FEEDBACK_MS = 1500;
 const SMOOTH_SCROLL_MS = 340;
 const SELECTION_PREVIEW_LENGTH = 96;
+const THINKING_MODE_STORAGE_KEY = 'mdleaf-ai-chat-thinking-mode';
+
+type AiChatThinkingMode = 'standard' | 'deep';
+
+interface ChatRequestContext {
+  selection: string;
+  thinkingMode: AiChatThinkingMode;
+  userCreatedAt: number;
+}
 
 function buildDocumentContext(markdown: string, emptyText: string): string {
   const trimmed = markdown.trim();
@@ -161,7 +186,24 @@ export function createAiChat(options: AiChatOptions): AiChatController {
     'ai-chat-selection-clear',
   );
 
-  const messages: ChatHistoryMessage[] = [];
+  function findElement<T extends HTMLElement>(selector: string): T | null {
+    return panel.querySelector<T>(selector) ?? document.querySelector<T>(selector);
+  }
+
+  const historyButton = findElement<HTMLButtonElement>('#ai-chat-history-button');
+  const historyView = findElement<HTMLElement>('#ai-chat-history-view');
+  const historyClose = findElement<HTMLButtonElement>('#ai-chat-history-close');
+  const historyNew = findElement<HTMLButtonElement>('#ai-chat-history-new');
+  const historyClear = findElement<HTMLButtonElement>('#ai-chat-history-clear');
+  const historySearch = findElement<HTMLInputElement>('#ai-chat-history-search');
+  const historyMeta = findElement<HTMLElement>('#ai-chat-history-meta');
+  const historyList = findElement<HTMLElement>('#ai-chat-history-list');
+  const historyEmpty = findElement<HTMLElement>('#ai-chat-history-empty');
+  const historyEmptyTitle = findElement<HTMLElement>('#ai-chat-history-empty-title');
+  const historyEmptyDesc = findElement<HTMLElement>('#ai-chat-history-empty-desc');
+  const modeButtons = Array.from(panel.querySelectorAll<HTMLButtonElement>('[data-ai-chat-mode]'));
+
+  const messages: AiChatHistoryMessage[] = [];
   let busy = false;
   let aborter: AbortController | null = null;
   let requestSeq = 0;
@@ -172,6 +214,16 @@ export function createAiChat(options: AiChatOptions): AiChatController {
   let jumpTimer = 0;
   let confirmingClear = false;
   let selectedContext = '';
+  let thinkingMode: AiChatThinkingMode =
+    readLocal(THINKING_MODE_STORAGE_KEY) === 'deep' ? 'deep' : 'standard';
+  let sessionId = newAiChatSessionId();
+  let sessionCreatedAt = Date.now();
+  let historySessions: AiChatSessionSummary[] = [];
+  let historyOpen = false;
+  let historyFilter = '';
+  let historyRequestSeq = 0;
+  let historySaveQueue: Promise<void> = Promise.resolve();
+  let historyStorageWarned = false;
 
   /* ---------------- 面板宽度调整 ---------------- */
 
@@ -327,6 +379,304 @@ export function createAiChat(options: AiChatOptions): AiChatController {
     const raw = (options.getDocumentName?.() ?? '').trim();
     const fallback = t('未命名.md');
     docNameEl.textContent = raw === '' || raw === '未命名.md' ? fallback : raw;
+  }
+
+  function currentDocumentKey(): string {
+    const explicit = (options.getDocumentKey?.() ?? '').trim();
+    if (explicit !== '') return explicit;
+    const name = (options.getDocumentName?.() ?? '').trim() || t('未命名.md');
+    return `document:${name}`;
+  }
+
+  function updateThinkingUi(): void {
+    for (const button of modeButtons) {
+      const active = button.dataset.aiChatMode === thinkingMode;
+      button.setAttribute('aria-pressed', String(active));
+      button.classList.toggle('active', active);
+    }
+  }
+
+  function setThinkingMode(mode: AiChatThinkingMode, persist = true): void {
+    thinkingMode = mode;
+    if (persist) writeLocal(THINKING_MODE_STORAGE_KEY, mode);
+    updateThinkingUi();
+  }
+
+  function historyDateLabel(timestamp: number): string {
+    const target = new Date(timestamp);
+    const today = new Date();
+    const targetStart = new Date(
+      target.getFullYear(),
+      target.getMonth(),
+      target.getDate(),
+    ).getTime();
+    const todayStart = new Date(today.getFullYear(), today.getMonth(), today.getDate()).getTime();
+    const dayDiff = Math.round((todayStart - targetStart) / 86_400_000);
+    if (dayDiff === 0) return t('今天');
+    if (dayDiff === 1) return t('昨天');
+    return `${target.getFullYear()}-${String(target.getMonth() + 1).padStart(2, '0')}-${String(
+      target.getDate(),
+    ).padStart(2, '0')}`;
+  }
+
+  function historyTimeLabel(timestamp: number): string {
+    const date = new Date(timestamp);
+    return `${historyDateLabel(timestamp)} ${String(date.getHours()).padStart(2, '0')}:${String(
+      date.getMinutes(),
+    ).padStart(2, '0')}`;
+  }
+
+  function setHistoryEmptyState(title: string, description: string, show = true): void {
+    if (historyEmpty !== null) historyEmpty.hidden = !show;
+    if (historyList !== null) historyList.hidden = show;
+    if (historyEmptyTitle !== null) historyEmptyTitle.textContent = title;
+    if (historyEmptyDesc !== null) historyEmptyDesc.textContent = description;
+  }
+
+  function createHistoryItem(session: AiChatSessionSummary): HTMLElement {
+    const item = document.createElement('article');
+    item.className = 'ai-chat-history-item';
+    item.dataset.sessionId = session.id;
+    item.setAttribute('role', 'listitem');
+    if (session.id === sessionId) item.classList.add('current');
+
+    const openButton = document.createElement('button');
+    openButton.type = 'button';
+    openButton.className = 'ai-chat-history-open';
+    openButton.dataset.historyOpen = session.id;
+    openButton.setAttribute('aria-label', t('打开对话“{title}”', { title: session.title }));
+
+    const titleRow = document.createElement('span');
+    titleRow.className = 'ai-chat-history-item-title-row';
+    const title = document.createElement('strong');
+    title.className = 'ai-chat-history-item-title';
+    title.textContent = session.title;
+    const time = document.createElement('time');
+    time.className = 'ai-chat-history-item-time';
+    time.dateTime = new Date(session.updatedAt).toISOString();
+    time.textContent = historyTimeLabel(session.updatedAt);
+    titleRow.append(title, time);
+
+    const preview = document.createElement('span');
+    preview.className = 'ai-chat-history-item-preview';
+    preview.textContent = session.preview;
+
+    const meta = document.createElement('span');
+    meta.className = 'ai-chat-history-item-meta';
+    meta.textContent = t('{count} 条消息', { count: session.messageCount });
+    if (session.id === sessionId) {
+      const current = document.createElement('span');
+      current.className = 'ai-chat-history-current-badge';
+      current.textContent = t('当前对话');
+      meta.append(' · ', current);
+    }
+    openButton.append(titleRow, preview, meta);
+
+    const deleteButton = document.createElement('button');
+    deleteButton.type = 'button';
+    deleteButton.className = 'ai-chat-history-delete';
+    deleteButton.dataset.historyDelete = session.id;
+    deleteButton.title = t('删除对话');
+    deleteButton.setAttribute('aria-label', t('删除对话'));
+    deleteButton.innerHTML = icon('trash', 14);
+
+    item.append(openButton, deleteButton);
+    return item;
+  }
+
+  function renderHistoryList(): void {
+    if (historyList === null) return;
+    historyList.replaceChildren();
+    const query = historyFilter.trim().toLocaleLowerCase();
+    const filtered =
+      query === ''
+        ? historySessions
+        : historySessions.filter(
+            (session) =>
+              session.title.toLocaleLowerCase().includes(query) ||
+              session.preview.toLocaleLowerCase().includes(query) ||
+              session.searchText.includes(query),
+          );
+    if (historyClear !== null) historyClear.hidden = historySessions.length === 0;
+    if (historyMeta !== null) {
+      historyMeta.textContent =
+        historySessions.length === 0
+          ? t('当前文档 · 仅保存在本机')
+          : t('当前文档 · {count} 个对话 · 仅保存在本机', { count: historySessions.length });
+    }
+    if (filtered.length === 0) {
+      const hasSessions = historySessions.length > 0;
+      setHistoryEmptyState(
+        t(hasSessions ? '没有匹配的对话' : '还没有对话记录'),
+        t(
+          hasSessions
+            ? '换个关键词试试，或清空搜索框。'
+            : '完成一次问答后会自动保存在本机，便于继续之前的讨论。',
+        ),
+      );
+      return;
+    }
+    setHistoryEmptyState('', '', false);
+    const fragment = document.createDocumentFragment();
+    for (const session of filtered) fragment.append(createHistoryItem(session));
+    historyList.append(fragment);
+  }
+
+  async function refreshHistoryView(): Promise<void> {
+    const requestId = ++historyRequestSeq;
+    if (historyMeta !== null) historyMeta.textContent = t('当前文档 · 仅保存在本机');
+    if (historyClear !== null) historyClear.hidden = true;
+    setHistoryEmptyState(t('正在读取历史…'), '');
+    try {
+      const sessions = await listAiChatSessions(currentDocumentKey());
+      if (requestId !== historyRequestSeq) return;
+      historySessions = sessions;
+      renderHistoryList();
+    } catch {
+      if (requestId !== historyRequestSeq) return;
+      historySessions = [];
+      setHistoryEmptyState(
+        t('无法读取本地对话历史'),
+        t('本地存储可能不可用，当前问答仍可正常使用。'),
+      );
+    }
+  }
+
+  async function openHistoryView(): Promise<void> {
+    if (historyView === null) return;
+    historyOpen = true;
+    historyFilter = '';
+    if (historySearch !== null) historySearch.value = '';
+    historyView.hidden = false;
+    historyButton?.setAttribute('aria-expanded', 'true');
+    await historySaveQueue.catch(() => undefined);
+    await refreshHistoryView();
+    historySearch?.focus();
+  }
+
+  function closeHistoryView(returnFocus = true): void {
+    if (historyView !== null) historyView.hidden = true;
+    historyOpen = false;
+    historyButton?.setAttribute('aria-expanded', 'false');
+    if (returnFocus) historyButton?.focus();
+  }
+
+  function queueCurrentSessionSave(): void {
+    if (messages.length === 0) return;
+    const snapshot = messages.map((message) => ({ ...message }));
+    const id = sessionId;
+    const docKey = currentDocumentKey();
+    const documentName = (options.getDocumentName?.() ?? '').trim() || t('未命名.md');
+    const createdAt = sessionCreatedAt;
+    const updatedAt = Date.now();
+    historySaveQueue = historySaveQueue
+      .catch(() => undefined)
+      .then(async () => {
+        const saved = await saveAiChatSession({
+          id,
+          docKey,
+          documentName,
+          createdAt,
+          updatedAt,
+          messages: snapshot,
+        });
+        if (saved === null) {
+          if (!historyStorageWarned) {
+            historyStorageWarned = true;
+            options.notify?.(t('无法保存本地对话历史'), 'warning');
+          }
+        } else {
+          historyStorageWarned = false;
+        }
+        if (historyOpen) await refreshHistoryView();
+      });
+  }
+
+  function renderStoredConversation(): void {
+    messagesEl.replaceChildren();
+    for (const message of messages) {
+      if (message.role === 'user') {
+        appendUserBubble(message.content);
+        continue;
+      }
+      const assistant = appendAssistantBubble();
+      assistant.markdownEl.hidden = false;
+      renderAssistant(message.content, assistant.markdownEl);
+      assistant.root.append(createCopyTools(message.content));
+    }
+    stickToBottom = true;
+    syncEmptyState();
+    updateClearButton();
+    scrollToBottom(true);
+  }
+
+  async function restoreHistorySession(id: string): Promise<void> {
+    await historySaveQueue.catch(() => undefined);
+    let session: AiChatSession | null = null;
+    try {
+      session = await getAiChatSession(id);
+    } catch {
+      options.notify?.(t('无法读取本地对话历史'), 'error');
+      return;
+    }
+    if (session === null) {
+      options.notify?.(t('找不到这条对话历史'), 'warning');
+      await refreshHistoryView();
+      return;
+    }
+    abortActive();
+    messages.splice(0, messages.length, ...session.messages.map((message) => ({ ...message })));
+    sessionId = session.id;
+    sessionCreatedAt = session.createdAt;
+    selectedContext = '';
+    updateSelectionUi();
+    renderStoredConversation();
+    closeHistoryView(false);
+    inputEl.focus();
+  }
+
+  async function deleteHistorySession(id: string): Promise<void> {
+    const summary = historySessions.find((session) => session.id === id);
+    if (summary === undefined) return;
+    if (options.confirmDeleteHistory !== undefined) {
+      const confirmed = await options.confirmDeleteHistory(summary.title);
+      if (!confirmed) return;
+    }
+    await historySaveQueue.catch(() => undefined);
+    try {
+      await deleteAiChatSession(id);
+    } catch {
+      options.notify?.(t('删除对话历史失败'), 'error');
+      return;
+    }
+    if (id === sessionId) clear();
+    await refreshHistoryView();
+    historySearch?.focus();
+  }
+
+  async function clearAllHistory(): Promise<void> {
+    if (historySessions.length === 0) return;
+    if (options.confirmClearHistory !== undefined) {
+      const confirmed = await options.confirmClearHistory();
+      if (!confirmed) return;
+    }
+    await historySaveQueue.catch(() => undefined);
+    try {
+      await clearAiChatSessions(currentDocumentKey());
+    } catch {
+      options.notify?.(t('清空对话历史失败'), 'error');
+      return;
+    }
+    historySessions = [];
+    clear();
+    renderHistoryList();
+    historySearch?.focus();
+  }
+
+  function startNewConversation(): void {
+    clear();
+    closeHistoryView(false);
+    inputEl.focus();
   }
 
   function updateSelectionUi(): void {
@@ -520,7 +870,7 @@ export function createAiChat(options: AiChatOptions): AiChatController {
     return { root, bubble, markdownEl };
   }
 
-  function createThinkingIndicator(): HTMLElement {
+  function createThinkingIndicator(thinkingMode: AiChatThinkingMode): HTMLElement {
     const wrap = document.createElement('div');
     wrap.className = 'ai-chat-thinking';
     wrap.setAttribute('role', 'status');
@@ -530,7 +880,7 @@ export function createAiChat(options: AiChatOptions): AiChatController {
     for (let index = 0; index < 3; index += 1) dots.append(document.createElement('span'));
     const label = document.createElement('span');
     label.className = 'ai-chat-thinking-text';
-    label.textContent = t('正在思考…');
+    label.textContent = t(thinkingMode === 'deep' ? '正在深度思考…' : '正在思考…');
     wrap.append(dots, label);
     return wrap;
   }
@@ -586,7 +936,7 @@ export function createAiChat(options: AiChatOptions): AiChatController {
 
   function createRetryTools(
     question: string,
-    selection: string,
+    context: ChatRequestContext,
     failedRoot: HTMLElement,
   ): HTMLElement {
     const tools = document.createElement('div');
@@ -606,22 +956,62 @@ export function createAiChat(options: AiChatOptions): AiChatController {
       if (!options.ensureReady()) return;
       disableRetryButtons();
       failedRoot.remove();
-      void sendQuestion(question, selection, false);
+      void sendQuestion(question, context, false);
     });
     tools.append(button);
     return tools;
   }
 
-  const defaultStream: NonNullable<AiChatOptions['stream']> = (chatMessages, signal, onDelta) =>
-    streamChatCompletion({
-      config: options.getConfig(),
-      messages: chatMessages,
-      temperature: AI_CHAT_TEMPERATURE,
-      signal,
-      onDelta,
-    });
+  const defaultStream: NonNullable<AiChatOptions['stream']> = async (
+    chatMessages,
+    signal,
+    onDelta,
+    reasoningEffort,
+  ) => {
+    const config = options.getConfig();
+    if (reasoningEffort === undefined) {
+      return streamChatCompletion({
+        config,
+        messages: chatMessages,
+        temperature: AI_CHAT_TEMPERATURE,
+        signal,
+        onDelta,
+      });
+    }
+    try {
+      return await streamChatCompletion({
+        config,
+        messages: chatMessages,
+        temperature: AI_CHAT_TEMPERATURE,
+        reasoningEffort,
+        signal,
+        onDelta,
+      });
+    } catch (error) {
+      if (
+        !(error instanceof TranslationError) ||
+        error.code !== 'http' ||
+        (error.status !== 400 && error.status !== 422)
+      ) {
+        throw error;
+      }
+      setThinkingMode('standard');
+      options.notify?.(t('当前模型不支持深度思考，已自动回退到标准模式'), 'warning');
+      return streamChatCompletion({
+        config,
+        messages: chatMessages,
+        temperature: AI_CHAT_TEMPERATURE,
+        signal,
+        onDelta,
+      });
+    }
+  };
 
-  function sendQuestion(question: string, selection: string, appendUser: boolean): Promise<void> {
+  function sendQuestion(
+    question: string,
+    context: ChatRequestContext,
+    appendUser: boolean,
+  ): Promise<void> {
     const requestId = ++requestSeq;
     const controller = new AbortController();
     aborter = controller;
@@ -630,7 +1020,7 @@ export function createAiChat(options: AiChatOptions): AiChatController {
     disableRetryButtons();
     const assistant = appendAssistantBubble();
     const { root: assistantRoot, bubble: assistantBubble, markdownEl } = assistant;
-    const thinkingEl = createThinkingIndicator();
+    const thinkingEl = createThinkingIndicator(context.thinkingMode);
     activeThinking = thinkingEl;
     assistantBubble.prepend(thinkingEl);
     setBusy(true);
@@ -638,12 +1028,13 @@ export function createAiChat(options: AiChatOptions): AiChatController {
     scrollToBottom(true);
 
     const requestMessages: ChatMessage[] = [
-      { role: 'system', content: buildSystemPrompt(options.getDocumentText(), selection) },
+      { role: 'system', content: buildSystemPrompt(options.getDocumentText(), context.selection) },
       ...messages.map((message): ChatMessage => ({ role: message.role, content: message.content })),
       { role: 'user', content: question },
     ];
 
     const stream = options.stream ?? defaultStream;
+    const reasoningEffort = context.thinkingMode === 'deep' ? AI_CHAT_REASONING_EFFORT : undefined;
     let streamed = '';
     let streamStarted = false;
 
@@ -672,7 +1063,7 @@ export function createAiChat(options: AiChatOptions): AiChatController {
     };
 
     return new Promise<void>((resolve) => {
-      void stream(requestMessages, controller.signal, onDelta)
+      void stream(requestMessages, controller.signal, onDelta, reasoningEffort)
         .then(
           (finalText) => {
             clearStreamTimer();
@@ -683,8 +1074,13 @@ export function createAiChat(options: AiChatOptions): AiChatController {
             const content = finalText !== '' ? finalText : streamed;
             renderAssistant(content, markdownEl);
             assistantRoot.append(createCopyTools(content));
-            messages.push({ role: 'user', content: question });
-            messages.push({ role: 'assistant', content });
+            messages.push({
+              role: 'user',
+              content: question,
+              createdAt: context.userCreatedAt,
+            });
+            messages.push({ role: 'assistant', content, createdAt: Date.now() });
+            queueCurrentSessionSave();
             scrollToBottom();
             updateClearButton();
           },
@@ -697,7 +1093,7 @@ export function createAiChat(options: AiChatOptions): AiChatController {
             const message = describeTranslationError(error);
             markdownEl.classList.add('ai-chat-error');
             markdownEl.textContent = message;
-            assistantRoot.append(createRetryTools(question, selection, assistantRoot));
+            assistantRoot.append(createRetryTools(question, context, assistantRoot));
             options.notify?.(message, 'error');
             scrollToBottom();
           },
@@ -724,7 +1120,15 @@ export function createAiChat(options: AiChatOptions): AiChatController {
 
     inputEl.value = '';
     resetInputHeight();
-    return sendQuestion(question, selectedContext, true);
+    return sendQuestion(
+      question,
+      {
+        selection: selectedContext,
+        thinkingMode,
+        userCreatedAt: Date.now(),
+      },
+      true,
+    );
   }
 
   function open(): void {
@@ -739,6 +1143,7 @@ export function createAiChat(options: AiChatOptions): AiChatController {
 
   function close(): void {
     abortActive();
+    closeHistoryView(false);
     panel.hidden = true;
     document.documentElement.dataset.aiChat = 'off';
     options.onOpenChange?.(false);
@@ -749,6 +1154,10 @@ export function createAiChat(options: AiChatOptions): AiChatController {
   function clear(): void {
     abortActive();
     messages.length = 0;
+    sessionId = newAiChatSessionId();
+    sessionCreatedAt = Date.now();
+    selectedContext = '';
+    updateSelectionUi();
     messagesEl.replaceChildren();
     statusEl.textContent = '';
     statusEl.hidden = true;
@@ -767,9 +1176,7 @@ export function createAiChat(options: AiChatOptions): AiChatController {
 
   function resetForDocumentSwitch(): void {
     confirmingClear = false;
-    selectedContext = '';
     clear();
-    updateSelectionUi();
     updateDocumentName();
   }
 
@@ -808,6 +1215,47 @@ export function createAiChat(options: AiChatOptions): AiChatController {
     close();
   });
 
+  for (const button of modeButtons) {
+    button.addEventListener('click', () => {
+      const mode = button.dataset.aiChatMode === 'deep' ? 'deep' : 'standard';
+      setThinkingMode(mode);
+    });
+  }
+
+  historyButton?.addEventListener('click', () => {
+    if (historyOpen) closeHistoryView();
+    else void openHistoryView();
+  });
+
+  historyClose?.addEventListener('click', () => closeHistoryView());
+
+  historyNew?.addEventListener('click', startNewConversation);
+
+  historyClear?.addEventListener('click', () => {
+    void clearAllHistory();
+  });
+
+  historySearch?.addEventListener('input', () => {
+    historyFilter = historySearch.value;
+    renderHistoryList();
+  });
+
+  historyList?.addEventListener('click', (event: MouseEvent) => {
+    const target = event.target;
+    if (!(target instanceof Element)) return;
+    const deleteButton = target.closest<HTMLButtonElement>('[data-history-delete]');
+    if (deleteButton !== null) {
+      const id = deleteButton.dataset.historyDelete;
+      if (id !== undefined) void deleteHistorySession(id);
+      return;
+    }
+    const openButton = target.closest<HTMLButtonElement>('[data-history-open]');
+    if (openButton !== null) {
+      const id = openButton.dataset.historyOpen;
+      if (id !== undefined) void restoreHistorySession(id);
+    }
+  });
+
   selectionButton?.addEventListener('click', useCurrentSelection);
 
   selectionClear?.addEventListener('click', clearSelectedContext);
@@ -830,11 +1278,17 @@ export function createAiChat(options: AiChatOptions): AiChatController {
     if (!isOpen() || !panel.isConnected) return;
     if (document.querySelector('dialog[open]') !== null) return;
     event.preventDefault();
+    if (historyOpen) {
+      closeHistoryView();
+      return;
+    }
     close();
   });
 
   updateDocumentName();
   updateSelectionUi();
+  updateThinkingUi();
+  historyButton?.setAttribute('aria-expanded', String(historyOpen));
   updateSendButton();
   updateClearButton();
   syncEmptyState();
