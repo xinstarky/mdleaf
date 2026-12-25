@@ -822,6 +822,28 @@ test('各主题为代码区域提供独立且可读的语法配色', async ({ pa
       const darker = Math.min(luminance(foreground), luminance(background));
       return (lighter + 0.05) / (darker + 0.05);
     };
+    const lab = (color: string): [number, number, number] => {
+      const [red = 0, green = 0, blue = 0] = (color.match(/[\d.]+/gu) ?? [])
+        .slice(0, 3)
+        .map((value) => {
+          const channel = Number(value) / 255;
+          return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+        });
+      const x = (red * 0.4124564 + green * 0.3575761 + blue * 0.1804375) / 0.95047;
+      const y = red * 0.2126729 + green * 0.7151522 + blue * 0.072175;
+      const z = (red * 0.0193339 + green * 0.119192 + blue * 0.9503041) / 1.08883;
+      const transform = (value: number): number =>
+        value > 0.008856 ? value ** (1 / 3) : 7.787 * value + 16 / 116;
+      const fx = transform(x);
+      const fy = transform(y);
+      const fz = transform(z);
+      return [116 * fy - 16, 500 * (fx - fy), 200 * (fy - fz)];
+    };
+    const colorDifference = (left: string, right: string): number => {
+      const [leftL, leftA, leftB] = lab(left);
+      const [rightL, rightA, rightB] = lab(right);
+      return Math.hypot(leftL - rightL, leftA - rightA, leftB - rightB);
+    };
 
     try {
       return definitions.map(({ palette, tone }) => {
@@ -843,9 +865,14 @@ test('各主题为代码区域提供独立且可读的语法配色', async ({ pa
           return getComputedStyle(token).color;
         });
         const inlineStyle = getComputedStyle(inlineCode);
+        const differences = colors.flatMap((color, index) =>
+          colors.slice(index + 1).map((other) => colorDifference(color, other)),
+        );
         return {
           palette,
+          tone,
           colors,
+          minimumDifference: Math.min(...differences),
           minimumContrast: Math.min(
             ...colors.map((color) => contrast(color, background)),
             contrast(inlineStyle.color, inlineStyle.backgroundColor),
@@ -863,6 +890,12 @@ test('各主题为代码区域提供独立且可读的语法配色', async ({ pa
   expect(new Set(signatures).size).toBe(themes.length);
   for (const report of reports) {
     expect(new Set(report.colors).size, `${report.palette} 语法色层次不足`).toBe(5);
+    if (report.tone === 'light') {
+      expect(
+        report.minimumDifference,
+        `${report.palette} 语法色彼此过于相似`,
+      ).toBeGreaterThanOrEqual(35);
+    }
     expect(report.minimumContrast, `${report.palette} 代码文字对比度不足`).toBeGreaterThanOrEqual(
       4.5,
     );

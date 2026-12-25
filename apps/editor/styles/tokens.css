@@ -46,11 +46,11 @@
   --find-match: color-mix(in srgb, var(--accent) 22%, transparent);
   --find-selected: var(--accent);
   --code-bg: #f5f3ef;
-  --syntax-code: #995133;
-  --syntax-keyword: #6a5582;
-  --syntax-string: #386b53;
-  --syntax-number: #8c601f;
-  --syntax-title: #2f638a;
+  --syntax-code: #b93148;
+  --syntax-keyword: #933db8;
+  --syntax-string: #217343;
+  --syntax-number: #7b640a;
+  --syntax-title: #1e6d94;
   --ui: "Segoe UI Variable Text", "Segoe UI", ui-sans-serif, system-ui, -apple-system,
     "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans SC", sans-serif;
   --mono: "Cascadia Code", ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", monospace;
@@ -156,11 +156,11 @@
   --preview-bg: #fffdf9;
   --sidebar-bg: #f6f1e8;
   --code-bg: #f2ebdf;
-  --syntax-code: #8a4f24;
-  --syntax-keyword: #6b4b7d;
-  --syntax-string: #4f6b39;
-  --syntax-number: #945b0c;
-  --syntax-title: #345b6e;
+  --syntax-code: #ae3a29;
+  --syntax-keyword: #973b97;
+  --syntax-string: #237030;
+  --syntax-number: #716009;
+  --syntax-title: #216697;
 }
 
 /* ---- 青竹：低饱和草木绿，安静清爽 ---- */
@@ -180,11 +180,11 @@
   --preview-bg: #fdfefb;
   --sidebar-bg: #f4f7f0;
   --code-bg: #edf3e8;
-  --syntax-code: #7c5235;
-  --syntax-keyword: #5f5885;
-  --syntax-string: #2f6846;
-  --syntax-number: #7d5c18;
-  --syntax-title: #2f626b;
+  --syntax-code: #b3325d;
+  --syntax-keyword: #7e46be;
+  --syntax-string: #21733a;
+  --syntax-number: #7d610c;
+  --syntax-title: #1a6d89;
 }
 
 /* ---- 深海：深蓝夜幕，冷静专注 ---- */
@@ -254,11 +254,11 @@
   --preview-bg: #fffcfc;
   --sidebar-bg: #f8f1f2;
   --code-bg: #f5ebeb;
-  --syntax-code: #985044;
-  --syntax-keyword: #8c3f7f;
-  --syntax-string: #356b5a;
-  --syntax-number: #955b12;
-  --syntax-title: #5f5d99;
+  --syntax-code: #b42d43;
+  --syntax-keyword: #9f3896;
+  --syntax-string: #256f4a;
+  --syntax-number: #745f0b;
+  --syntax-title: #3560b6;
 }
 
 /* ---- 海盐：清爽冷蓝，通透安静 ---- */
@@ -278,11 +278,11 @@
   --preview-bg: #fcfefe;
   --sidebar-bg: #f3f7f9;
   --code-bg: #eaf2f6;
-  --syntax-code: #365f83;
-  --syntax-keyword: #5b4f94;
-  --syntax-string: #2e6c62;
-  --syntax-number: #86621f;
-  --syntax-title: #87507f;
+  --syntax-code: #be2d39;
+  --syntax-keyword: #8b3dc2;
+  --syntax-string: #217355;
+  --syntax-number: #7f620a;
+  --syntax-title: #1e699f;
 }
 
 /* ---- 暮紫：深紫夜幕，柔和神秘 ---- */
