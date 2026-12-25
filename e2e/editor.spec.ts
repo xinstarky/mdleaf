@@ -865,7 +865,7 @@ test('编辑表格对话框支持增删行列并写回源码', async ({ page }) 
   await expect(editor).not.toContainText('苹果');
 });
 
-test('各主题为代码区域提供独立且可读的语法配色', async ({ page }) => {
+test('各主题拥有独立强调色、主题缩略图和可读的语法配色', async ({ page }) => {
   const themes = [
     { palette: 'light', tone: 'light' },
     { palette: 'dark', tone: 'dark' },
@@ -896,6 +896,8 @@ test('各主题为代码区域提供独立且可读的语法配色', async ({ pa
         </code></pre>
       </div>
       <p><code data-inline-code>inline</code></p>
+      <button data-accent-button data-accent-probe>操作</button>
+      <a data-accent-link data-accent-probe href="#">链接</a>
     `;
     document.body.append(sample);
 
@@ -942,7 +944,18 @@ test('各主题为代码区域提供独立且可读的语法配色', async ({ pa
         root.dataset.palette = palette;
         const block = sample.querySelector('.code-block');
         const inlineCode = sample.querySelector('[data-inline-code]');
-        if (block === null || inlineCode === null) throw new Error('缺少代码配色样例');
+        const accentButton = sample.querySelector<HTMLElement>('[data-accent-button]');
+        const accentLink = sample.querySelector<HTMLElement>('[data-accent-link]');
+        if (block === null || inlineCode === null || accentButton === null || accentLink === null) {
+          throw new Error('缺少主题配色样例');
+        }
+        accentButton.style.backgroundColor = 'var(--accent)';
+        accentButton.style.color = 'var(--accent-fg)';
+        accentLink.style.backgroundColor = 'var(--surface)';
+        accentLink.style.color = 'var(--accent)';
+        const themeChoice = document.createElement('div');
+        themeChoice.dataset.themeChoice = palette;
+        document.body.append(themeChoice);
         const background = getComputedStyle(block).backgroundColor;
         const colors = [
           '.hljs-built_in',
@@ -956,14 +969,25 @@ test('各主题为代码区域提供独立且可读的语法配色', async ({ pa
           return getComputedStyle(token).color;
         });
         const inlineStyle = getComputedStyle(inlineCode);
+        const buttonStyle = getComputedStyle(accentButton);
+        const linkStyle = getComputedStyle(accentLink);
+        const accent = linkStyle.color;
+        const paletteAccent = getComputedStyle(root).getPropertyValue('--accent').trim();
+        const swatchAccent = getComputedStyle(themeChoice).getPropertyValue('--tp-accent').trim();
+        themeChoice.remove();
         const differences = colors.flatMap((color, index) =>
           colors.slice(index + 1).map((other) => colorDifference(color, other)),
         );
         return {
           palette,
           tone,
+          accent,
+          paletteAccent,
+          swatchAccent,
           colors,
           minimumDifference: Math.min(...differences),
+          accentButtonContrast: contrast(buttonStyle.color, buttonStyle.backgroundColor),
+          accentLinkContrast: contrast(linkStyle.color, linkStyle.backgroundColor),
           minimumContrast: Math.min(
             ...colors.map((color) => contrast(color, background)),
             contrast(inlineStyle.color, inlineStyle.backgroundColor),
@@ -978,8 +1002,22 @@ test('各主题为代码区域提供独立且可读的语法配色', async ({ pa
   }, themes);
 
   const signatures = reports.map((report) => report.colors.join('|'));
+  const accents = reports.map((report) => report.accent);
   expect(new Set(signatures).size).toBe(themes.length);
+  expect(new Set(accents).size, '多套主题仍在复用同一个强调色').toBe(themes.length);
   for (const report of reports) {
+    expect(report.paletteAccent, `${report.palette} 强调色值与计算样式不一致`).not.toBe('');
+    expect(report.swatchAccent, `${report.palette} 设置页主题缩略图未同步强调色`).toBe(
+      report.paletteAccent,
+    );
+    expect(
+      report.accentButtonContrast,
+      `${report.palette} 强调色按钮文字对比度不足`,
+    ).toBeGreaterThanOrEqual(4.5);
+    expect(
+      report.accentLinkContrast,
+      `${report.palette} 强调色链接对比度不足`,
+    ).toBeGreaterThanOrEqual(4.5);
     expect(new Set(report.colors).size, `${report.palette} 语法色层次不足`).toBe(5);
     if (report.tone === 'light') {
       expect(
