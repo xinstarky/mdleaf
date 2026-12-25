@@ -441,19 +441,20 @@
         </div>
         <textarea id="ai-chat-input" class="setting-input ai-chat-input" rows="2" placeholder="针对当前文档提问…" aria-label="输入问题"></textarea>
         <div class="ai-chat-actions">
-          <div class="ai-chat-reasoning-controls">
+          <div id="ai-chat-reasoning-controls" class="ai-chat-reasoning-controls">
             <button type="button" id="ai-chat-thinking-toggle" class="ai-chat-thinking-toggle" role="switch" aria-checked="false" title="开启后请求模型进行推理，响应可能更慢">
               <span data-icon="sparkles" data-icon-size="13" aria-hidden="true"></span>
               <span>思考</span>
               <span class="ai-chat-thinking-switch" aria-hidden="true"><span></span></span>
             </button>
             <label id="ai-chat-thinking-effort-wrap" class="ai-chat-thinking-effort-wrap" title="思考强度" hidden>
-              <span class="ai-chat-thinking-effort-label">强度</span>
+              <span id="ai-chat-thinking-effort-label" class="ai-chat-thinking-effort-label">强度</span>
               <select id="ai-chat-thinking-effort" class="ai-chat-thinking-effort" aria-label="思考强度">
-                <option value="low">轻量</option>
-                <option value="medium">均衡</option>
-                <option value="high">深入</option>
+                <option value="low">低</option>
+                <option value="medium">中</option>
+                <option value="high">高</option>
               </select>
+              <input id="ai-chat-thinking-budget" class="ai-chat-thinking-budget" type="number" min="100" step="100" placeholder="自动" aria-label="思考预算" hidden />
             </label>
           </div>
           <span id="ai-chat-hint" class="ai-chat-hint">Enter 发送 · Shift+Enter 换行</span>

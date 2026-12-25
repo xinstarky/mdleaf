@@ -2,6 +2,27 @@
 
 本项目的显著变更都记录在这里，版本号遵循语义化版本规范。
 
+## 1.0.32（2026-12-25）
+
+### 改进
+
+- 思考能力改为按“服务商 + 具体模型”解析，不再给所有模型统一展示轻量、均衡、深入或统一发送 `reasoning_effort`。
+- OpenAI 按 GPT-6 / GPT-5.5 / GPT-5.4 / GPT-5 / o 系列分别提供官方支持的强度与关闭能力；固定思考模型直接隐藏开关。
+- Kimi K3 使用始终思考的 `low / high / max`，K2.6 使用 `thinking.type` 开关，K2.7 Code 等固定思考模型隐藏无意义控件。
+- GLM-5.4 / 5.3 使用始终思考的 `low / high / max`，GLM-5.2 展示其完整官方等级，GLM-4.x / 5.1 使用思考开关。
+- DeepSeek 使用 `thinking.type` 加 `low / high / max`；Qwen 文本模型使用 `enable_thinking`，Qwen3.8 Omni 单独使用 `low / medium / xhigh`。
+- Gemini 按具体型号匹配官方 thinking levels；Gemini 3/4 隐藏关闭开关，Gemini 2.5 支持通过 `none` 关闭。
+- 硅基流动使用 `enable_thinking` 与 `thinking_budget`，界面改为显示可留空的思考预算，不再伪造三档强度。
+- 火山方舟、百度千帆、腾讯混元分别按官方映射提供对应档位，包括 `high / max`、`low / high / max`、`low / high / no_think` 等模型差异。
+- OpenRouter 打开面板时读取 `/models` 中的 `supported_efforts / default_effort / mandatory`；Ollama 读取 `/api/show` 中模型声明的思考取值。
+- 非思考模型隐藏整个思考区；模型不支持所选思考参数时继续自动回退，并针对当前模型隐藏失效控件。
+
+### 测试
+
+- 新增模型能力解析单测，覆盖 OpenAI、Kimi、GLM、DeepSeek、Qwen、Gemini、硅基流动、火山、千帆与腾讯的官方字段和档位差异。
+- 新增 OpenRouter `/models` 与 Ollama `/api/show` 动态发现测试。
+- 扩展 AI 问答交互测试，校验 Kimi K3 固定思考界面与硅基流动预算字段的实际发送。
+
 ## 1.0.31（2026-12-25）
 
 ### 改进

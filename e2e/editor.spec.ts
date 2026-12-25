@@ -66,11 +66,12 @@ test('服务商设置下方提供当前服务的快速官网链接', async ({ pa
 async function configureLocalAiService(
   page: Page,
   baseUrl = 'http://127.0.0.1:11434/v1',
+  model = 'test-model',
 ): Promise<void> {
   await page.locator('#settings-button').click();
   await page.locator('#settings-tab-translation').click();
   await page.locator('#translate-base-url').fill(baseUrl);
-  await page.locator('#translate-model').fill('test-model');
+  await page.locator('#translate-model').fill(model);
   await page.locator('#settings-dialog .sheet-foot button[type="submit"]').click();
   await expect(page.locator('#settings-dialog')).toBeHidden();
 }
@@ -159,7 +160,7 @@ test('AI 问答支持深度思考，并在本机历史中搜索和恢复对话',
       }),
     });
   });
-  await configureLocalAiService(page, 'http://127.0.0.1:4173/v1');
+  await configureLocalAiService(page, 'http://127.0.0.1:4173/v1', 'gpt-5.5');
   await page.locator('#ai-chat-toggle').click();
   const thinkingToggle = page.locator('#ai-chat-thinking-toggle');
   await thinkingToggle.click();

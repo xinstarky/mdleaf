@@ -5,7 +5,7 @@ import { type AiChatOptions, createAiChat } from '../../src/ai/ai-chat.js';
 import { listAiChatSessions } from '../../src/ai/ai-chat-history.js';
 import {
   type ChatMessage,
-  type ReasoningEffort,
+  type ChatReasoningOptions,
   TranslationError,
 } from '../../src/translation/translation.js';
 
@@ -135,8 +135,12 @@ function setup(
   const thinkingEffortSelect = document.createElement('select');
   thinkingEffortSelect.id = 'ai-chat-thinking-effort';
   thinkingEffortSelect.innerHTML =
-    '<option value="low">轻量</option><option value="medium">均衡</option><option value="high">深入</option>';
-  thinkingEffortWrap.append(thinkingEffortSelect);
+    '<option value="low">低</option><option value="medium">中</option><option value="high">高</option>';
+  const thinkingBudget = document.createElement('input');
+  thinkingBudget.id = 'ai-chat-thinking-budget';
+  thinkingBudget.type = 'number';
+  thinkingBudget.hidden = true;
+  thinkingEffortWrap.append(thinkingEffortSelect, thinkingBudget);
   panel.append(
     resizerEl,
     docNameEl,
@@ -176,7 +180,7 @@ function setup(
       _messages: ChatMessage[],
       _signal: AbortSignal,
       _onDelta: (delta: string) => void,
-      _reasoningEffort?: ReasoningEffort,
+      _reasoning?: ChatReasoningOptions,
     ) => '# 回答',
   );
   const renderAssistant = vi.fn((markdown: string, container: HTMLElement) => {
@@ -204,7 +208,7 @@ function setup(
     getSelectionText: () => selection,
     ensureReady: () => ready,
     getDocumentText: () => doc,
-    getConfig: () => ({ baseUrl: 'https://api.example.com/v1', apiKey: 'k', model: 'm' }),
+    getConfig: () => ({ baseUrl: 'https://api.example.com/v1', apiKey: 'k', model: 'gpt-5.5' }),
     renderAssistant,
     notify,
     ...restOverrides,
@@ -245,6 +249,7 @@ function setup(
     thinkingToggle,
     thinkingEffortWrap,
     thinkingEffortSelect,
+    thinkingBudget,
     docKey,
     emptyEl,
     suggestionsEl,
@@ -298,7 +303,9 @@ describe('ai-chat', () => {
     expect(userBubble?.textContent).toBe('文档讲了什么？');
     const markdownEl = ctx.messagesEl.querySelector('.ai-chat-markdown');
     expect(markdownEl).not.toBeNull();
-    expect(ctx.messagesEl.querySelector('.ai-chat-thinking')?.textContent).toContain('正在思考');
+    expect(ctx.messagesEl.querySelector('.ai-chat-thinking')?.textContent).toContain(
+      '正在生成回答',
+    );
 
     emit?.('第一段');
     expect(ctx.messagesEl.querySelector('.ai-chat-thinking')).toBeNull();
@@ -337,9 +344,9 @@ describe('ai-chat', () => {
   it('思考开关与强度独立持久化，并按所选强度发送请求与更新占位', async () => {
     const ctx = setup();
     const pending = deferred<string>();
-    let effort: ReasoningEffort | undefined;
-    ctx.stream.mockImplementationOnce((_messages, _signal, _onDelta, reasoningEffort) => {
-      effort = reasoningEffort;
+    let captured: ChatReasoningOptions | undefined;
+    ctx.stream.mockImplementationOnce((_messages, _signal, _onDelta, reasoning) => {
+      captured = reasoning;
       return pending.promise;
     });
 
@@ -364,7 +371,7 @@ describe('ai-chat', () => {
     );
     pending.resolve('深入回答');
     await sent;
-    expect(effort).toBe('high');
+    expect(captured?.fields.reasoning_effort).toBe('high');
 
     ctx.thinkingToggle.click();
     expect(ctx.thinkingToggle.getAttribute('aria-checked')).toBe('false');
@@ -373,7 +380,9 @@ describe('ai-chat', () => {
     ctx.stream.mockResolvedValueOnce('普通回答');
     ctx.inputEl.value = '普通问题';
     await ctx.controller.send();
-    expect(ctx.stream.mock.calls[1]?.[3]).toBeUndefined();
+    expect(
+      (ctx.stream.mock.calls[1]?.[3] as ChatReasoningOptions | undefined)?.fields.reasoning_effort,
+    ).toBe('none');
   });
 
   it('服务端拒绝思考参数时自动关闭思考并回退普通回答', async () => {
@@ -424,6 +433,47 @@ describe('ai-chat', () => {
     expect(ctx.thinkingToggle.getAttribute('aria-checked')).toBe('true');
     expect(ctx.thinkingEffortWrap.hidden).toBe(false);
     expect(ctx.thinkingEffortSelect.value).toBe('low');
+  });
+
+  it('按模型能力隐藏固定思考开关，并展示 Kimi K3 官方档位', () => {
+    const ctx = setup({
+      getConfig: () => ({
+        baseUrl: 'https://api.moonshot.cn/v1',
+        apiKey: 'k',
+        model: 'kimi-k3.1-pro',
+      }),
+    });
+    expect(ctx.thinkingToggle.hidden).toBe(true);
+    expect(ctx.thinkingEffortWrap.hidden).toBe(false);
+    expect(ctx.thinkingEffortSelect.value).toBe('max');
+    expect([...ctx.thinkingEffortSelect.options].map((option) => option.value)).toEqual([
+      'low',
+      'high',
+      'max',
+    ]);
+  });
+
+  it('硅基流动模型显示官方思考预算，并发送 enable_thinking 与 thinking_budget', async () => {
+    const ctx = setup({
+      getConfig: () => ({
+        baseUrl: 'https://api.siliconflow.cn/v1',
+        apiKey: 'k',
+        model: 'Pro/deepseek-ai/DeepSeek-V3.2',
+      }),
+    });
+    expect(ctx.thinkingToggle.hidden).toBe(false);
+    expect(ctx.thinkingBudget.hidden).toBe(true);
+    ctx.thinkingToggle.click();
+    expect(ctx.thinkingBudget.hidden).toBe(false);
+    ctx.thinkingBudget.value = '4096';
+    ctx.thinkingBudget.dispatchEvent(new Event('change'));
+    ctx.inputEl.value = '使用思考预算';
+    await ctx.controller.send();
+    const reasoning = ctx.stream.mock.calls[0]?.[3] as ChatReasoningOptions | undefined;
+    expect(reasoning?.fields).toEqual({
+      enable_thinking: true,
+      thinking_budget: 4096,
+    });
   });
 
   it('引用选区后只把选区加入上下文，移除引用后恢复全文', async () => {
@@ -862,7 +912,7 @@ describe('ai-chat', () => {
     expect(ctx.sendButton.disabled).toBe(false);
   });
 
-  it('等待首个 token 时显示思考占位，完成后提供复制按钮', async () => {
+  it('等待首个 token 时显示生成占位，完成后提供复制按钮', async () => {
     const ctx = setup();
     const pending = deferred<string>();
     let emit: ((delta: string) => void) | undefined;
@@ -875,7 +925,7 @@ describe('ai-chat', () => {
 
     const thinking = ctx.messagesEl.querySelector('.ai-chat-thinking');
     expect(thinking).not.toBeNull();
-    expect(thinking?.textContent).toContain('正在思考');
+    expect(thinking?.textContent).toContain('正在生成回答');
     expect(ctx.messagesEl.querySelector('.ai-chat-markdown')?.hasAttribute('hidden')).toBe(true);
     expect(ctx.messagesEl.querySelector('.ai-chat-copy')).toBeNull();
 

@@ -760,7 +760,7 @@ describe('streamChatCompletion', () => {
         config,
         messages: [{ role: 'user', content: '分析一下' }],
         temperature: 0.4,
-        reasoningEffort: 'medium',
+        reasoning: { fields: { reasoning_effort: 'medium' }, omitTemperature: true },
         fetchImpl,
         onDelta: (delta) => deltas.push(delta),
       }),

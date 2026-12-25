@@ -134,9 +134,12 @@ describe('i18n', () => {
     expect(t('针对选中的内容提问…')).toBe('Ask about the selected text…');
     expect(t('思考')).toBe('Think');
     expect(t('思考强度')).toBe('Thinking effort');
-    expect(t('轻量')).toBe('Light');
-    expect(t('均衡')).toBe('Balanced');
-    expect(t('深入')).toBe('Deep');
+    expect(t('极低')).toBe('Minimal');
+    expect(t('低')).toBe('Low');
+    expect(t('中')).toBe('Medium');
+    expect(t('高')).toBe('High');
+    expect(t('极高')).toBe('Extra high');
+    expect(t('最大')).toBe('Max');
     expect(t('历史对话')).toBe('Conversation history');
     expect(t('还没有对话记录')).toBe('No conversation history yet');
     expect(t('当前文档 · {count} 个对话 · 仅保存在本机', { count: 3 })).toBe(
@@ -218,7 +221,7 @@ describe('i18n', () => {
       [...document.querySelectorAll('#ai-chat-thinking-effort option')].map(
         (option) => option.textContent,
       ),
-    ).toEqual(['Light', 'Balanced', 'Deep']);
+    ).toEqual(['Low', 'Medium', 'High']);
     const suggestions = [...document.querySelectorAll('.ai-chat-suggestion')].map(
       (node) => node.textContent,
     );
