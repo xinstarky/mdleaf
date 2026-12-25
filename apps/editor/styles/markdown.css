@@ -37,7 +37,7 @@
 .markdown-body h1 {
   margin-top: 0.15em;
   padding-bottom: 0.34em;
-  border-bottom: 1px solid var(--line);
+  border-bottom: 1px solid var(--border-soft);
   font-size: 1.8em;
   letter-spacing: -0.016em;
 }
@@ -96,7 +96,7 @@
 .markdown-body a {
   color: var(--accent);
   text-decoration: none;
-  border-bottom: 1px solid color-mix(in srgb, var(--accent) 32%, transparent);
+  border-bottom: 1px solid var(--link-underline);
   transition: border-color 0.12s ease;
 }
 
@@ -134,7 +134,7 @@
 .markdown-body pre {
   margin: 1.35em 0;
   padding: 15px 17px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--border-soft);
   border-radius: 8px;
   background: var(--code-bg);
   overflow: auto;
@@ -152,7 +152,7 @@
 
 .code-block {
   margin: 1.35em 0;
-  border: 1px solid var(--line);
+  border: 1px solid var(--border-soft);
   border-radius: 8px;
   background: var(--code-bg);
   overflow: hidden;
@@ -164,19 +164,13 @@
   border-radius: 0;
 }
 
-/* 深色主题下给代码块补一道极轻的顶部高光，区分正文与代码层级 */
-[data-theme="dark"] .code-block,
-[data-theme="dark"] .markdown-body pre {
-  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--fg) 5%, transparent);
-}
-
 .code-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
   padding: 4px 7px 4px 14px;
-  border-bottom: 1px solid color-mix(in srgb, var(--line) 78%, transparent);
+  border-bottom: 1px solid var(--border-soft);
   background: transparent;
 }
 
@@ -218,17 +212,19 @@
 
 .markdown-body blockquote {
   margin: 1.3em 0;
-  padding: 0.1em 0 0.1em 1.1em;
-  border-left: 3px solid color-mix(in srgb, var(--accent) 38%, var(--line-strong));
+  padding: 0.55em 1em;
+  border: 0;
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--surface-2) 68%, transparent);
   color: var(--fg-muted);
 }
 
 .markdown-body blockquote > :first-child {
-  margin-top: 0.55em;
+  margin-top: 0.12em;
 }
 
 .markdown-body blockquote > :last-child {
-  margin-bottom: 0.55em;
+  margin-bottom: 0.12em;
 }
 
 .markdown-body ul,
@@ -251,7 +247,7 @@
   width: 15px;
   height: 15px;
   margin: 0 0.48em 0 -1.35em;
-  border: 1.5px solid var(--line-strong);
+  border: 1.5px solid var(--control-border);
   border-radius: 4px;
   background: transparent;
   vertical-align: -2px;
@@ -285,12 +281,16 @@
 
 .markdown-body li > input.task-checkbox {
   cursor: pointer;
-  transition: transform 0.12s ease, filter 0.12s ease;
+  transition: transform 0.12s ease, border-color 0.12s ease, background 0.12s ease;
 }
 
 .markdown-body li > input.task-checkbox:hover {
-  filter: brightness(1.08);
+  border-color: var(--accent);
   transform: scale(1.08);
+}
+
+.markdown-body li > input.task-checkbox:checked:hover {
+  background: var(--accent-hover);
 }
 
 .markdown-body li > input.task-checkbox:active {
@@ -342,10 +342,9 @@
 .table-wrap {
   margin: 1.4em 0;
   overflow-x: auto;
-  border-top: 1px solid var(--line-strong);
-  border-bottom: 1px solid var(--line-strong);
-  border-radius: 0;
-  background: transparent;
+  border: 1px solid var(--border-soft);
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--surface-2) 58%, transparent);
 }
 
 .markdown-body table {
@@ -356,21 +355,21 @@
 
 .markdown-body th,
 .markdown-body td {
-  padding: 0.62em 0.9em;
+  padding: 0.68em 0.95em;
   border: 0;
-  border-bottom: 1px solid color-mix(in srgb, var(--line) 82%, transparent);
+  border-bottom: 1px solid var(--border-soft);
   text-align: left;
   vertical-align: top;
 }
 
 .markdown-body th:first-child,
 .markdown-body td:first-child {
-  padding-left: 0.2em;
+  padding-left: 1em;
 }
 
 .markdown-body th:last-child,
 .markdown-body td:last-child {
-  padding-right: 0.2em;
+  padding-right: 1em;
 }
 
 .markdown-body tr:last-child td {
@@ -378,8 +377,8 @@
 }
 
 .markdown-body th {
-  border-bottom-color: var(--line-strong);
-  background: transparent;
+  border-bottom-color: var(--line);
+  background: color-mix(in srgb, var(--surface-2) 78%, transparent);
   color: var(--fg);
   font-size: 0.92em;
   font-weight: 600;
@@ -389,10 +388,10 @@
 /* 容器提示块 */
 .admonition {
   margin: 1.3em 0;
-  padding: 0.7em 1.05em;
-  border-left: 3px solid var(--accent);
-  border-radius: 0 6px 6px 0;
-  background: color-mix(in srgb, var(--accent) 5%, transparent);
+  padding: 0.75em 1em;
+  border: 1px solid color-mix(in srgb, var(--accent) 24%, var(--line));
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--accent) 6%, var(--surface-2));
 }
 
 .admonition-title {
@@ -408,8 +407,8 @@
 }
 
 .admonition.tip {
-  border-color: var(--success);
-  background: color-mix(in srgb, var(--success) 8%, transparent);
+  border-color: color-mix(in srgb, var(--success) 28%, var(--line));
+  background: color-mix(in srgb, var(--success) 7%, var(--surface-2));
 }
 
 .admonition.tip .admonition-title {
@@ -417,8 +416,8 @@
 }
 
 .admonition.warning {
-  border-color: var(--warning);
-  background: color-mix(in srgb, var(--warning) 8%, transparent);
+  border-color: color-mix(in srgb, var(--warning) 30%, var(--line));
+  background: color-mix(in srgb, var(--warning) 7%, var(--surface-2));
 }
 
 .admonition.warning .admonition-title {
@@ -426,8 +425,8 @@
 }
 
 .admonition.danger {
-  border-color: var(--danger);
-  background: color-mix(in srgb, var(--danger) 8%, transparent);
+  border-color: color-mix(in srgb, var(--danger) 30%, var(--line));
+  background: color-mix(in srgb, var(--danger) 7%, var(--surface-2));
 }
 
 .admonition.danger .admonition-title {
@@ -543,9 +542,9 @@ pre.mermaid svg {
 .diagram-error {
   margin: 0.2em 0 1.2em;
   padding: 8px 11px;
-  border-left: 3px solid var(--danger);
-  border-radius: 0 6px 6px 0;
-  background: color-mix(in srgb, var(--danger) 8%, transparent);
+  border: 1px solid color-mix(in srgb, var(--danger) 30%, var(--line));
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--danger) 7%, var(--surface-2));
   color: var(--danger);
   font-size: 12px;
 }

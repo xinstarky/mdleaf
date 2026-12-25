@@ -1,6 +1,25 @@
 /* ============ 设计令牌 ============ */
 /* 方向：纸页与墨色。暖中性底色承担界面层次，低饱和松绿只用于交互焦点与强调。 */
 :root {
+  /* ---- Primitive：跨主题复用的墨色、纸色与状态色 ---- */
+  --green-950: #0f2117;
+  --green-900: #203f30;
+  --green-800: #2a5240;
+  --green-700: #35634c;
+  --green-650: #3c6851;
+  --green-350: #7fc9a5;
+  --green-300: #8bbfa3;
+  --green-200: #a0cfb5;
+  --green-50: #f6faf7;
+  --red-800: #96342d;
+  --red-700: #ad3f37;
+  --red-300: #e8948c;
+  --success-700: #337052;
+  --success-300: #86ca9f;
+  --amber-700: #865a14;
+  --amber-300: #d9b36d;
+
+  /* ---- Semantic：界面角色与主题色 ---- */
   color-scheme: light;
   --bg: #f0eee9;
   --surface: #fdfcfa;
@@ -8,22 +27,22 @@
   --surface-3: #ebe8e2;
   --fg: #232520;
   --fg-muted: #555952;
-  --fg-subtle: #6b6f67;
-  --line: #e3e0d9;
-  --line-strong: #c9c5bc;
-  --accent: #35634c;
-  --accent-hover: #2a5240;
-  --accent-fg: #fbfaf7;
-  --accent-soft: rgba(53, 99, 76, 0.1);
-  --danger: #ad3f37;
-  --success: #337052;
-  --warning: #946318;
+  --fg-subtle: #62665e;
+  --line: #dfdcd5;
+  --line-strong: #c6c2b9;
+  --accent: var(--green-700);
+  --accent-hover: var(--green-800);
+  --accent-fg: var(--green-50);
+  --accent-soft: color-mix(in srgb, var(--accent) 10%, transparent);
+  --danger: var(--red-700);
+  --success: var(--success-700);
+  --warning: var(--amber-700);
   --editor-bg: #fbfaf8;
   --preview-bg: #fffefc;
   --sidebar-bg: #f7f5f1;
-  --selection: rgba(53, 99, 76, 0.18);
+  --selection: color-mix(in srgb, var(--accent) 22%, transparent);
   --selection-fg: var(--fg);
-  --active-line: rgba(53, 99, 76, 0.04);
+  --active-line: color-mix(in srgb, var(--accent) 4.5%, transparent);
   --find-match: color-mix(in srgb, var(--accent) 22%, transparent);
   --find-selected: var(--accent);
   --code-bg: #f5f3ef;
@@ -34,9 +53,37 @@
   --ui: "Segoe UI Variable Text", "Segoe UI", ui-sans-serif, system-ui, -apple-system,
     "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans SC", sans-serif;
   --mono: "Cascadia Code", ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", monospace;
+
+  /* ---- Component：控件、浮层与交互状态 ---- */
+  --control-bg: var(--surface);
+  --control-bg-hover: var(--surface-2);
+  --control-bg-active: var(--surface-3);
+  --control-bg-selected: var(--accent-soft);
+  --control-border: color-mix(in srgb, var(--fg-muted) 60%, var(--line-strong));
+  --control-border-hover: var(--fg-muted);
+  --input-bg: color-mix(in srgb, var(--surface) 45%, var(--surface-2));
+  --input-bg-focus: var(--surface);
+  --popover-bg: var(--surface);
+  --border-soft: color-mix(in srgb, var(--line) 76%, transparent);
+  --focus-ring: var(--accent);
+  --link-underline: color-mix(in srgb, var(--accent) 38%, transparent);
+  --scrollbar-thumb: color-mix(in srgb, var(--fg-subtle) 38%, transparent);
+  --scrollbar-thumb-hover: color-mix(in srgb, var(--fg-muted) 68%, transparent);
+  --switch-track: var(--control-border);
+  --switch-knob: #ffffff;
+  --backdrop: rgba(18, 21, 17, 0.38);
+  --lightbox-backdrop: rgba(8, 10, 9, 0.86);
+  --overlay-fg: #ffffff;
+  --overlay-border: rgba(255, 255, 255, 0.26);
+  --overlay-control: rgba(0, 0, 0, 0.34);
+  --overlay-control-hover: rgba(0, 0, 0, 0.52);
+  --danger-solid: var(--red-700);
+  --danger-solid-hover: var(--red-800);
+  --on-danger: #ffffff;
   --shadow-sm: 0 1px 2px rgba(32, 34, 29, 0.05);
   --shadow-md: 0 6px 20px rgba(32, 34, 29, 0.09), 0 1px 2px rgba(32, 34, 29, 0.06);
-  --shadow-lg: 0 20px 48px rgba(26, 28, 24, 0.16), 0 2px 6px rgba(26, 28, 24, 0.07);
+  --shadow-lg: 0 18px 44px rgba(26, 28, 24, 0.15), 0 2px 6px rgba(26, 28, 24, 0.07);
+  --shadow-panel: -8px 0 28px rgba(20, 24, 20, 0.1);
   --editor-font-size: 14px;
   --editor-line-height: 1.72;
   --reading-width: 42rem;
@@ -59,96 +106,73 @@
   --surface-3: #2a302b;
   --fg: #e9ece6;
   --fg-muted: #aeb4ab;
-  --fg-subtle: #929990;
-  --line: #363d37;
-  --line-strong: #515b52;
-  --accent: #8bbfa3;
-  --accent-hover: #a0cfb5;
-  --accent-fg: #0f2117;
-  --accent-soft: rgba(139, 191, 163, 0.14);
-  --danger: #e8948c;
-  --success: #86ca9f;
-  --warning: #d9b36d;
+  --fg-subtle: #959c93;
+  --line: #343b35;
+  --line-strong: #4e584f;
+  --accent: var(--green-300);
+  --accent-hover: var(--green-200);
+  --accent-fg: var(--green-950);
+  --accent-soft: color-mix(in srgb, var(--accent) 14%, transparent);
+  --danger: var(--red-300);
+  --success: var(--success-300);
+  --warning: var(--amber-300);
   --editor-bg: #141815;
-  --preview-bg: #1a1e1a;
+  --preview-bg: #191d19;
   --sidebar-bg: #121613;
-  --selection: rgba(139, 191, 163, 0.28);
-  --selection-fg: #f3f7f3;
-  --active-line: rgba(139, 191, 163, 0.06);
+  --selection: color-mix(in srgb, var(--accent) 30%, transparent);
+  --selection-fg: var(--fg);
+  --active-line: color-mix(in srgb, var(--accent) 6%, transparent);
+  --find-match: color-mix(in srgb, var(--accent) 26%, transparent);
+  --find-selected: var(--accent);
   --code-bg: #0f1310;
   --syntax-code: #e2a680;
   --syntax-keyword: #c7a0ba;
   --syntax-string: #96c6aa;
   --syntax-number: #d9b46f;
+  --switch-knob: #eff4ef;
+  --backdrop: rgba(3, 5, 4, 0.6);
   --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.3);
   --shadow-md: 0 10px 28px rgba(0, 0, 0, 0.38), 0 1px 2px rgba(0, 0, 0, 0.28);
-  --shadow-lg: 0 26px 64px rgba(0, 0, 0, 0.55), 0 2px 6px rgba(0, 0, 0, 0.34);
+  --shadow-lg: 0 22px 56px rgba(0, 0, 0, 0.52), 0 2px 6px rgba(0, 0, 0, 0.34);
+  --shadow-panel: -8px 0 28px rgba(0, 0, 0, 0.34);
 }
 
 /* ---- 暖纸：米白纸感，适合长时间阅读 ---- */
 [data-palette="paper"] {
   --bg: #f4efe6;
   --surface: #fdfbf7;
-  --surface-2: #f1eadf;
-  --surface-3: #e7ddcd;
+  --surface-2: #f0e9dd;
+  --surface-3: #e6dccb;
   --fg: #342e26;
-  --fg-muted: #62584b;
-  --fg-subtle: #746858;
-  --line: #e5dbcc;
-  --line-strong: #cfc1ad;
-  --accent: #96501b;
-  --accent-hover: #7f4314;
-  --accent-fg: #ffffff;
-  --accent-soft: rgba(150, 80, 27, 0.1);
-  --danger: #b3261e;
-  --success: #2f6b46;
-  --warning: #96630a;
+  --fg-muted: #5f5548;
+  --fg-subtle: #706353;
+  --line: #e2d8c8;
+  --line-strong: #cbbda8;
+  --accent: var(--green-700);
+  --accent-hover: var(--green-800);
   --editor-bg: #f9f4ec;
   --preview-bg: #fffdf9;
   --sidebar-bg: #f6f1e8;
-  --selection: rgba(150, 80, 27, 0.17);
-  --active-line: rgba(150, 80, 27, 0.045);
   --code-bg: #f2ebdf;
-  --syntax-code: #95411f;
-  --syntax-keyword: #75599f;
-  --syntax-string: #2f6b46;
-  --syntax-number: #9a530f;
-  --shadow-sm: 0 1px 2px rgba(74, 59, 40, 0.07);
-  --shadow-md: 0 6px 20px rgba(74, 59, 40, 0.1), 0 1px 2px rgba(74, 59, 40, 0.06);
-  --shadow-lg: 0 22px 52px rgba(74, 59, 40, 0.18), 0 2px 6px rgba(74, 59, 40, 0.08);
 }
 
 /* ---- 青竹：低饱和草木绿，安静清爽 ---- */
 [data-palette="sage"] {
   --bg: #edf1ea;
   --surface: #fcfdfa;
-  --surface-2: #e9eee4;
-  --surface-3: #dce4d6;
+  --surface-2: #e8ede3;
+  --surface-3: #dae2d4;
   --fg: #28322a;
-  --fg-muted: #505e53;
-  --fg-subtle: #5f6d61;
-  --line: #dde5d9;
-  --line-strong: #c6d2c0;
-  --accent: #3c664e;
-  --accent-hover: #315540;
-  --accent-fg: #ffffff;
-  --accent-soft: rgba(60, 102, 78, 0.11);
-  --danger: #b3362c;
-  --success: #2f6b46;
-  --warning: #8a5f0a;
+  --fg-muted: #4d5b50;
+  --fg-subtle: #5c695e;
+  --line: #d9e2d5;
+  --line-strong: #c2cebc;
+  --accent: var(--green-650);
+  --accent-hover: var(--green-800);
   --editor-bg: #f5f8f2;
   --preview-bg: #fdfefb;
   --sidebar-bg: #f4f7f0;
-  --selection: rgba(60, 102, 78, 0.18);
-  --active-line: rgba(60, 102, 78, 0.045);
   --code-bg: #edf3e8;
-  --syntax-code: #95411f;
-  --syntax-keyword: #67589f;
-  --syntax-string: #2f6b46;
-  --syntax-number: #92590f;
-  --shadow-sm: 0 1px 2px rgba(41, 58, 45, 0.07);
-  --shadow-md: 0 6px 20px rgba(41, 58, 45, 0.1), 0 1px 2px rgba(41, 58, 45, 0.06);
-  --shadow-lg: 0 22px 52px rgba(41, 58, 45, 0.18), 0 2px 6px rgba(41, 58, 45, 0.08);
 }
 
 /* ---- 深海：深蓝夜幕，冷静专注 ---- */
@@ -160,29 +184,15 @@
   --fg: #e8eef7;
   --fg-muted: #aab8cc;
   --fg-subtle: #8c9db5;
-  --line: #2e425e;
-  --line-strong: #435c7d;
-  --accent: #8bb6f2;
-  --accent-hover: #a3c7fa;
-  --accent-fg: #07101d;
-  --accent-soft: rgba(139, 182, 242, 0.15);
-  --danger: #ec8a93;
-  --success: #76cd99;
-  --warning: #eac06b;
+  --line: #2a3d57;
+  --line-strong: #405978;
+  --accent: var(--green-300);
+  --accent-hover: var(--green-200);
+  --accent-fg: var(--green-950);
   --editor-bg: #0d1626;
   --preview-bg: #101928;
   --sidebar-bg: #0c1422;
-  --selection: rgba(139, 182, 242, 0.32);
-  --selection-fg: #f6f9fe;
-  --active-line: rgba(139, 182, 242, 0.07);
   --code-bg: #09111f;
-  --syntax-code: #f1c381;
-  --syntax-keyword: #c3a8f5;
-  --syntax-string: #88d5ac;
-  --syntax-number: #ecad76;
-  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.36);
-  --shadow-md: 0 10px 28px rgba(0, 0, 0, 0.42), 0 1px 2px rgba(0, 0, 0, 0.28);
-  --shadow-lg: 0 26px 64px rgba(0, 0, 0, 0.56), 0 2px 6px rgba(0, 0, 0, 0.34);
 }
 
 /* ---- 咖啡：暖棕夜读，柔和护眼 ---- */
@@ -193,96 +203,54 @@
   --surface-3: #352c21;
   --fg: #f0e8dc;
   --fg-muted: #c4b5a3;
-  --fg-subtle: #a59786;
-  --line: #44372b;
+  --fg-subtle: #a99b89;
+  --line: #3e3328;
   --line-strong: #5f4d3c;
-  --accent: #dda461;
-  --accent-hover: #ecb97c;
-  --accent-fg: #1b130a;
-  --accent-soft: rgba(221, 164, 97, 0.17);
-  --danger: #ec938a;
-  --success: #9acb93;
-  --warning: #e3bc6c;
+  --accent: #a9c6a9;
+  --accent-hover: #bed6ba;
+  --accent-fg: #112016;
   --editor-bg: #18130f;
   --preview-bg: #1c1712;
   --sidebar-bg: #17130f;
-  --selection: rgba(221, 164, 97, 0.34);
-  --selection-fg: #fdf8f2;
-  --active-line: rgba(221, 164, 97, 0.07);
   --code-bg: #120d08;
-  --syntax-code: #f2b878;
-  --syntax-keyword: #dfa7c3;
-  --syntax-string: #abcf98;
-  --syntax-number: #e6b372;
-  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.34);
-  --shadow-md: 0 10px 28px rgba(0, 0, 0, 0.4), 0 1px 2px rgba(0, 0, 0, 0.28);
-  --shadow-lg: 0 26px 64px rgba(0, 0, 0, 0.54), 0 2px 6px rgba(0, 0, 0, 0.34);
 }
 
 /* ---- 樱花：柔粉暖调，轻盈柔和 ---- */
 [data-palette="sakura"] {
   --bg: #faf4f4;
   --surface: #fffbfb;
-  --surface-2: #f6ebec;
-  --surface-3: #eedfe1;
+  --surface-2: #f5eaeb;
+  --surface-3: #ecdde0;
   --fg: #392b2e;
-  --fg-muted: #6a575c;
-  --fg-subtle: #796469;
-  --line: #eadcde;
-  --line-strong: #dac4c8;
-  --accent: #ad4565;
-  --accent-hover: #963856;
-  --accent-fg: #ffffff;
-  --accent-soft: rgba(173, 69, 101, 0.1);
-  --danger: #b3261e;
-  --success: #2f6b46;
-  --warning: #96630a;
+  --fg-muted: #65545a;
+  --fg-subtle: #735f65;
+  --line: #e5d5d8;
+  --line-strong: #d4bec3;
+  --accent: var(--green-650);
+  --accent-hover: var(--green-800);
   --editor-bg: #fcf7f7;
   --preview-bg: #fffcfc;
   --sidebar-bg: #f8f1f2;
-  --selection: rgba(173, 69, 101, 0.17);
-  --active-line: rgba(173, 69, 101, 0.045);
-  --code-bg: #f6ecec;
-  --syntax-code: #95411f;
-  --syntax-keyword: #934078;
-  --syntax-string: #2f6b46;
-  --syntax-number: #9a530f;
-  --shadow-sm: 0 1px 2px rgba(74, 49, 54, 0.07);
-  --shadow-md: 0 6px 20px rgba(74, 49, 54, 0.1), 0 1px 2px rgba(74, 49, 54, 0.06);
-  --shadow-lg: 0 22px 52px rgba(74, 49, 54, 0.18), 0 2px 6px rgba(74, 49, 54, 0.08);
+  --code-bg: #f5ebeb;
 }
 
 /* ---- 海盐：清爽冷蓝，通透安静 ---- */
 [data-palette="mist"] {
   --bg: #eef3f6;
   --surface: #fcfdfe;
-  --surface-2: #e6eef3;
-  --surface-3: #d8e5ed;
+  --surface-2: #e5edf2;
+  --surface-3: #d7e3ec;
   --fg: #22303a;
-  --fg-muted: #4e5f6a;
-  --fg-subtle: #5a6c76;
-  --line: #dae5ec;
-  --line-strong: #c4d5df;
-  --accent: #176d8a;
-  --accent-hover: #125970;
-  --accent-fg: #ffffff;
-  --accent-soft: rgba(23, 109, 138, 0.11);
-  --danger: #b3362c;
-  --success: #2f6b46;
-  --warning: #8a5f0a;
+  --fg-muted: #485a66;
+  --fg-subtle: #576973;
+  --line: #d5e1e9;
+  --line-strong: #bfd0db;
+  --accent: var(--green-700);
+  --accent-hover: var(--green-800);
   --editor-bg: #f4f8fa;
   --preview-bg: #fcfefe;
   --sidebar-bg: #f3f7f9;
-  --selection: rgba(23, 109, 138, 0.17);
-  --active-line: rgba(23, 109, 138, 0.045);
   --code-bg: #eaf2f6;
-  --syntax-code: #95411f;
-  --syntax-keyword: #67589f;
-  --syntax-string: #2f6b46;
-  --syntax-number: #92590f;
-  --shadow-sm: 0 1px 2px rgba(35, 54, 64, 0.07);
-  --shadow-md: 0 6px 20px rgba(35, 54, 64, 0.1), 0 1px 2px rgba(35, 54, 64, 0.06);
-  --shadow-lg: 0 22px 52px rgba(35, 54, 64, 0.18), 0 2px 6px rgba(35, 54, 64, 0.08);
 }
 
 /* ---- 暮紫：深紫夜幕，柔和神秘 ---- */
@@ -293,30 +261,16 @@
   --surface-3: #2f2f44;
   --fg: #ece9f6;
   --fg-muted: #b3b0c8;
-  --fg-subtle: #9895b0;
-  --line: #3b3a55;
-  --line-strong: #555378;
-  --accent: #b8a6e8;
-  --accent-hover: #c9baf2;
-  --accent-fg: #141022;
-  --accent-soft: rgba(184, 166, 232, 0.16);
-  --danger: #ec929e;
-  --success: #86d09f;
-  --warning: #e7c582;
+  --fg-subtle: #9a97b1;
+  --line: #383750;
+  --line-strong: #535174;
+  --accent: #9ac3ac;
+  --accent-hover: #afd0bd;
+  --accent-fg: #102018;
   --editor-bg: #13131c;
   --preview-bg: #171721;
   --sidebar-bg: #14141d;
-  --selection: rgba(184, 166, 232, 0.32);
-  --selection-fg: #f9f7fe;
-  --active-line: rgba(184, 166, 232, 0.07);
   --code-bg: #0d0d15;
-  --syntax-code: #e8bcee;
-  --syntax-keyword: #c7aeee;
-  --syntax-string: #92e5b3;
-  --syntax-number: #f0ba88;
-  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.36);
-  --shadow-md: 0 10px 28px rgba(0, 0, 0, 0.42), 0 1px 2px rgba(0, 0, 0, 0.28);
-  --shadow-lg: 0 26px 64px rgba(0, 0, 0, 0.56), 0 2px 6px rgba(0, 0, 0, 0.34);
 }
 
 /* ---- 墨绿：静谧深林，沉静护眼 ---- */
@@ -327,35 +281,113 @@
   --surface-3: #25372f;
   --fg: #e6f1eb;
   --fg-muted: #a3b8ac;
-  --fg-subtle: #8fa89a;
-  --line: #2e463b;
-  --line-strong: #416151;
-  --accent: #7fc9a5;
+  --fg-subtle: #91aa9c;
+  --line: #2b4338;
+  --line-strong: #3d5d4e;
+  --accent: var(--green-350);
   --accent-hover: #95d6b6;
   --accent-fg: #062115;
-  --accent-soft: rgba(127, 201, 165, 0.15);
-  --danger: #ea8f8f;
-  --success: #82cfa3;
-  --warning: #e0bb7b;
   --editor-bg: #0f1713;
   --preview-bg: #121a16;
   --sidebar-bg: #101814;
-  --selection: rgba(127, 201, 165, 0.32);
-  --selection-fg: #f4fbf7;
-  --active-line: rgba(127, 201, 165, 0.065);
   --code-bg: #09100c;
-  --syntax-code: #f0cb8e;
-  --syntax-keyword: #a3d8ac;
-  --syntax-string: #abcf98;
-  --syntax-number: #e6b372;
-  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.36);
-  --shadow-md: 0 10px 28px rgba(0, 0, 0, 0.42), 0 1px 2px rgba(0, 0, 0, 0.28);
-  --shadow-lg: 0 26px 64px rgba(0, 0, 0, 0.56), 0 2px 6px rgba(0, 0, 0, 0.34);
+}
+
+/* ---- 设置页主题缩略图：与上方主题定义保持同源 ---- */
+[data-theme-choice="light"] {
+  --tp-bg: #f0eee9;
+  --tp-surface: #f5f3ef;
+  --tp-line: #dfdcd5;
+  --tp-fg: #232520;
+  --tp-accent: var(--green-700);
+}
+
+[data-theme-choice="system"] {
+  --tp-light-bg: #f0eee9;
+  --tp-light-line: #dfdcd5;
+  --tp-light-fg: #232520;
+  --tp-light-accent: var(--green-700);
+  --tp-dark-bg: #181c19;
+  --tp-dark-line: #343b35;
+  --tp-dark-fg: #e9ece6;
+  --tp-dark-accent: var(--green-300);
+}
+
+[data-theme-choice="dark"] {
+  --tp-bg: #0f1210;
+  --tp-surface: #202521;
+  --tp-line: #343b35;
+  --tp-fg: #e9ece6;
+  --tp-accent: var(--green-300);
+}
+
+[data-theme-choice="paper"] {
+  --tp-bg: #f4efe6;
+  --tp-surface: #f0e9dd;
+  --tp-line: #e2d8c8;
+  --tp-fg: #342e26;
+  --tp-accent: var(--green-700);
+}
+
+[data-theme-choice="sage"] {
+  --tp-bg: #edf1ea;
+  --tp-surface: #e8ede3;
+  --tp-line: #d9e2d5;
+  --tp-fg: #28322a;
+  --tp-accent: var(--green-650);
+}
+
+[data-theme-choice="midnight"] {
+  --tp-bg: #0a111d;
+  --tp-surface: #19263a;
+  --tp-line: #2a3d57;
+  --tp-fg: #e8eef7;
+  --tp-accent: var(--green-300);
+}
+
+[data-theme-choice="mocha"] {
+  --tp-bg: #15110d;
+  --tp-surface: #29221a;
+  --tp-line: #3e3328;
+  --tp-fg: #f0e8dc;
+  --tp-accent: #a9c6a9;
+}
+
+[data-theme-choice="sakura"] {
+  --tp-bg: #faf4f4;
+  --tp-surface: #f5eaeb;
+  --tp-line: #e5d5d8;
+  --tp-fg: #392b2e;
+  --tp-accent: var(--green-650);
+}
+
+[data-theme-choice="mist"] {
+  --tp-bg: #eef3f6;
+  --tp-surface: #e5edf2;
+  --tp-line: #d5e1e9;
+  --tp-fg: #22303a;
+  --tp-accent: var(--green-700);
+}
+
+[data-theme-choice="dusk"] {
+  --tp-bg: #101018;
+  --tp-surface: #232332;
+  --tp-line: #383750;
+  --tp-fg: #ece9f6;
+  --tp-accent: #9ac3ac;
+}
+
+[data-theme-choice="forest"] {
+  --tp-bg: #0c1310;
+  --tp-surface: #1b2923;
+  --tp-line: #2b4338;
+  --tp-fg: #e6f1eb;
+  --tp-accent: var(--green-350);
 }
 
 @media (prefers-contrast: more) {
   :root {
-    --line: #8b8f86;
+    --line: #898d84;
     --line-strong: #5d6159;
     --fg-muted: #3d403b;
     --fg-subtle: #3d403b;

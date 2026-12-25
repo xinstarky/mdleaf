@@ -31,8 +31,9 @@ describe('编辑器 DOM 契约', () => {
     const stylesheets = [...indexHtml.matchAll(/<link[^>]+href="(\.\/styles\/[^"]+\.css)"/gu)].map(
       (match) => match[1],
     );
-    expect(stylesheets.length).toBeGreaterThanOrEqual(12);
+    expect(stylesheets).toHaveLength(11);
     expect(stylesheets).toContain('./styles/print-presentation.css');
+    expect(stylesheets).not.toContain('./styles/tail.css');
     expect(indexHtml).not.toContain('./styles.css');
   });
 });

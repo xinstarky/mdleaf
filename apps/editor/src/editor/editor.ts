@@ -196,7 +196,7 @@ const editorTheme = EditorView.theme({
   '.cm-panels': {
     backgroundColor: 'var(--surface)',
     color: 'var(--fg)',
-    borderBottom: '1px solid var(--line)',
+    borderBottom: '1px solid var(--border-soft)',
   },
   '.cm-panel.cm-search': {
     padding: '8px 40px 8px 12px',
@@ -241,10 +241,10 @@ const editorTheme = EditorView.theme({
     width: 'auto',
     minWidth: '80px',
     margin: '0',
-    backgroundColor: 'var(--editor-bg)',
+    backgroundColor: 'var(--input-bg)',
     backgroundImage: 'none',
     boxShadow: 'none',
-    border: '1px solid var(--line-strong)',
+    border: '1px solid var(--control-border)',
     color: 'var(--fg)',
     borderRadius: '6px',
     padding: '4px 8px',
@@ -258,10 +258,11 @@ const editorTheme = EditorView.theme({
     { color: 'var(--fg-subtle)', opacity: '1' },
   '.cm-panel.cm-search input[name=search]:focus, .cm-panel.cm-search input[name=replace]:focus': {
     borderColor: 'var(--accent)',
+    backgroundColor: 'var(--input-bg-focus)',
     boxShadow: '0 0 0 2px var(--accent-soft)',
   },
   '.cm-panel.cm-search button': {
-    backgroundColor: 'var(--surface-2)',
+    backgroundColor: 'var(--control-bg)',
     backgroundImage: 'none',
     boxShadow: 'none',
     appearance: 'none',

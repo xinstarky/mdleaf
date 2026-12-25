@@ -2,7 +2,7 @@
 
 [中文](README.md) · English
 
-Current version: **v1.0.21** · See [CHANGELOG.md](CHANGELOG.md) for the changelog.
+Current version: **v1.0.22** · See [CHANGELOG.md](CHANGELOG.md) for the changelog.
 
 Mdleaf is a local-first Markdown toolchain, open source under the MIT License:
 
