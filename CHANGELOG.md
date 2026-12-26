@@ -2,6 +2,16 @@
 
 本项目的显著变更都记录在这里，版本号遵循语义化版本规范。
 
+## 1.0.43（2026-12-26）
+
+### 修复
+
+- `pnpm release:check --remote` 改用 `gh release download` 获取 GitHub Release 资产，兼容不支持 `gh api --output` 的 GitHub CLI 版本，确保跨平台 SHA-256、`SHA256SUMS.txt` 与本地 `mdleaf.exe` 的校验能够实际完成。
+
+### 测试
+
+- 类型检查、Lint、未使用检查、1581 项单元测试与 46 项端到端测试通过；Windows 1.0.43 便携版和 NSIS 安装包通过签名完整性校验、便携版启动冒烟与安装/启动/卸载冒烟。
+
 ## 1.0.42（2026-12-26）
 
 ### 改进

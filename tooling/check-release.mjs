@@ -11,9 +11,9 @@
 
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { basename, join } from 'node:path';
+import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
@@ -102,17 +102,8 @@ async function downloadGiteaAsset(url, token, destination) {
   writeFileSync(destination, Buffer.from(await response.arrayBuffer()));
 }
 
-function downloadGitHubAsset(repo, asset, destination) {
-  command('gh', [
-    'api',
-    '-H',
-    'Accept: application/octet-stream',
-    '-H',
-    'X-GitHub-Api-Version: 2022-11-28',
-    `/repos/${repo}/releases/assets/${asset.id}`,
-    '--output',
-    destination,
-  ]);
+function downloadGitHubAssets(repo, tag, destination) {
+  command('gh', ['release', 'download', tag, '--repo', repo, '--dir', destination, '--clobber']);
 }
 
 async function readGitHubRelease(repo, tag) {
@@ -196,20 +187,21 @@ async function verifyRemote(version) {
   const directory = mkdtempSync(join(tmpdir(), 'mdleaf-release-check-'));
   try {
     const hashes = { origin: new Map(), gitea: new Map() };
+    const originDirectory = join(directory, 'origin');
+    const giteaDirectory = join(directory, 'gitea');
+    mkdirSync(originDirectory);
+    mkdirSync(giteaDirectory);
+    try {
+      downloadGitHubAssets(githubRepo, tag, originDirectory);
+    } catch (error) {
+      failures.push(`下载 GitHub Release 资产失败：${error.message}`);
+    }
     for (const name of required) {
-      const githubAsset = githubByName.get(name);
-      if (githubAsset !== undefined) {
-        const path = join(directory, `origin-${basename(name)}`);
-        try {
-          downloadGitHubAsset(githubRepo, githubAsset, path);
-          hashes.origin.set(name, sha256File(path));
-        } catch (error) {
-          failures.push(`下载 GitHub ${name} 失败：${error.message}`);
-        }
-      }
+      const originPath = join(originDirectory, name);
+      if (existsSync(originPath)) hashes.origin.set(name, sha256File(originPath));
       const giteaAsset = giteaByName.get(name);
       if (giteaAsset !== undefined && typeof giteaAsset.downloadUrl === 'string') {
-        const path = join(directory, `gitea-${basename(name)}`);
+        const path = join(giteaDirectory, name);
         try {
           await downloadGiteaAsset(
             new URL(giteaAsset.downloadUrl, gitea.baseUrl).href,
@@ -232,7 +224,7 @@ async function verifyRemote(version) {
     }
 
     const checksumText = hashes.origin.has('SHA256SUMS.txt')
-      ? readFileSync(join(directory, 'origin-SHA256SUMS.txt'), 'utf8')
+      ? readFileSync(join(originDirectory, 'SHA256SUMS.txt'), 'utf8')
       : null;
     if (checksumText !== null) {
       const expected = parseChecksums(checksumText);
