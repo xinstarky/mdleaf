@@ -1,5 +1,5 @@
 import type { PrintSettings } from '../editor/print-settings.js';
-import type { KnowledgeEntry } from '../knowledge/knowledge.js';
+import { KNOWLEDGE_CONTRACT_VERSION, type KnowledgeEntry } from '../knowledge/knowledge.js';
 import { t } from '../shared/i18n.js';
 import { baseName } from '../shared/paths.js';
 
@@ -197,6 +197,7 @@ export async function desktopScanWorkspaceFiles(root: string): Promise<Workspace
 }
 
 export interface WorkspaceKnowledgeScan {
+  contractVersion: number;
   entries: KnowledgeEntry[];
   skippedLargeFiles: number;
   skippedUnreadableFiles: number;
@@ -209,6 +210,16 @@ export async function desktopWorkspaceKnowledge(root: string): Promise<Workspace
   const found = await call<unknown>('workspace_knowledge', { root });
   const resultRecord =
     typeof found === 'object' && found !== null ? (found as Record<string, unknown>) : {};
+  const contractVersion =
+    numberField(resultRecord, 'contractVersion') || numberField(resultRecord, 'contract_version');
+  if (contractVersion !== KNOWLEDGE_CONTRACT_VERSION) {
+    throw new Error(
+      t('知识解析契约版本不一致：前端 {frontend}，桌面端 {desktop}', {
+        frontend: KNOWLEDGE_CONTRACT_VERSION,
+        desktop: contractVersion,
+      }),
+    );
+  }
   const rawEntries = Array.isArray(resultRecord.entries) ? resultRecord.entries : [];
   const entries: KnowledgeEntry[] = [];
   for (const item of rawEntries) {
@@ -226,6 +237,7 @@ export async function desktopWorkspaceKnowledge(root: string): Promise<Workspace
     });
   }
   return {
+    contractVersion,
     entries,
     skippedLargeFiles:
       numberField(resultRecord, 'skippedLargeFiles') ||

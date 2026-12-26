@@ -55,6 +55,7 @@ describe('knowledge-flow', () => {
     await Promise.resolve();
     root = '/other';
     resolver.resolve?.({
+      contract_version: 1,
       entries: [{ path: '/workspace/a.md', title: 'A', tags: [], links: [] }],
       skipped_large_files: 0,
       skipped_unreadable_files: 0,
@@ -65,6 +66,7 @@ describe('knowledge-flow', () => {
 
     root = '/workspace';
     invoke.mockImplementation(async () => ({
+      contract_version: 1,
       entries: [{ path: '/workspace/a.md', title: 'A', tags: ['tag'], links: [] }],
       skipped_large_files: 0,
       skipped_unreadable_files: 0,
@@ -73,6 +75,26 @@ describe('knowledge-flow', () => {
     expect(flow.getRoot()).toBe('/workspace');
     expect(flow.getIndex()?.entries).toHaveLength(1);
     expect(setIndex).toHaveBeenLastCalledWith(flow.getIndex());
+  });
+
+  it('拒绝契约版本不一致的桌面知识索引', async () => {
+    const invoke = vi.fn(async () => ({
+      contract_version: 999,
+      entries: [{ path: '/workspace/a.md', title: 'A', tags: [], links: [] }],
+      skipped_large_files: 0,
+      skipped_unreadable_files: 0,
+    }));
+    (window as unknown as TauriGlobal).__TAURI__ = { core: { invoke } };
+    const setIndex = vi.fn();
+    const flow = createKnowledgeFlow({
+      getWorkspaceController: () => ({ root: () => '/workspace' }) as never,
+      getCurrentPath: () => null,
+      setKnowledgePanelIndex: setIndex,
+      openKnowledgeGraphDialog: vi.fn(),
+    });
+    await flow.refreshKnowledgeIndex();
+    expect(flow.getIndex()).toBeNull();
+    expect(setIndex).toHaveBeenLastCalledWith(null);
   });
 
   it('scheduleKnowledgeRefresh 延迟 400ms 刷新', async () => {

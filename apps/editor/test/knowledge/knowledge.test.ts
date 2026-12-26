@@ -1,13 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import knowledgeScanFixture from '../../../../tooling/test-utils/fixtures/knowledge-scan.json' with {
-  type: 'json',
-};
 import {
   collectDocumentTags,
   createKnowledgeIndex,
   type KnowledgeEntry,
   normalizeTag,
-  parseDocumentKnowledge,
   parseWikiLinks,
 } from '../../src/knowledge/knowledge.js';
 
@@ -88,18 +84,6 @@ describe('parseWikiLinks', () => {
 
   it('忽略空目标与空白', () => {
     expect(parseWikiLinks('[[]] [[ ]] [[#小节]] [[  |别名]]')).toEqual([]);
-  });
-});
-
-describe('shared knowledge conformance corpus', () => {
-  it('与桌面端 Rust 解析器遵守同一组标题、标签与双链规则', () => {
-    for (const testCase of knowledgeScanFixture.cases) {
-      expect(parseDocumentKnowledge(testCase.markdown, testCase.path), testCase.name).toEqual({
-        title: testCase.title,
-        tags: testCase.tags,
-        links: testCase.links,
-      });
-    }
   });
 });
 

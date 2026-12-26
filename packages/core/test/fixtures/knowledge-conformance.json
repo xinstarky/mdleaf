@@ -1,4 +1,5 @@
 {
+  "contractVersion": 1,
   "cases": [
     {
       "name": "frontmatter, heading and body metadata",
@@ -54,6 +55,70 @@
       "markdown": "`start\n# 不是标题\n[[隐藏]]` #正文\n",
       "title": "Code Heading",
       "tags": ["正文"],
+      "links": []
+    },
+    {
+      "name": "crlf frontmatter and body",
+      "path": "/workspace/crlf.md",
+      "markdown": "---\r\ntags: [one, two]\r\n---\r\n\r\n# 标题\r\n\r\n正文 #标签 [[链接]]\r\n",
+      "title": "标题",
+      "tags": ["one", "two", "标签"],
+      "links": ["链接"]
+    },
+    {
+      "name": "unclosed frontmatter remains body text",
+      "path": "/workspace/unclosed.md",
+      "markdown": "---\ntags: hidden\n# 可见标题\n正文 #real\n",
+      "title": "可见标题",
+      "tags": ["real"],
+      "links": []
+    },
+    {
+      "name": "frontmatter comments and unknown list fields",
+      "path": "/workspace/comments.md",
+      "markdown": "---\n# tags: hidden\nowner: test\ntag:\n  - one\n  - #two\nunknown:\n  - ignored\n---\n# 文档\n正文 #body\n",
+      "title": "文档",
+      "tags": ["one", "two", "body"],
+      "links": []
+    },
+    {
+      "name": "inline tag punctuation boundaries",
+      "path": "/workspace/tags.md",
+      "markdown": "正文 #tag-start/ #中文/路径-y， (#paren) #trailing--\n",
+      "title": "tags",
+      "tags": ["tag-start", "中文/路径-y", "paren", "trailing"],
+      "links": []
+    },
+    {
+      "name": "wiki link aliases and empty targets",
+      "path": "/workspace/links.md",
+      "markdown": "正文 [[target#section|alias]]、[[#only]]、[[  ]]、[[A| ]]、[[B#]]。\n",
+      "title": "links",
+      "tags": [],
+      "links": ["target", "A", "B"]
+    },
+    {
+      "name": "backtick in opening fence info is not a fence",
+      "path": "/workspace/fence-info.md",
+      "markdown": "```md`invalid\n# 标题\n#标签 [[链接]]\n",
+      "title": "标题",
+      "tags": ["标签"],
+      "links": ["链接"]
+    },
+    {
+      "name": "fallback title normalizes trailing separators",
+      "path": "C:\\docs\\Folder\\Trailing Name.md///",
+      "markdown": "正文。\n",
+      "title": "Trailing Name",
+      "tags": [],
+      "links": []
+    },
+    {
+      "name": "fallback title keeps slash root",
+      "path": "/",
+      "markdown": "",
+      "title": "/",
+      "tags": [],
       "links": []
     }
   ]

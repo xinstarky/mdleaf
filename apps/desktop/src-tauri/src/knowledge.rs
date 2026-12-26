@@ -8,6 +8,12 @@ use crate::workspace_fs::{
     authorized_workspace_root, collect_workspace_files_exhaustive, WorkspaceScanInfo,
 };
 
+/// 与 `@mdleaf/core` 的 `KNOWLEDGE_CONTRACT_VERSION` 保持一致。
+///
+/// TypeScript 端是规范实现；这里只作为工作区批量扫描的性能执行器。语义变更必须先
+/// 更新 `packages/core/test/fixtures/knowledge-conformance.json` 并递增契约版本。
+pub(crate) const KNOWLEDGE_CONTRACT_VERSION: u32 = 1;
+
 /// 工作区知识索引条目：标题、标签与双链目标。
 #[derive(Debug, serde::Serialize)]
 pub(crate) struct KnowledgeEntry {
@@ -19,6 +25,7 @@ pub(crate) struct KnowledgeEntry {
 
 #[derive(Debug, serde::Serialize)]
 pub(crate) struct WorkspaceKnowledgeResult {
+    pub(crate) contract_version: u32,
     pub(crate) entries: Vec<KnowledgeEntry>,
     pub(crate) skipped_large_files: usize,
     pub(crate) skipped_unreadable_files: usize,
@@ -240,11 +247,64 @@ pub(crate) fn knowledge_parse_heading(line: &str) -> Option<String> {
     }
 }
 
+fn knowledge_normalize_path(path: &str) -> String {
+    let mut slashes = path.replace('\\', "/");
+    let lower = slashes.to_ascii_lowercase();
+    if lower.starts_with("//?/unc/") {
+        slashes = format!("//{}", &slashes[8..]);
+    } else if slashes.starts_with("//?/") {
+        slashes = slashes[4..].to_string();
+    }
+    let unc = slashes.starts_with("//") && !slashes.starts_with("///");
+    let mut normalized = String::with_capacity(slashes.len() + 1);
+    let mut previous_slash = false;
+    for ch in slashes.chars() {
+        if ch == '/' {
+            if previous_slash {
+                continue;
+            }
+            previous_slash = true;
+        } else {
+            previous_slash = false;
+        }
+        normalized.push(ch);
+    }
+    if unc {
+        normalized.insert(0, '/');
+    }
+    if normalized.is_empty() {
+        return normalized;
+    }
+    let bytes = normalized.as_bytes();
+    if bytes.len() == 3 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' && bytes[2] == b'/' {
+        return normalized;
+    }
+    if normalized.len() > 1 && normalized.ends_with('/') {
+        while normalized.len() > 1 && normalized.ends_with('/') {
+            normalized.pop();
+        }
+    }
+    normalized
+}
+
+fn knowledge_base_name(path: &str) -> String {
+    let normalized = knowledge_normalize_path(path);
+    let name = normalized.rsplit('/').next().unwrap_or(&normalized);
+    if name.is_empty() || name == normalized {
+        path.to_string()
+    } else {
+        name.to_string()
+    }
+}
+
 pub(crate) fn knowledge_title_from_path(path: &str) -> String {
-    let name = path.rsplit(['/', '\\']).next().unwrap_or(path);
+    if path.trim().is_empty() {
+        return String::new();
+    }
+    let name = knowledge_base_name(path);
     match name.rsplit_once('.') {
         Some((stem, _extension)) if !stem.is_empty() => stem.to_string(),
-        _ => name.to_string(),
+        _ => name,
     }
 }
 
@@ -263,7 +323,7 @@ pub(crate) fn knowledge_dedup(items: Vec<String>) -> Vec<String> {
 pub(crate) fn parse_knowledge_entry(path: &str, contents: &str) -> KnowledgeEntry {
     let lines: Vec<&str> = contents
         .split('\n')
-        .map(|line| line.trim_end_matches('\r'))
+        .map(|line| line.strip_suffix('\r').unwrap_or(line))
         .collect();
     let frontmatter = knowledge_frontmatter_range(&lines);
     let body_start = frontmatter.map_or(0, |(_start, end)| end + 1);
@@ -372,6 +432,7 @@ pub(crate) fn workspace_knowledge(
     }
     entries.sort_by(|left, right| left.path.cmp(&right.path));
     Ok(WorkspaceKnowledgeResult {
+        contract_version: KNOWLEDGE_CONTRACT_VERSION,
         entries,
         skipped_large_files,
         skipped_unreadable_files,

@@ -94,3 +94,27 @@ describe('桌面端 CSP 约束', () => {
     expect(connectSrc).toEqual(["'self'"]);
   });
 });
+
+describe('文档知识解析契约', () => {
+  it('core、Rust 性能执行器与共享语料使用同一契约版本', () => {
+    const core = readText('packages/core/src/knowledge.ts');
+    const rust = readText('apps/desktop/src-tauri/src/knowledge.rs');
+    const fixture = JSON.parse(
+      readText('packages/core/test/fixtures/knowledge-conformance.json'),
+    ) as { contractVersion: number };
+    const coreVersion = /KNOWLEDGE_CONTRACT_VERSION: number = (\d+)/u.exec(core)?.[1];
+    const rustVersion = /KNOWLEDGE_CONTRACT_VERSION: u32 = (\d+)/u.exec(rust)?.[1];
+
+    expect(coreVersion).toBeDefined();
+    expect(rustVersion).toBe(coreVersion);
+    expect(fixture.contractVersion).toBe(Number(coreVersion));
+  });
+
+  it('编辑器复用 core 规范实现，不再保留第二套知识元数据解析器', () => {
+    const editorKnowledge = readText('apps/editor/src/knowledge/knowledge.ts');
+    expect(editorKnowledge).toContain("from '@mdleaf/core'");
+    expect(editorKnowledge).toContain('collectDocumentTags');
+    expect(editorKnowledge).not.toContain('INLINE_TAG_PATTERN');
+    expect(editorKnowledge).not.toContain('function parseFrontmatterTags');
+  });
+});

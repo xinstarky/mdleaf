@@ -22,6 +22,15 @@ export type { SourceEdit } from './incremental.js';
 // 链接/锚点编码工具：脚注等插件要生成 `#fn-…` 这类片段标识，
 // 必须与内核渲染 href 时同一套安全集，否则会出现两种转义风格（审计 A12）。
 export { encodeHref } from './inline/url.js';
+/* 知识元数据规范解析 */
+export {
+  collectDocumentTags,
+  KNOWLEDGE_CONTRACT_VERSION,
+  normalizeTag,
+  type ParsedDocumentKnowledge,
+  parseDocumentKnowledge,
+  parseWikiLinks,
+} from './knowledge.js';
 export type { MarkdownLintIssue, MarkdownLintRule, MarkdownLintSeverity } from './lint.js';
 export { lintMarkdown } from './lint.js';
 export { PRIORITY } from './plugin/priority.js';

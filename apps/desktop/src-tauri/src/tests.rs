@@ -2266,9 +2266,13 @@ fn parse_knowledge_entry_handles_comma_and_space_separated_tags() {
 #[test]
 fn knowledge_parser_matches_shared_frontend_corpus() {
     let fixture: serde_json::Value = serde_json::from_str(include_str!(
-        "../../../../tooling/test-utils/fixtures/knowledge-scan.json"
+        "../../../../packages/core/test/fixtures/knowledge-conformance.json"
     ))
     .unwrap();
+    assert_eq!(
+        fixture["contractVersion"].as_u64().unwrap() as u32,
+        KNOWLEDGE_CONTRACT_VERSION
+    );
     for case in fixture["cases"].as_array().unwrap() {
         let name = case["name"].as_str().unwrap();
         let entry = parse_knowledge_entry(

@@ -345,6 +345,8 @@ export const EN: Record<string, string> = {
     'Could not read previous bulk replacement recovery records: {error}',
   '上次批量替换的备份记录已损坏：{error}。可以放弃并清理这些备份。':
     'The previous bulk replacement journal is damaged: {error}. You can discard and clean up these backups.',
+  '知识解析契约版本不一致：前端 {frontend}，桌面端 {desktop}':
+    'Knowledge parser contract mismatch: frontend {frontend}, desktop {desktop}',
   '可视化编辑仅覆盖简单顶层字段；嵌套对象、多行字符串、锚点等复杂结构请在源码中编辑。':
     'Visual editing covers simple top-level fields only. Edit nested objects, multiline strings, anchors, and other complex structures in source.',
 
