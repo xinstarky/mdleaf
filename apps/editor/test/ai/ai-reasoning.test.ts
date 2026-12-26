@@ -162,6 +162,21 @@ describe('ai-reasoning profiles', () => {
       reasoning_effort: 'high',
     });
   });
+
+  it('已知服务商和自定来源的未知模型均回退为最小参数集', () => {
+    const openaiUnknown = resolveReasoningProfile(
+      config('https://api.openai.com/v1', 'future-unlisted-model'),
+    );
+    expect(openaiUnknown.key).toBe('openai-unsupported');
+    expect(openaiUnknown.control).toBe('none');
+    expect(buildReasoningRequest(openaiUnknown, { enabled: true, option: 'high' })).toBeUndefined();
+
+    const customUnknown = resolveReasoningProfile(
+      config('https://models.example.com/v1', 'custom-model'),
+    );
+    expect(customUnknown.key).toBe('custom-unsupported');
+    expect(buildReasoningRequest(customUnknown, { enabled: true, option: 'high' })).toBeUndefined();
+  });
 });
 
 describe('ai-reasoning discovery', () => {

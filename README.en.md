@@ -4,7 +4,7 @@
 
 [简体中文](README.md) · [English](README.en.md) · [Download latest](https://github.com/xinstarky/mdleaf/releases/latest) · [Report an issue](https://github.com/xinstarky/mdleaf/issues)
 
-Current version: **v1.0.50** · See [CHANGELOG.md](CHANGELOG.md) for release notes.
+Current version: **v1.0.51** · See [CHANGELOG.md](CHANGELOG.md) for release notes.
 
 Mdleaf brings a reliable Markdown compilation core, command-line tools, and an editor for everyday writing together in one repository. Without an account or cloud hosting, you can write, organize knowledge, translate, export, and publish locally.
 
