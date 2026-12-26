@@ -1171,6 +1171,8 @@ export const EN: Record<string, string> = {
     'Devices on the same LAN can open the address above in a browser to view the exported static site; the address stops working as soon as sharing is stopped.',
   '同一局域网内能访问本机的设备都可读取这些内容；连接使用未加密的 HTTP，请仅在可信网络中使用，并在完成后停止分享。停止后地址立即失效。':
     'Any device on the same local network that can reach this computer may read this content. The connection uses unencrypted HTTP, so use it only on trusted networks and stop sharing when finished. The address becomes invalid immediately after stopping.',
+  '只有持有下方完整链接的设备可以读取内容；链接包含仅在本次分享有效的随机访问令牌。连接仍未加密，请只分享给可信设备并在完成后停止；停止后链接立即失效。':
+    'Only devices with the complete link below can read the content; it contains a random access token valid for this share only. The connection is still unencrypted, so share it only with trusted devices and stop sharing when finished. The link becomes invalid immediately after stopping.',
   停止分享: 'Stop sharing',
   已复制分享地址: 'Share address copied',
   '启动局域网分享失败：{error}': 'Could not start LAN share: {error}',

@@ -14,6 +14,8 @@ use crate::workspace_search::*;
 use std::ffi::OsString;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicUsize;
+use std::sync::Arc;
 
 #[test]
 fn extensions_are_checked_case_insensitively() {
@@ -2274,6 +2276,76 @@ fn build_share_response_handles_methods_status_and_headers() {
     assert!(get_root_text.contains("Content-Security-Policy: default-src 'none';"));
 
     let _ = fs::remove_dir_all(&parent);
+}
+
+#[test]
+fn authenticated_share_requires_the_exact_session_token() {
+    let parent = temp_tree("share-auth");
+    let root = parent.join("site");
+    fs::create_dir_all(root.join("notes")).unwrap();
+    fs::write(root.join("index.html"), "<h1>private share</h1>").unwrap();
+    fs::write(root.join("notes/a.html"), "<p>nested</p>").unwrap();
+    let token = generate_share_access_token().unwrap();
+
+    let root_request = format!("GET /{token}/ HTTP/1.1\r\nHost: localhost\r\n\r\n");
+    let root_response = share_response_text(&build_authenticated_share_response(
+        &root,
+        &token,
+        root_request.as_bytes(),
+    ));
+    assert!(root_response.starts_with("HTTP/1.1 200 OK\r\n"));
+    assert!(root_response.ends_with("\r\n\r\n<h1>private share</h1>"));
+
+    let asset_request = format!("GET /{token}/notes/a.html?v=1 HTTP/1.1\r\n\r\n");
+    let asset_response = share_response_text(&build_authenticated_share_response(
+        &root,
+        &token,
+        asset_request.as_bytes(),
+    ));
+    assert!(asset_response.ends_with("\r\n\r\n<p>nested</p>"));
+
+    for request in [
+        "GET / HTTP/1.1\r\n\r\n".to_string(),
+        "GET /wrong-token/ HTTP/1.1\r\n\r\n".to_string(),
+        format!("GET /{token}x/ HTTP/1.1\r\n\r\n"),
+    ] {
+        let response = share_response_text(&build_authenticated_share_response(
+            &root,
+            &token,
+            request.as_bytes(),
+        ));
+        assert!(response.starts_with("HTTP/1.1 401 Unauthorized\r\n"));
+        assert!(!response.contains("private share"));
+    }
+    let redirect_request = format!("GET /{token} HTTP/1.1\r\n\r\n");
+    let redirect = share_response_text(&build_authenticated_share_response(
+        &root,
+        &token,
+        redirect_request.as_bytes(),
+    ));
+    assert!(redirect.starts_with("HTTP/1.1 308 Permanent Redirect\r\n"));
+    assert!(redirect.contains(&format!("Location: /{token}/\r\n")));
+
+    let _ = fs::remove_dir_all(&parent);
+}
+
+#[test]
+fn share_tokens_are_random_and_connection_slots_are_bounded() {
+    let first = generate_share_access_token().unwrap();
+    let second = generate_share_access_token().unwrap();
+    assert_eq!(first.len(), 43);
+    assert_ne!(first, second);
+    assert!(first
+        .chars()
+        .all(|ch| ch.is_ascii_alphanumeric() || ch == '-' || ch == '_'));
+
+    let active = Arc::new(AtomicUsize::new(0));
+    let permits: Vec<ShareConnectionPermit> = (0..SHARE_MAX_CONNECTIONS)
+        .map(|_| acquire_share_connection(&active).expect("应允许达到连接上限"))
+        .collect();
+    assert!(acquire_share_connection(&active).is_none());
+    drop(permits);
+    assert!(acquire_share_connection(&active).is_some());
 }
 
 #[test]

@@ -4,7 +4,7 @@
 
 [简体中文](README.md) · [English](README.en.md) · [下载最新版](https://github.com/xinstarky/mdleaf/releases/latest) · [问题反馈](https://github.com/xinstarky/mdleaf/issues)
 
-当前版本：**v1.0.37**　变更记录见 [CHANGELOG.md](CHANGELOG.md)。
+当前版本：**v1.0.38**　变更记录见 [CHANGELOG.md](CHANGELOG.md)。
 
 Mdleaf 将可靠的 Markdown 编译内核、命令行工具与日常写作编辑器整合在同一套仓库中。无需账号或云端托管，即可在本地完成写作、知识整理、翻译、导出与发布。
 
@@ -72,7 +72,7 @@ pnpm --filter @mdleaf/cli exec mdleaf check-links notes/*.md
 - 可导出独立 HTML、Word（DOCX）和 EPUB 3；HTML 提供默认、暖纸阅读、深色演示三种模板及目录、页眉页脚和纸张选项。
 - 应用内打印支持预览、指定打印机、静默打印或保存 PDF，并可设置纸张、方向、页边距、缩放、每张页数、页码范围、双面、份数、彩色/黑白、背景图形和页眉页脚。
 - 可按工作区批量导出 HTML/PDF；批量 PDF 由本机 Edge 或 Chrome 的无头模式生成。
-- 可将工作区发布为单目录静态站点，将双链转换为相对链接并内嵌本地图片，也可通过内置局域网服务分享。
+- 可将工作区发布为单目录静态站点，将双链转换为相对链接并内嵌本地图片，也可通过内置局域网服务分享；每次分享使用独立的临时访问令牌。
 - 演示模式按分隔线分页，没有分隔线时按 H1/H2 分页；朗读（TTS）使用本机 Web Speech API 读取选区或全文。
 
 ### 翻译与 AI

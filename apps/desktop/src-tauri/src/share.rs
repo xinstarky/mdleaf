@@ -2,15 +2,23 @@
 
 use std::fs;
 use std::io::{ErrorKind, Read, Write};
-use std::net::{TcpListener, UdpSocket};
+use std::net::{TcpListener, TcpStream, UdpSocket};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
+
+use base64::Engine as _;
 
 use crate::{comparable, create_private_temp_dir, too_broad, unique_temp_name, Grants};
 
 /* ---------------- 局域网静态分享 ---------------- */
+
+const SHARE_ACCESS_TOKEN_BYTES: usize = 32;
+pub(crate) const SHARE_MAX_CONNECTIONS: usize = 8;
+const SHARE_READ_TIMEOUT_MS: u64 = 750;
+const SHARE_REQUEST_TOTAL_MS: u64 = 2000;
+const SHARE_MAX_REQUEST_BYTES: usize = 16 * 1024;
 
 pub(crate) struct ShareState {
     stop: Arc<AtomicBool>,
@@ -18,6 +26,62 @@ pub(crate) struct ShareState {
 }
 
 pub(crate) struct ShareServer(pub(crate) Mutex<Option<ShareState>>);
+
+pub(crate) fn generate_share_access_token() -> Result<String, String> {
+    let mut bytes = [0u8; SHARE_ACCESS_TOKEN_BYTES];
+    getrandom::fill(&mut bytes).map_err(|error| format!("无法生成分享访问令牌：{error}"))?;
+    Ok(base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes))
+}
+
+fn constant_time_token_eq(candidate: &str, expected: &str) -> bool {
+    let candidate_bytes = candidate.as_bytes();
+    let expected_bytes = expected.as_bytes();
+    if candidate_bytes.len() != expected_bytes.len() {
+        return false;
+    }
+    candidate_bytes
+        .iter()
+        .zip(expected_bytes)
+        .fold(0u8, |difference, (left, right)| difference | (left ^ right))
+        == 0
+}
+
+fn authorized_share_target<'a>(target: &'a str, access_token: &str) -> Option<(&'a str, bool)> {
+    let path = target.split(['?', '#']).next().unwrap_or("");
+    let without_leading = path.strip_prefix('/')?;
+    let (candidate, suffix) = match without_leading.split_once('/') {
+        Some((candidate, suffix)) => (candidate, Some(suffix)),
+        None => (without_leading, None),
+    };
+    if !constant_time_token_eq(candidate, access_token) {
+        return None;
+    }
+    let Some(suffix) = suffix else {
+        return Some(("/", true));
+    };
+    Some((&path[path.len() - suffix.len() - 1..], false))
+}
+
+pub(crate) struct ShareConnectionPermit {
+    active: Arc<AtomicUsize>,
+}
+
+impl Drop for ShareConnectionPermit {
+    fn drop(&mut self) {
+        self.active.fetch_sub(1, Ordering::AcqRel);
+    }
+}
+
+pub(crate) fn acquire_share_connection(active: &Arc<AtomicUsize>) -> Option<ShareConnectionPermit> {
+    active
+        .fetch_update(Ordering::AcqRel, Ordering::Acquire, |current| {
+            (current < SHARE_MAX_CONNECTIONS).then_some(current + 1)
+        })
+        .ok()
+        .map(|_| ShareConnectionPermit {
+            active: Arc::clone(active),
+        })
+}
 
 pub(crate) fn share_mime_type(path: &Path) -> &'static str {
     let extension = path
@@ -125,7 +189,14 @@ pub(crate) fn share_response(
     response
 }
 
-pub(crate) fn build_share_response(root: &Path, request: &[u8]) -> Vec<u8> {
+fn share_directory_redirect(access_token: &str) -> Vec<u8> {
+    format!(
+        "HTTP/1.1 308 Permanent Redirect\r\nLocation: /{access_token}/\r\nContent-Length: 0\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nReferrer-Policy: no-referrer\r\nConnection: close\r\n\r\n"
+    )
+    .into_bytes()
+}
+
+fn build_share_response_impl(root: &Path, access_token: Option<&str>, request: &[u8]) -> Vec<u8> {
     let line_end = request
         .windows(2)
         .position(|window| window == b"\r\n")
@@ -152,7 +223,25 @@ pub(crate) fn build_share_response(root: &Path, request: &[u8]) -> Vec<u8> {
             include_body,
         );
     }
-    let file = match resolve_share_file(root, target) {
+    let (resolved_target, needs_directory_slash) = match access_token {
+        Some(expected) => match authorized_share_target(target, expected) {
+            Some(authorized) => authorized,
+            None => {
+                return share_response(
+                    401,
+                    "Unauthorized",
+                    "text/plain; charset=utf-8",
+                    b"Unauthorized",
+                    include_body,
+                );
+            }
+        },
+        None => (target, false),
+    };
+    if needs_directory_slash {
+        return share_directory_redirect(access_token.unwrap_or_default());
+    }
+    let file = match resolve_share_file(root, resolved_target) {
         Ok(path) => path,
         Err(status) => {
             let (reason, body): (&str, &[u8]) = match status {
@@ -181,6 +270,19 @@ pub(crate) fn build_share_response(root: &Path, request: &[u8]) -> Vec<u8> {
         }
     };
     share_response(200, "OK", share_mime_type(&file), &bytes, include_body)
+}
+
+#[cfg(test)]
+pub(crate) fn build_share_response(root: &Path, request: &[u8]) -> Vec<u8> {
+    build_share_response_impl(root, None, request)
+}
+
+pub(crate) fn build_authenticated_share_response(
+    root: &Path,
+    access_token: &str,
+    request: &[u8],
+) -> Vec<u8> {
+    build_share_response_impl(root, Some(access_token), request)
 }
 
 pub(crate) fn local_lan_ip() -> Option<String> {
@@ -244,6 +346,43 @@ pub(crate) struct LanShareInfo {
     pub(crate) port: u16,
 }
 
+fn handle_share_connection(
+    mut stream: TcpStream,
+    root: PathBuf,
+    access_token: String,
+    stop: Arc<AtomicBool>,
+) {
+    let _ = stream.set_read_timeout(Some(Duration::from_millis(SHARE_READ_TIMEOUT_MS)));
+    let _ = stream.set_write_timeout(Some(Duration::from_millis(SHARE_READ_TIMEOUT_MS)));
+    let mut request = Vec::new();
+    let mut chunk = [0u8; 2048];
+    let read_deadline = Instant::now() + Duration::from_millis(SHARE_REQUEST_TOTAL_MS);
+    loop {
+        if Instant::now() >= read_deadline {
+            break;
+        }
+        match stream.read(&mut chunk) {
+            Ok(0) => break,
+            Ok(read) => {
+                request.extend_from_slice(&chunk[..read]);
+                if request.len() >= SHARE_MAX_REQUEST_BYTES {
+                    request.truncate(SHARE_MAX_REQUEST_BYTES);
+                    break;
+                }
+                if request.windows(4).any(|window| window == b"\r\n\r\n") {
+                    break;
+                }
+            }
+            Err(_) => break,
+        }
+    }
+    if !request.is_empty() && !stop.load(Ordering::Acquire) {
+        let response = build_authenticated_share_response(&root, &access_token, &request);
+        let _ = stream.write_all(&response);
+        let _ = stream.flush();
+    }
+}
+
 #[tauri::command]
 pub(crate) fn start_lan_share(
     root: String,
@@ -285,39 +424,23 @@ pub(crate) fn start_lan_share(
     let stop = Arc::new(AtomicBool::new(false));
     let thread_stop = Arc::clone(&stop);
     let thread_root = canonical_root.clone();
+    let access_token = generate_share_access_token()?;
+    let thread_token = access_token.clone();
+    let active_connections = Arc::new(AtomicUsize::new(0));
     std::thread::spawn(move || {
         while !thread_stop.load(Ordering::SeqCst) {
             match listener.accept() {
-                Ok((mut stream, _)) => {
-                    let _ = stream.set_read_timeout(Some(Duration::from_millis(1500)));
-                    let _ = stream.set_write_timeout(Some(Duration::from_millis(1500)));
-                    let mut request = Vec::new();
-                    let mut chunk = [0u8; 2048];
-                    let read_deadline = Instant::now() + Duration::from_secs(3);
-                    loop {
-                        if Instant::now() >= read_deadline {
-                            break;
-                        }
-                        match stream.read(&mut chunk) {
-                            Ok(0) => break,
-                            Ok(read) => {
-                                request.extend_from_slice(&chunk[..read]);
-                                if request.len() >= 16 * 1024 {
-                                    request.truncate(16 * 1024);
-                                    break;
-                                }
-                                if request.windows(4).any(|window| window == b"\r\n\r\n") {
-                                    break;
-                                }
-                            }
-                            Err(_) => break,
-                        }
-                    }
-                    if !request.is_empty() {
-                        let response = build_share_response(&thread_root, &request);
-                        let _ = stream.write_all(&response);
-                        let _ = stream.flush();
-                    }
+                Ok((stream, _)) => {
+                    let Some(permit) = acquire_share_connection(&active_connections) else {
+                        continue;
+                    };
+                    let worker_root = thread_root.clone();
+                    let worker_token = thread_token.clone();
+                    let worker_stop = Arc::clone(&thread_stop);
+                    std::thread::spawn(move || {
+                        let _permit = permit;
+                        handle_share_connection(stream, worker_root, worker_token, worker_stop);
+                    });
                 }
                 Err(error) if error.kind() == ErrorKind::WouldBlock => {
                     std::thread::sleep(Duration::from_millis(15));
@@ -336,8 +459,8 @@ pub(crate) fn start_lan_share(
     }
     let lan_host = local_lan_ip().unwrap_or_else(|| "127.0.0.1".to_string());
     Ok(LanShareInfo {
-        url: format!("http://{lan_host}:{port}/"),
-        local_url: format!("http://127.0.0.1:{port}/"),
+        url: format!("http://{lan_host}:{port}/{access_token}/"),
+        local_url: format!("http://127.0.0.1:{port}/{access_token}/"),
         port,
     })
 }
