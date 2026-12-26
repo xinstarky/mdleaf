@@ -1189,8 +1189,14 @@ export function createWorkspaceController(
     const name = baseName(path);
     const message =
       kind === 'file'
-        ? t('确定删除文件「{name}」吗？此操作不可恢复。', { name })
-        : t('确定删除文件夹「{name}」及其中的所有内容吗？此操作不可恢复。', { name });
+        ? t(
+            '确定删除文件「{name}」吗？此操作不可恢复，并会清除该文件在本机的历史版本和 AI 对话。',
+            { name },
+          )
+        : t(
+            '确定删除文件夹「{name}」及其中的所有内容吗？此操作不可恢复，并会清除其中文件在本机的历史版本和 AI 对话。',
+            { name },
+          );
     let confirmed = false;
     try {
       confirmed = await options.confirmAction(message, t('删除'), t('删除'));

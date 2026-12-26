@@ -32,6 +32,134 @@ pub(crate) static INLINE_TAG_REGEX: LazyLock<regex::Regex> = LazyLock::new(|| {
 pub(crate) static WIKI_LINK_REGEX: LazyLock<regex::Regex> =
     LazyLock::new(|| regex::Regex::new(r"\[\[([^\[\]]+)\]\]").expect("wiki link regex"));
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct KnowledgeFence {
+    marker: char,
+    length: usize,
+}
+
+fn knowledge_fence_change(
+    line: &str,
+    fence: Option<KnowledgeFence>,
+) -> (Option<KnowledgeFence>, bool) {
+    let trimmed = line.trim_start();
+    let marker = if trimmed.starts_with("```") {
+        Some('`')
+    } else if trimmed.starts_with("~~~") {
+        Some('~')
+    } else {
+        None
+    };
+    let Some(marker) = marker else {
+        return (fence, false);
+    };
+    let length = trimmed.chars().take_while(|ch| *ch == marker).count();
+    let rest: String = trimmed.chars().skip(length).collect();
+    if let Some(open) = fence {
+        if open.marker == marker && length >= open.length && rest.trim().is_empty() {
+            return (None, true);
+        }
+        return (Some(open), false);
+    }
+    if marker == '`' && rest.contains('`') {
+        return (None, false);
+    }
+    (Some(KnowledgeFence { marker, length }), true)
+}
+
+fn knowledge_mask_inline_code_lines(lines: &[&str]) -> Vec<String> {
+    let joined = lines.join("\n");
+    let chars: Vec<char> = joined.chars().collect();
+    let mut masked = chars.clone();
+    let mut index = 0;
+    while index < chars.len() {
+        let ch = chars[index];
+        if ch == '\\' && index + 1 < chars.len() {
+            index += 2;
+            continue;
+        }
+        if ch != '`' {
+            index += 1;
+            continue;
+        }
+        let mut run = 1;
+        while chars.get(index + run) == Some(&'`') {
+            run += 1;
+        }
+        let mut cursor = index + run;
+        let mut close = None;
+        while cursor < chars.len() {
+            if chars[cursor] != '`' {
+                cursor += 1;
+                continue;
+            }
+            let mut candidate = 1;
+            while chars.get(cursor + candidate) == Some(&'`') {
+                candidate += 1;
+            }
+            if candidate == run {
+                close = Some(cursor);
+                break;
+            }
+            cursor += candidate;
+        }
+        let Some(close) = close else {
+            index += run;
+            continue;
+        };
+        for value in masked.iter_mut().take(close + run).skip(index) {
+            if *value != '\n' {
+                *value = ' ';
+            }
+        }
+        index = close + run;
+    }
+    let mut result: Vec<String> = Vec::with_capacity(lines.len());
+    let mut line = String::new();
+    for ch in masked {
+        if ch == '\n' {
+            result.push(line);
+            line = String::new();
+        } else {
+            line.push(ch);
+        }
+    }
+    result.push(line);
+    result
+}
+
+fn knowledge_collect_block(
+    lines: &[&str],
+    title: &mut Option<String>,
+    tags: &mut Vec<String>,
+    links: &mut Vec<String>,
+) {
+    let masked_lines = knowledge_mask_inline_code_lines(lines);
+    for (line, masked) in lines.iter().zip(masked_lines) {
+        if title.is_none() && masked.trim_start().starts_with('#') {
+            *title = knowledge_parse_heading(line);
+        }
+        for captures in INLINE_TAG_REGEX.captures_iter(&masked) {
+            if let Some(matched) = captures.get(1) {
+                let tag = knowledge_clean_inline_tag(matched.as_str());
+                if !tag.is_empty() {
+                    tags.push(tag);
+                }
+            }
+        }
+        for captures in WIKI_LINK_REGEX.captures_iter(&masked) {
+            if let Some(matched) = captures.get(1) {
+                let raw = matched.as_str();
+                let before_pipe = raw.split('|').next().unwrap_or("");
+                let target = before_pipe.split('#').next().unwrap_or("").trim();
+                if !target.is_empty() {
+                    links.push(target.to_string());
+                }
+            }
+        }
+    }
+}
+
 pub(crate) fn knowledge_strip_tag(raw: &str) -> String {
     let trimmed = raw.trim();
     let unquoted = if trimmed.len() >= 2 {
@@ -67,7 +195,7 @@ pub(crate) fn knowledge_split_tags(value: &str) -> Vec<String> {
     };
     let parts: Vec<&str> =
         if trimmed.starts_with('[') && trimmed.ends_with(']') && trimmed.len() >= 2 {
-            trimmed[1..trimmed.len() - 1].split(',').collect()
+            trimmed[1..trimmed.len() - 1].split([',', '，']).collect()
         } else {
             stripped
                 .split(|ch: char| ch == ',' || ch == '，' || ch.is_whitespace())
@@ -176,48 +304,29 @@ pub(crate) fn parse_knowledge_entry(path: &str, contents: &str) -> KnowledgeEntr
 
     let mut links: Vec<String> = Vec::new();
     let mut title: Option<String> = None;
-    let mut fence: Option<char> = None;
+    let mut fence: Option<KnowledgeFence> = None;
+    let mut block: Vec<&str> = Vec::new();
     for line in lines.iter().skip(body_start) {
-        let trimmed_start = line.trim_start();
-        let fence_char = if trimmed_start.starts_with("```") {
-            Some('`')
-        } else if trimmed_start.starts_with("~~~") {
-            Some('~')
-        } else {
-            None
-        };
-        if let Some(ch) = fence_char {
-            if fence == Some(ch) {
-                fence = None;
-            } else if fence.is_none() {
-                fence = Some(ch);
+        let (next_fence, fence_line) = knowledge_fence_change(line, fence);
+        fence = next_fence;
+        if fence_line || fence.is_some() {
+            if !block.is_empty() {
+                knowledge_collect_block(&block, &mut title, &mut tags, &mut links);
+                block.clear();
             }
             continue;
         }
-        if fence.is_some() {
+        if line.trim().is_empty() {
+            if !block.is_empty() {
+                knowledge_collect_block(&block, &mut title, &mut tags, &mut links);
+                block.clear();
+            }
             continue;
         }
-        if title.is_none() {
-            title = knowledge_parse_heading(line);
-        }
-        for captures in INLINE_TAG_REGEX.captures_iter(line) {
-            if let Some(matched) = captures.get(1) {
-                let tag = knowledge_clean_inline_tag(matched.as_str());
-                if !tag.is_empty() {
-                    tags.push(tag);
-                }
-            }
-        }
-        for captures in WIKI_LINK_REGEX.captures_iter(line) {
-            if let Some(matched) = captures.get(1) {
-                let raw = matched.as_str();
-                let before_pipe = raw.split('|').next().unwrap_or("");
-                let target = before_pipe.split('#').next().unwrap_or("").trim();
-                if !target.is_empty() {
-                    links.push(target.to_string());
-                }
-            }
-        }
+        block.push(line);
+    }
+    if !block.is_empty() {
+        knowledge_collect_block(&block, &mut title, &mut tags, &mut links);
     }
 
     KnowledgeEntry {

@@ -105,8 +105,16 @@ export const EN: Record<string, string> = {
   '名称使用了系统保留名称，请更换': 'This name is reserved by the system; choose another',
   '操作失败：{error}': 'Operation failed: {error}',
   '确定删除文件「{name}」吗？此操作不可恢复。': 'Delete file “{name}”? This cannot be undone.',
+  '确定删除文件「{name}」吗？此操作不可恢复，并会清除该文件在本机的历史版本和 AI 对话。':
+    'Delete file “{name}”? This cannot be undone and will also remove this file’s local history and AI chats.',
   '确定删除文件夹「{name}」及其中的所有内容吗？此操作不可恢复。':
     'Delete folder “{name}” and everything in it? This cannot be undone.',
+  '确定删除文件夹「{name}」及其中的所有内容吗？此操作不可恢复，并会清除其中文件在本机的历史版本和 AI 对话。':
+    'Delete folder “{name}” and everything in it? This cannot be undone and will also remove local history and AI chats for its files.',
+  '文件已重命名，但部分本机历史和 AI 对话未能迁移':
+    'The file was renamed, but some local history or AI chats could not be migrated',
+  '文件已删除，但部分本机历史或 AI 对话未能清理':
+    'The file was deleted, but some local history or AI chats could not be cleared',
   '检测到文件外部修改，已自动重新载入': 'File changed externally; reloaded automatically',
   '文件已在外部被修改，当前有未保存的修改':
     'File changed externally while you have unsaved changes',
@@ -286,6 +294,17 @@ export const EN: Record<string, string> = {
   English: 'English',
   '选择界面显示语言；跟随系统会使用操作系统的语言设置。':
     'Choose the interface language; “Follow system” uses the OS setting.',
+  本地数据: 'Local data',
+  清除本机记录: 'Clear local records',
+  '删除已保存的历史版本、历史 AI 对话和翻译缓存；不会删除文档、设置、草稿或 API Key。':
+    'Delete saved history, saved AI chats, and translation cache. Documents, settings, drafts, and API keys are not deleted.',
+  '确定清除已保存的本机历史版本、历史 AI 对话和翻译缓存吗？此操作不可恢复，但不会删除文档、设置、草稿或 API Key。':
+    'Clear saved local history, saved AI chats, and translation cache? This cannot be undone, but documents, settings, drafts, and API keys are not deleted.',
+  清除: 'Clear',
+  '清除中…': 'Clearing…',
+  '已清除本机历史版本、历史 AI 对话和翻译缓存':
+    'Cleared local history, saved AI chats, and translation cache',
+  '清除本机记录失败：{error}': 'Could not clear local records: {error}',
 
   // ---------- 快捷键面板 ----------
   快捷键: 'Keyboard shortcuts',

@@ -1,0 +1,60 @@
+{
+  "cases": [
+    {
+      "name": "frontmatter, heading and body metadata",
+      "path": "/workspace/notes/index.md",
+      "markdown": "---\ntitle: ignored\ntags: [Alpha，\"#Beta\"]\ntag: gamma delta\n---\n# 主标题 ##\n正文 #内联 与 #Alpha。\n引用 [[目标|别名]]、[[Other#小节]] 与 [[目标]]。\n",
+      "title": "主标题",
+      "tags": ["Alpha", "Beta", "gamma", "delta", "内联"],
+      "links": ["目标", "Other"]
+    },
+    {
+      "name": "inline code and escaped backticks",
+      "path": "/workspace/inline.md",
+      "markdown": "# 行内代码\n\n正文 #外链 [[外层]]\n`#隐藏 [[隐藏]]`\n`` `#嵌套 [[也隐藏]]` #仍隐藏 `` #尾随\n\\` #转义 \\` [[转义链接]]\n",
+      "title": "行内代码",
+      "tags": ["外链", "尾随", "转义"],
+      "links": ["外层", "转义链接"]
+    },
+    {
+      "name": "multiline inline code",
+      "path": "/workspace/multiline.md",
+      "markdown": "# 多行\n\n`跨行 #隐藏\n[[隐藏]]` #可见 [[可见]]\n",
+      "title": "多行",
+      "tags": ["可见"],
+      "links": ["可见"]
+    },
+    {
+      "name": "unmatched backtick remains literal",
+      "path": "/workspace/unmatched.md",
+      "markdown": "# 未闭合\n\n无法形成 `代码 #可见 [[可见]]\n",
+      "title": "未闭合",
+      "tags": ["可见"],
+      "links": ["可见"]
+    },
+    {
+      "name": "nested fences require matching length",
+      "path": "/workspace/fence.md",
+      "markdown": "# 围栏\n\n````md\n```md\n# 内嵌围栏\n[[隐藏]]\n```\n# 仍隐藏\n````\n\n# 真实 #标签 [[真实]]\n",
+      "title": "围栏",
+      "tags": ["标签"],
+      "links": ["真实"]
+    },
+    {
+      "name": "frontmatter list and fallback title",
+      "path": "notes/Fallback File.md",
+      "markdown": "---\ntags:\n  - 一\n  - \"#二\"\n---\n正文 `#忽略` #保留\n",
+      "title": "Fallback File",
+      "tags": ["一", "二", "保留"],
+      "links": []
+    },
+    {
+      "name": "heading-like text inside multiline code",
+      "path": "notes/Code Heading.md",
+      "markdown": "`start\n# 不是标题\n[[隐藏]]` #正文\n",
+      "title": "Code Heading",
+      "tags": ["正文"],
+      "links": []
+    }
+  ]
+}

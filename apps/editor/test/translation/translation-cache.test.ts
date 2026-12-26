@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it } from 'vitest';
 import {
+  clearTranslationCache,
   getCachedTranslation,
   STORAGE_KEY,
   setCachedTranslation,
@@ -67,6 +68,17 @@ describe('translation-cache', () => {
       entries: unknown[];
     };
     expect(stored.entries).toHaveLength(1);
+  });
+
+  it('可清除全部翻译缓存而不影响其他本地设置', () => {
+    localStorage.setItem('settings', '{"theme":"dark"}');
+    setCachedTranslation('# 你好', 'English', signature, '# Hello');
+
+    clearTranslationCache();
+
+    expect(getCachedTranslation('# 你好', 'English', signature)).toBeNull();
+    expect(localStorage.getItem(STORAGE_KEY)).toBeNull();
+    expect(localStorage.getItem('settings')).toBe('{"theme":"dark"}');
   });
 
   it('地址、模型或术语表签名变化时缓存隔离', () => {

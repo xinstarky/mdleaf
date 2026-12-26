@@ -1,5 +1,5 @@
 import { isRecord } from '../shared/guards.js';
-import { readLocal, writeLocal } from '../shared/storage.js';
+import { readLocal, removeLocal, writeLocal } from '../shared/storage.js';
 
 export const TRANSLATION_CACHE_MAX_ENTRIES: number = 20;
 export const TRANSLATION_CACHE_MAX_BYTES: number = 512 * 1024;
@@ -122,4 +122,8 @@ export function setCachedTranslation(
   }
   const store: CacheStore = { version: 1, entries };
   writeLocal(STORAGE_KEY, JSON.stringify(store));
+}
+
+export function clearTranslationCache(): void {
+  removeLocal(STORAGE_KEY);
 }

@@ -732,6 +732,84 @@ test('设置弹窗按分类切换面板并支持键盘导航', async ({ page }) 
   await expect(dialog).toBeHidden();
 });
 
+test('设置页可一次清除本机历史与 AI 对话记录', async ({ page }) => {
+  await page.evaluate(async () => {
+    const seed = (
+      name: string,
+      storeName: string,
+      indexName: string,
+      record: Record<string, unknown>,
+    ): Promise<void> =>
+      new Promise((resolve, reject) => {
+        const request = indexedDB.open(name, 1);
+        request.onupgradeneeded = () => {
+          const store = request.result.createObjectStore(storeName, { keyPath: 'id' });
+          store.createIndex(indexName, 'docKey', { unique: false });
+        };
+        request.onerror = () => reject(request.error);
+        request.onsuccess = () => {
+          const transaction = request.result.transaction(storeName, 'readwrite');
+          transaction.objectStore(storeName).put(record);
+          transaction.oncomplete = () => {
+            request.result.close();
+            resolve();
+          };
+          transaction.onerror = () => reject(transaction.error);
+        };
+      });
+    await seed('mdleaf-history', 'snapshots', 'docKey', {
+      id: 'e2e-history',
+      docKey: 'file:C:/e2e/demo.md',
+      createdAt: 1,
+      size: 4,
+      kind: 'auto',
+      content: 'demo',
+    });
+    await seed('mdleaf-ai-chat', 'sessions', 'docKey', {
+      id: 'e2e-ai-chat',
+      docKey: 'file:C:/e2e/demo.md',
+      documentName: 'demo.md',
+      title: 'E2E',
+      createdAt: 1,
+      updatedAt: 2,
+      messages: [
+        { role: 'user', content: '问题', createdAt: 1 },
+        { role: 'assistant', content: '回答', createdAt: 2 },
+      ],
+    });
+    localStorage.setItem('mdleaf-e2e-keep', 'keep');
+  });
+
+  await page.keyboard.press('Control+,');
+  const dialog = page.locator('#settings-dialog');
+  await expect(dialog).toBeVisible();
+  await dialog.locator('#clear-local-data').click();
+  await expect(page.locator('#confirm-message')).toContainText('历史版本');
+  await page.locator('#confirm-ok').click();
+  await expect(page.locator('#toasts .toast-text')).toContainText('已清除本机历史版本');
+  await expect(dialog.locator('#clear-local-data')).toBeEnabled();
+
+  const remaining = await page.evaluate(async () => {
+    const count = (name: string, storeName: string): Promise<number> =>
+      new Promise((resolve, reject) => {
+        const request = indexedDB.open(name, 1);
+        request.onerror = () => reject(request.error);
+        request.onsuccess = () => {
+          const transaction = request.result.transaction(storeName, 'readonly');
+          const counting = transaction.objectStore(storeName).count();
+          counting.onsuccess = () => resolve(counting.result);
+          counting.onerror = () => reject(counting.error);
+        };
+      });
+    return {
+      history: await count('mdleaf-history', 'snapshots'),
+      ai: await count('mdleaf-ai-chat', 'sessions'),
+      kept: localStorage.getItem('mdleaf-e2e-keep'),
+    };
+  });
+  expect(remaining).toEqual({ history: 0, ai: 0, kept: 'keep' });
+});
+
 test('刷新页面后从会话恢复编辑内容', async ({ page }) => {
   const editor = page.locator('.cm-content');
   await editor.click();

@@ -26,6 +26,17 @@ interface FrontmatterBlock {
   lines: string[];
 }
 
+interface FenceState {
+  marker: '`' | '~';
+  length: number;
+}
+
+export interface ParsedDocumentKnowledge {
+  title: string;
+  tags: string[];
+  links: string[];
+}
+
 function frontmatterBlock(markdown: string): FrontmatterBlock | null {
   const lines = markdown.split(/\r?\n/u);
   const first = lines[0]?.trim() ?? '';
@@ -101,59 +112,156 @@ function parseFrontmatterTags(lines: readonly string[]): string[] {
 
 function lineFenceChange(
   line: string,
-  fence: string | null,
-): { fence: string | null; fenceLine: boolean } {
+  fence: FenceState | null,
+): { fence: FenceState | null; fenceLine: boolean } {
   const trimmed = line.trimStart();
   const marker = trimmed.startsWith('```') ? '`' : trimmed.startsWith('~~~') ? '~' : null;
   if (marker === null) return { fence, fenceLine: false };
-  if (fence === marker) return { fence: null, fenceLine: true };
-  if (fence === null) return { fence: marker, fenceLine: true };
-  return { fence, fenceLine: false };
+  let length = 0;
+  while (trimmed[length] === marker) length += 1;
+  const rest = trimmed.slice(length);
+  if (fence !== null) {
+    if (fence.marker === marker && length >= fence.length && rest.trim() === '') {
+      return { fence: null, fenceLine: true };
+    }
+    return { fence, fenceLine: false };
+  }
+  if (marker === '`' && rest.includes('`')) return { fence: null, fenceLine: false };
+  return { fence: { marker, length }, fenceLine: true };
 }
 
-/** 解析文档标签：frontmatter 的 tags/tag 与正文内联 `#标签`（跳过代码围栏）。 */
-export function collectDocumentTags(markdown: string): string[] {
+function maskInlineCodeLines(lines: readonly string[]): string[] {
+  const chars = Array.from(lines.join('\n'));
+  const masked = [...chars];
+  let index = 0;
+  while (index < chars.length) {
+    const char = chars[index] ?? '';
+    if (char === '\\' && index + 1 < chars.length) {
+      index += 2;
+      continue;
+    }
+    if (char !== '`') {
+      index += 1;
+      continue;
+    }
+    let run = 1;
+    while (chars[index + run] === '`') run += 1;
+    let close = -1;
+    let cursor = index + run;
+    while (cursor < chars.length) {
+      if (chars[cursor] !== '`') {
+        cursor += 1;
+        continue;
+      }
+      let candidate = 1;
+      while (chars[cursor + candidate] === '`') candidate += 1;
+      if (candidate === run) {
+        close = cursor;
+        break;
+      }
+      cursor += candidate;
+    }
+    if (close < 0) {
+      index += run;
+      continue;
+    }
+    for (let offset = index; offset < close + run; offset += 1) {
+      if (masked[offset] !== '\n') masked[offset] = ' ';
+    }
+    index = close + run;
+  }
+  const result: string[] = [];
+  let line = '';
+  for (const char of masked) {
+    if (char === '\n') {
+      result.push(line);
+      line = '';
+    } else {
+      line += char;
+    }
+  }
+  result.push(line);
+  return result;
+}
+
+function parseHeading(line: string): string {
+  const trimmed = line.trimStart();
+  if (!trimmed.startsWith('#') || !/\s/u.test(trimmed[1] ?? '')) return '';
+  return trimmed.slice(1).trim().replace(/#+$/u, '').trimEnd();
+}
+
+function titleFromPath(path: string): string {
+  if (path.trim() === '') return '';
+  const name = baseName(path);
+  const dot = name.lastIndexOf('.');
+  return dot > 0 ? name.slice(0, dot) : name;
+}
+
+/** 提取单个文档的标题、标签与双链；桌面扫描与当前文档面板共用这套语义。 */
+export function parseDocumentKnowledge(markdown: string, path = ''): ParsedDocumentKnowledge {
   const tags: string[] = [];
+  const links: string[] = [];
   const block = frontmatterBlock(markdown);
   if (block !== null) tags.push(...parseFrontmatterTags(block.lines));
 
   const lines = markdown.split(/\r?\n/u);
   const bodyStart = block === null ? 0 : block.bodyStart;
-  let fence: string | null = null;
+  let fence: FenceState | null = null;
+  let title = '';
+  let blockLines: string[] = [];
+
+  const flushBlock = (): void => {
+    if (blockLines.length === 0) return;
+    const maskedLines = maskInlineCodeLines(blockLines);
+    for (let index = 0; index < blockLines.length; index += 1) {
+      const line = blockLines[index] ?? '';
+      const masked = maskedLines[index] ?? '';
+      if (title === '' && masked.trimStart().startsWith('#')) title = parseHeading(line);
+      for (const match of masked.matchAll(INLINE_TAG_PATTERN)) {
+        const raw = match[1] ?? '';
+        const tag = normalizeTag(raw.replace(/[-/]+$/u, ''));
+        if (tag !== '') tags.push(tag);
+      }
+      for (const match of masked.matchAll(WIKI_LINK_PATTERN)) {
+        const raw = match[1] ?? '';
+        const beforePipe = raw.split('|')[0] ?? '';
+        const target = (beforePipe.split('#')[0] ?? '').trim();
+        if (target !== '') links.push(target);
+      }
+    }
+    blockLines = [];
+  };
+
   for (let index = bodyStart; index < lines.length; index += 1) {
     const line = lines[index] ?? '';
     const change = lineFenceChange(line, fence);
     fence = change.fence;
-    if (change.fenceLine || fence !== null) continue;
-    for (const match of line.matchAll(INLINE_TAG_PATTERN)) {
-      const raw = match[1] ?? '';
-      const tag = normalizeTag(raw.replace(/[-/]+$/u, ''));
-      if (tag !== '') tags.push(tag);
+    if (change.fenceLine || fence !== null) {
+      flushBlock();
+      continue;
     }
+    if (line.trim() === '') {
+      flushBlock();
+      continue;
+    }
+    blockLines.push(line);
   }
-  return dedup(tags);
+  flushBlock();
+  return {
+    title: title === '' ? titleFromPath(path) : title,
+    tags: dedup(tags),
+    links: dedup(links),
+  };
 }
 
-/** 提取正文双链目标：去别名与小节、去重、跳过代码围栏。 */
+/** 解析文档标签：frontmatter 的 tags/tag 与正文内联 `#标签`，跳过代码块和行内代码。 */
+export function collectDocumentTags(markdown: string): string[] {
+  return parseDocumentKnowledge(markdown).tags;
+}
+
+/** 提取正文双链目标：去别名与小节、去重，跳过代码块和行内代码。 */
 export function parseWikiLinks(markdown: string): string[] {
-  const block = frontmatterBlock(markdown);
-  const lines = markdown.split(/\r?\n/u);
-  const bodyStart = block === null ? 0 : block.bodyStart;
-  const links: string[] = [];
-  let fence: string | null = null;
-  for (let index = bodyStart; index < lines.length; index += 1) {
-    const line = lines[index] ?? '';
-    const change = lineFenceChange(line, fence);
-    fence = change.fence;
-    if (change.fenceLine || fence !== null) continue;
-    for (const match of line.matchAll(WIKI_LINK_PATTERN)) {
-      const raw = match[1] ?? '';
-      const beforePipe = raw.split('|')[0] ?? '';
-      const target = (beforePipe.split('#')[0] ?? '').trim();
-      if (target !== '') links.push(target);
-    }
-  }
-  return dedup(links);
+  return parseDocumentKnowledge(markdown).links;
 }
 
 function dedup(items: readonly string[]): string[] {

@@ -3,7 +3,9 @@ import 'fake-indexeddb/auto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   addHistorySnapshot,
+  clearAllHistorySnapshots,
   clearHistorySnapshots,
+  clearHistorySnapshotsForPath,
   formatSnapshotTime,
   getHistorySnapshot,
   HISTORY_MAX_PER_DOC,
@@ -231,5 +233,37 @@ describe('renameHistoryKeys', () => {
       renameHistoryKeys('C:\\NoSuch\\folder', 'C:\\NoSuch\\renamed'),
     ).resolves.toBeUndefined();
     expect(await listHistorySnapshots(key)).toHaveLength(1);
+  });
+});
+
+describe('workspace history cleanup', () => {
+  it('删除目录时清除其下全部历史，但保留相邻路径与无路径标签页', async () => {
+    const label = uniqueKey('delete-dir');
+    const base = `C:\\Temp\\${label}`;
+    const deleted = `${base}\\folder`;
+    const nestedKey = historyKeyForTab({ path: `${deleted}\\nested\\a.md`, id: 'a' });
+    const siblingKey = historyKeyForTab({ path: `${base}\\folder-other\\b.md`, id: 'b' });
+    const tabKey = uniqueKey('tab-delete');
+    await addHistorySnapshot(nestedKey, '删除内容', 'auto', 1);
+    await addHistorySnapshot(siblingKey, '保留内容', 'auto', 2);
+    await addHistorySnapshot(tabKey, '标签页内容', 'auto', 3);
+
+    await expect(clearHistorySnapshotsForPath(deleted)).resolves.toBeGreaterThanOrEqual(1);
+
+    await expect(listHistorySnapshots(nestedKey)).resolves.toEqual([]);
+    expect(await listHistorySnapshots(siblingKey)).toHaveLength(1);
+    expect(await listHistorySnapshots(tabKey)).toHaveLength(1);
+  });
+
+  it('可一次清空全部历史记录', async () => {
+    const first = historyKeyForTab({ path: `C:\\Temp\\${uniqueKey('all')}\\a.md`, id: 'a' });
+    const second = historyKeyForTab({ path: `C:\\Temp\\${uniqueKey('all')}\\b.md`, id: 'b' });
+    await addHistorySnapshot(first, 'A', 'auto', 1);
+    await addHistorySnapshot(second, 'B', 'auto', 2);
+
+    await expect(clearAllHistorySnapshots()).resolves.toBeGreaterThanOrEqual(2);
+
+    await expect(listHistorySnapshots(first)).resolves.toEqual([]);
+    await expect(listHistorySnapshots(second)).resolves.toEqual([]);
   });
 });

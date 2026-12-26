@@ -6,6 +6,12 @@
  */
 
 import { createIndexedDatabase } from '../shared/idb.js';
+import {
+  baseName,
+  isPathSameOrInside,
+  normalizeFsPath,
+  renamePathPrefix,
+} from '../shared/paths.js';
 
 export interface AiChatHistoryMessage {
   role: 'user' | 'assistant';
@@ -241,4 +247,57 @@ export async function clearAiChatSessions(docKey: string): Promise<void> {
   const keys = await requestValue(store.index(INDEX).getAllKeys(docKey));
   for (const key of keys) store.delete(key);
   await transactionDone(transaction);
+}
+
+/** 重命名文件或文件夹后，把关联的历史 AI 对话迁移到新路径。 */
+export async function renameAiChatSessionsForPath(
+  fromPath: string,
+  toPath: string,
+): Promise<number> {
+  const db = await database();
+  const transaction = db.transaction(STORE, 'readwrite');
+  const store = transaction.objectStore(STORE);
+  const records = (await requestValue(store.getAll())) as AiChatSession[];
+  let migrated = 0;
+  for (const record of records) {
+    if (!record.docKey.startsWith('file:')) continue;
+    const path = record.docKey.slice(5);
+    if (!isPathSameOrInside(path, fromPath)) continue;
+    const nextPath = renamePathPrefix(path, fromPath, toPath);
+    const nextKey = `file:${normalizeFsPath(nextPath)}`;
+    if (nextKey === record.docKey) continue;
+    record.docKey = nextKey;
+    record.documentName = baseName(nextPath);
+    store.put(record);
+    migrated += 1;
+  }
+  await transactionDone(transaction);
+  return migrated;
+}
+
+/** 删除文件或文件夹时清除关联的全部历史 AI 对话。 */
+export async function clearAiChatSessionsForPath(deletedPath: string): Promise<number> {
+  const db = await database();
+  const transaction = db.transaction(STORE, 'readwrite');
+  const store = transaction.objectStore(STORE);
+  const records = (await requestValue(store.getAll())) as AiChatSession[];
+  let removed = 0;
+  for (const record of records) {
+    if (!record.docKey.startsWith('file:')) continue;
+    if (!isPathSameOrInside(record.docKey.slice(5), deletedPath)) continue;
+    store.delete(record.id);
+    removed += 1;
+  }
+  await transactionDone(transaction);
+  return removed;
+}
+
+export async function clearAllAiChatSessions(): Promise<number> {
+  const db = await database();
+  const transaction = db.transaction(STORE, 'readwrite');
+  const store = transaction.objectStore(STORE);
+  const count = await requestValue(store.count());
+  store.clear();
+  await transactionDone(transaction);
+  return count;
 }

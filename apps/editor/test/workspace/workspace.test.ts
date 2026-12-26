@@ -1386,7 +1386,7 @@ describe('workspace 文件管理操作', () => {
     expect(del.defaultPrevented).toBe(true);
     await vi.waitFor(() => {
       expect(ctx.confirmAction).toHaveBeenCalledWith(
-        '确定删除文件夹「renamed」及其中的所有内容吗？此操作不可恢复。',
+        '确定删除文件夹「renamed」及其中的所有内容吗？此操作不可恢复，并会清除其中文件在本机的历史版本和 AI 对话。',
         '删除',
         '删除',
       );
@@ -1520,7 +1520,7 @@ describe('workspace 文件管理操作', () => {
     await runMenu(contextMenuAt(ctx, fileButton(ctx, '/docs/a.md')), '删除文件');
     expect(ctx.deleteEntry).not.toHaveBeenCalled();
     expect(ctx.confirmAction).toHaveBeenLastCalledWith(
-      '确定删除文件「a.md」吗？此操作不可恢复。',
+      '确定删除文件「a.md」吗？此操作不可恢复，并会清除该文件在本机的历史版本和 AI 对话。',
       '删除',
       '删除',
     );
@@ -1544,7 +1544,7 @@ describe('workspace 文件管理操作', () => {
     await runMenu(contextMenuAt(ctx, dirButton(ctx, '/docs/notes')), '删除文件夹');
 
     expect(ctx.confirmAction).toHaveBeenCalledWith(
-      '确定删除文件夹「notes」及其中的所有内容吗？此操作不可恢复。',
+      '确定删除文件夹「notes」及其中的所有内容吗？此操作不可恢复，并会清除其中文件在本机的历史版本和 AI 对话。',
       '删除',
       '删除',
     );

@@ -2050,6 +2050,40 @@ fn parse_knowledge_entry_handles_comma_and_space_separated_tags() {
     assert_eq!(entry.title, "标题");
 }
 
+#[test]
+fn knowledge_parser_matches_shared_frontend_corpus() {
+    let fixture: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../tooling/test-utils/fixtures/knowledge-scan.json"
+    ))
+    .unwrap();
+    for case in fixture["cases"].as_array().unwrap() {
+        let name = case["name"].as_str().unwrap();
+        let entry = parse_knowledge_entry(
+            case["path"].as_str().unwrap(),
+            case["markdown"].as_str().unwrap(),
+        );
+        let expected_tags: Vec<String> = case["tags"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|value| value.as_str().unwrap().to_string())
+            .collect();
+        let expected_links: Vec<String> = case["links"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|value| value.as_str().unwrap().to_string())
+            .collect();
+        assert_eq!(
+            entry.title,
+            case["title"].as_str().unwrap(),
+            "title mismatch: {name}"
+        );
+        assert_eq!(entry.tags, expected_tags, "tags mismatch: {name}");
+        assert_eq!(entry.links, expected_links, "links mismatch: {name}");
+    }
+}
+
 fn share_response_text(response: &[u8]) -> String {
     String::from_utf8_lossy(response).into_owned()
 }

@@ -190,6 +190,33 @@ export async function clearHistorySnapshots(docKey: string): Promise<void> {
   await transactionDone(transaction);
 }
 
+/** 删除文件或文件夹时清除对应路径下的全部本机历史快照。 */
+export async function clearHistorySnapshotsForPath(deletedPath: string): Promise<number> {
+  const db = await database();
+  const transaction = db.transaction(STORE, 'readwrite');
+  const store = transaction.objectStore(STORE);
+  const records = (await requestValue(store.getAll())) as HistorySnapshot[];
+  let removed = 0;
+  for (const record of records) {
+    if (!record.docKey.startsWith('file:')) continue;
+    if (!isPathSameOrInside(record.docKey.slice(5), deletedPath)) continue;
+    store.delete(record.id);
+    removed += 1;
+  }
+  await transactionDone(transaction);
+  return removed;
+}
+
+export async function clearAllHistorySnapshots(): Promise<number> {
+  const db = await database();
+  const transaction = db.transaction(STORE, 'readwrite');
+  const store = transaction.objectStore(STORE);
+  const count = await requestValue(store.count());
+  store.clear();
+  await transactionDone(transaction);
+  return count;
+}
+
 /** 工作区重命名文件/文件夹后，把受影响的历史快照迁移到新路径的 docKey。 */
 export async function renameHistoryKeys(fromPath: string, toPath: string): Promise<void> {
   const db = await database();

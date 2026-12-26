@@ -1,3 +1,4 @@
+import { clearAiChatSessionsForPath, renameAiChatSessionsForPath } from '../ai/ai-chat-history.js';
 import { desktopRead, inDesktop } from '../app/bridge.js';
 import { type RecentFile, removeRecent, renameRecent } from '../app/state.js';
 import type { EditorHandle } from '../editor/editor.js';
@@ -6,7 +7,7 @@ import { t } from '../shared/i18n.js';
 import { baseName, isPathSameOrInside, renamePathPrefix } from '../shared/paths.js';
 import { toast } from '../ui/toast.js';
 import type { ExternalFileWatch } from './external-file-watch.js';
-import { renameHistoryKeys } from './history.js';
+import { clearHistorySnapshotsForPath, renameHistoryKeys } from './history.js';
 import { renderRecentList } from './recent-view.js';
 import type { TabState } from './tab-session.js';
 import type { WorkspaceController } from './workspace.js';
@@ -76,13 +77,24 @@ export function createWorkspaceSync(deps: WorkspaceSyncDeps): WorkspaceSync {
     const externalWatch = deps.getExternalWatch();
     externalWatch?.forget(from);
     if (currentPath !== null) void externalWatch?.noteSaved(currentPath);
-    void renameHistoryKeys(from, to).catch(() => undefined);
+    void Promise.all([renameHistoryKeys(from, to), renameAiChatSessionsForPath(from, to)]).catch(
+      () => {
+        toast(t('文件已重命名，但部分本机历史和 AI 对话未能迁移'), 'warning', 4200);
+      },
+    );
     const recent = renameRecent(from, to);
     deps.setRecentFiles(recent);
     renderRecentList(recentList, recent, inDesktop());
   }
 
   async function handleWorkspacePathDeleteNow(deletedPath: string): Promise<void> {
+    const [historyCleanup, aiCleanup] = await Promise.allSettled([
+      clearHistorySnapshotsForPath(deletedPath),
+      clearAiChatSessionsForPath(deletedPath),
+    ]);
+    if (historyCleanup.status === 'rejected' || aiCleanup.status === 'rejected') {
+      toast(t('文件已删除，但部分本机历史或 AI 对话未能清理'), 'warning', 4200);
+    }
     const tabs = deps.getTabs();
     const activeTabId = deps.getActiveTabId();
     const externalWatch = deps.getExternalWatch();

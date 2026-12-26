@@ -1,3 +1,4 @@
+import { clearAllAiChatSessions } from './ai/ai-chat-history.js';
 import { createAiFlow } from './ai/ai-flow.js';
 import {
   desktopCreateWorkspace,
@@ -70,6 +71,7 @@ import { createSettingsPrompt } from './settings/settings-prompt.js';
 import { createSettingsUi } from './settings/settings-ui.js';
 import { createSerialQueue } from './shared/async-queue.js';
 import {
+  clearLocalDataButton,
   commandDialog,
   commandInput,
   commandList,
@@ -202,6 +204,7 @@ import { hydrateIcons } from './shared/icons.js';
 import { baseName, sameFsPath } from './shared/paths.js';
 import { readLocal, removeLocal, writeLocal } from './shared/storage.js';
 import { createTranslateFlow } from './translation/translate-flow.js';
+import { clearTranslationCache } from './translation/translation-cache.js';
 import { createCommandPalette } from './ui/command-palette.js';
 import { createConfirmDialog } from './ui/confirm-dialog.js';
 import { createContextMenu } from './ui/context-menu.js';
@@ -219,6 +222,7 @@ import {
   type ExternalFileWatch,
 } from './workspace/external-file-watch.js';
 import { createWorkspaceFileFlow } from './workspace/file-flow.js';
+import { clearAllHistorySnapshots } from './workspace/history.js';
 import { createHistoryScheduler } from './workspace/history-scheduler.js';
 import { createKnowledgeFlow } from './workspace/knowledge-flow.js';
 import { renderRecentList } from './workspace/recent-view.js';
@@ -715,6 +719,38 @@ const confirmPrompt = createConfirmDialog({
   message: confirmMessage,
   okButton: confirmOk,
   cancelButton: confirmCancel,
+});
+
+clearLocalDataButton.addEventListener('click', () => {
+  void (async () => {
+    try {
+      const confirmed = await confirmPrompt.ask(
+        t(
+          '确定清除已保存的本机历史版本、历史 AI 对话和翻译缓存吗？此操作不可恢复，但不会删除文档、设置、草稿或 API Key。',
+        ),
+        t('清除'),
+        t('清除本机记录'),
+      );
+      if (!confirmed) return;
+      clearLocalDataButton.disabled = true;
+      clearLocalDataButton.textContent = t('清除中…');
+      const results = await Promise.allSettled([
+        clearAllHistorySnapshots(),
+        clearAllAiChatSessions(),
+      ]);
+      clearTranslationCache();
+      const failed = results.find(
+        (result): result is PromiseRejectedResult => result.status === 'rejected',
+      );
+      if (failed !== undefined) throw failed.reason;
+      toast(t('已清除本机历史版本、历史 AI 对话和翻译缓存'), 'success', 3600);
+    } catch (error) {
+      toast(t('清除本机记录失败：{error}', { error: errorMessage(error) }), 'error', 4200);
+    } finally {
+      clearLocalDataButton.disabled = false;
+      clearLocalDataButton.textContent = t('清除本机记录');
+    }
+  })();
 });
 
 const promptOpenSettings = createSettingsPrompt({

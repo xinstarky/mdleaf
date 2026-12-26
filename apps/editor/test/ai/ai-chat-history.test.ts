@@ -5,9 +5,12 @@ import {
   AI_CHAT_HISTORY_MAX_MESSAGES,
   AI_CHAT_HISTORY_MAX_SESSIONS,
   clearAiChatSessions,
+  clearAiChatSessionsForPath,
+  clearAllAiChatSessions,
   deleteAiChatSession,
   getAiChatSession,
   listAiChatSessions,
+  renameAiChatSessionsForPath,
   saveAiChatSession,
 } from '../../src/ai/ai-chat-history.js';
 
@@ -150,5 +153,74 @@ describe('ai-chat-history', () => {
       }),
     ).resolves.toBeNull();
     expect(await listAiChatSessions(docKey)).toEqual([]);
+  });
+
+  it('重命名和删除路径时同步迁移或清理关联的文档对话', async () => {
+    const label = uniqueKey('path-lifecycle');
+    const root = `C:\\Temp\\${label}`;
+    const fromDir = `${root}\\folder`;
+    const toDir = `${root}\\archive`;
+    const deletedKey = `file:${root.replaceAll('\\', '/')}/folder/nested/a.md`;
+    const siblingKey = `file:${root.replaceAll('\\', '/')}/folder-other/b.md`;
+    const tabKey = uniqueKey('tab-doc');
+    await saveAiChatSession({
+      id: `${label}-deleted`,
+      docKey: deletedKey,
+      documentName: 'a.md',
+      createdAt: 1,
+      updatedAt: 2,
+      messages: [message('user', 'A', 1), message('assistant', 'answer A', 2)],
+    });
+    await saveAiChatSession({
+      id: `${label}-sibling`,
+      docKey: siblingKey,
+      documentName: 'b.md',
+      createdAt: 3,
+      updatedAt: 4,
+      messages: [message('user', 'B', 3), message('assistant', 'answer B', 4)],
+    });
+    await saveAiChatSession({
+      id: `${label}-tab`,
+      docKey: tabKey,
+      documentName: '未命名.md',
+      createdAt: 5,
+      updatedAt: 6,
+      messages: [message('user', 'T', 5), message('assistant', 'answer T', 6)],
+    });
+
+    await expect(renameAiChatSessionsForPath(fromDir, toDir)).resolves.toBeGreaterThanOrEqual(1);
+    const movedKey = `file:${root.replaceAll('\\', '/')}/archive/nested/a.md`;
+    await expect(listAiChatSessions(deletedKey)).resolves.toEqual([]);
+    const moved = await listAiChatSessions(movedKey);
+    expect(moved).toHaveLength(1);
+    expect(moved[0]?.documentName).toBe('a.md');
+
+    await expect(clearAiChatSessionsForPath(toDir)).resolves.toBeGreaterThanOrEqual(1);
+    await expect(listAiChatSessions(movedKey)).resolves.toEqual([]);
+    expect(await listAiChatSessions(siblingKey)).toHaveLength(1);
+    expect(await listAiChatSessions(tabKey)).toHaveLength(1);
+  });
+
+  it('可一次清空全部 AI 对话历史', async () => {
+    const first = uniqueKey('clear-all-a');
+    const second = uniqueKey('clear-all-b');
+    for (const [docKey, index] of [
+      [first, 1],
+      [second, 2],
+    ] as const) {
+      await saveAiChatSession({
+        id: `${docKey}-session`,
+        docKey,
+        documentName: `${docKey}.md`,
+        createdAt: index,
+        updatedAt: index,
+        messages: [message('user', docKey, index), message('assistant', 'ok', index)],
+      });
+    }
+
+    await expect(clearAllAiChatSessions()).resolves.toBeGreaterThanOrEqual(2);
+
+    await expect(listAiChatSessions(first)).resolves.toEqual([]);
+    await expect(listAiChatSessions(second)).resolves.toEqual([]);
   });
 });

@@ -83,6 +83,7 @@ export const noticeText: HTMLSpanElement = byId<HTMLSpanElement>('notice-text');
 export const noticeAction: HTMLButtonElement = byId<HTMLButtonElement>('notice-action');
 export const noticeClose: HTMLButtonElement = byId<HTMLButtonElement>('notice-close');
 export const settingsButton: HTMLButtonElement = byId<HTMLButtonElement>('settings-button');
+export const clearLocalDataButton: HTMLButtonElement = byId<HTMLButtonElement>('clear-local-data');
 export const themeButton: HTMLButtonElement = byId<HTMLButtonElement>('theme-button');
 export const searchButton: HTMLButtonElement = byId<HTMLButtonElement>('search-button');
 export const commandDialog: HTMLDialogElement = byId<HTMLDialogElement>('command-dialog');
