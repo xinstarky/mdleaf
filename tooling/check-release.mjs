@@ -93,17 +93,20 @@ function remoteCommit(remote, ref) {
   return (peeled ?? rows.find(([, name]) => name === ref))?.[0] ?? null;
 }
 
-async function downloadGiteaAsset(url, token, destination) {
+async function downloadGiteaAsset(url, authorization, destination) {
   const response = await fetch(url, {
-    headers: token ? { Authorization: `token ${token}` } : {},
+    headers: authorization ? { Authorization: authorization } : {},
     redirect: 'follow',
+    signal: AbortSignal.timeout(30_000),
   });
   if (!response.ok) throw new Error(`HTTP ${response.status}`);
   writeFileSync(destination, Buffer.from(await response.arrayBuffer()));
 }
 
 function downloadGitHubAssets(repo, tag, destination) {
-  command('gh', ['release', 'download', tag, '--repo', repo, '--dir', destination, '--clobber']);
+  command('gh', ['release', 'download', tag, '--repo', repo, '--dir', destination, '--clobber'], {
+    timeout: 180_000,
+  });
 }
 
 async function readGitHubRelease(repo, tag) {
@@ -119,15 +122,43 @@ async function readGitHubRelease(repo, tag) {
   return JSON.parse(raw);
 }
 
-async function readGiteaRelease(config, tag, token) {
+function giteaAuthorization(config) {
+  const token = process.env.GITEA_TOKEN ?? process.env.GITEA_API_TOKEN ?? '';
+  if (token) {
+    const username = process.env.GITEA_USERNAME?.trim();
+    return username
+      ? `Basic ${Buffer.from(`${username}:${token}`).toString('base64')}`
+      : `token ${token}`;
+  }
+  const url = new URL(config.baseUrl);
+  const credential = spawnSync('git', ['credential', 'fill'], {
+    cwd: root,
+    encoding: 'utf8',
+    input: `protocol=${url.protocol.slice(0, -1)}\nhost=${url.host}\n\n`,
+  });
+  if (credential.status !== 0) return null;
+  const username = credential.stdout
+    .split(/\r?\n/u)
+    .find((line) => line.startsWith('username='))
+    ?.slice('username='.length);
+  const password = credential.stdout
+    .split(/\r?\n/u)
+    .find((line) => line.startsWith('password='))
+    ?.slice('password='.length);
+  if (!username || !password) return null;
+  return `Basic ${Buffer.from(`${username}:${password}`).toString('base64')}`;
+}
+
+async function readGiteaRelease(config, tag, authorization) {
   const apiUrl =
     `${config.baseUrl}/api/v1/repos/${encodeURIComponent(config.owner)}/` +
     `${encodeURIComponent(config.repo)}/releases/tags/${encodeURIComponent(tag)}`;
   const response = await fetch(apiUrl, {
     headers: {
       Accept: 'application/json',
-      ...(token ? { Authorization: `token ${token}` } : {}),
+      ...(authorization ? { Authorization: authorization } : {}),
     },
+    signal: AbortSignal.timeout(30_000),
   });
   if (!response.ok) throw new Error(`HTTP ${response.status}`);
   return response.json();
@@ -156,10 +187,11 @@ async function verifyRemote(version) {
   const gitea = parseGiteaRemote(git('remote', 'get-url', 'gitea'));
   if (githubRepo === null) throw new Error('无法从 origin 解析 GitHub owner/repo');
   if (gitea === null) throw new Error('无法从 gitea 解析 HTTP(S) 地址');
+  const giteaAuth = giteaAuthorization(gitea);
 
   const [github, giteaRelease] = await Promise.all([
     readGitHubRelease(githubRepo, tag),
-    readGiteaRelease(gitea, tag, process.env.GITEA_TOKEN ?? process.env.GITEA_API_TOKEN ?? ''),
+    readGiteaRelease(gitea, tag, giteaAuth),
   ]);
   assert(github.tagName === tag, `GitHub Release 标签为 ${github.tagName}`);
   assert(!github.isDraft && !github.isPrerelease, 'GitHub Release 仍是草稿或预发布');
@@ -205,7 +237,7 @@ async function verifyRemote(version) {
         try {
           await downloadGiteaAsset(
             new URL(giteaAsset.downloadUrl, gitea.baseUrl).href,
-            process.env.GITEA_TOKEN ?? process.env.GITEA_API_TOKEN ?? '',
+            giteaAuth,
             path,
           );
           hashes.gitea.set(name, sha256File(path));
