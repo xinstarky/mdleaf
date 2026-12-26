@@ -11,6 +11,7 @@ use crate::atomic_file;
 use crate::constants::*;
 use crate::grants::Grants;
 use crate::path_security::is_remote_or_device_path;
+use crate::replace_recovery::{ReplaceRecoveryState, ReplaceRecoveryTask};
 use crate::temp::create_unique_temp_file;
 use crate::workspace_fs::{collect_workspace_files_exhaustive, WorkspaceScanInfo};
 
@@ -95,7 +96,7 @@ pub(crate) struct WorkspaceReplaceTransaction {
     pub(crate) rollback_failures: Vec<String>,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 struct ReplaceBackup {
     original: PathBuf,
     backup: PathBuf,
@@ -141,7 +142,7 @@ fn replace_job_snapshot(
         .map_err(|error| error.to_string())
 }
 
-fn create_replace_backup(contents: &str) -> Result<PathBuf, String> {
+fn create_system_replace_backup(contents: &str) -> Result<PathBuf, String> {
     let (path, mut file) = create_unique_temp_file("mdleaf-replace-backup", ".txt")?;
     let written = file
         .write_all(contents.as_bytes())
@@ -153,6 +154,23 @@ fn create_replace_backup(contents: &str) -> Result<PathBuf, String> {
         return Err(format!("无法创建替换回滚备份：{error}"));
     }
     Ok(path)
+}
+
+fn create_replace_backup(
+    contents: &str,
+    original: &Path,
+    task: &mut Option<ReplaceRecoveryTask>,
+    recovery: Option<(&Path, &str)>,
+) -> Result<PathBuf, String> {
+    let Some((root, task_id)) = recovery else {
+        return create_system_replace_backup(contents);
+    };
+    if task.is_none() {
+        *task = Some(ReplaceRecoveryTask::create(root, task_id)?);
+    }
+    task.as_mut()
+        .ok_or_else(|| "无法创建替换恢复任务".to_string())?
+        .record_backup(original, contents)
 }
 
 fn rollback_replacements<F>(
@@ -182,15 +200,12 @@ where
                 atomic_file::atomic_write(&backup.original, &bytes)
                     .map_err(|error| format!("{}: {error}", backup.original.display()))
             });
-        match restored {
-            Ok(()) => {
-                let _ = fs::remove_file(&backup.backup);
-            }
-            Err(error) => failures.push(format!(
+        if let Err(error) = restored {
+            failures.push(format!(
                 "{}（备份保留于 {}）：{error}",
                 backup.original.display(),
                 backup.backup.display()
-            )),
+            ))
         }
     }
     progress(WorkspaceReplaceProgress {
@@ -210,6 +225,36 @@ fn cleanup_replace_backups(backups: Vec<ReplaceBackup>) -> Vec<String> {
             failures.push(format!("{}: {error}", backup.backup.to_string_lossy()));
         }
     }
+    failures
+}
+
+fn cleanup_after_rollback(
+    task: &mut Option<ReplaceRecoveryTask>,
+    backups: &[ReplaceBackup],
+    rollback_failures: &[String],
+) -> Vec<String> {
+    if !rollback_failures.is_empty() {
+        return Vec::new();
+    }
+    if let Some(task) = task.take() {
+        return task.remove().err().into_iter().collect();
+    }
+    cleanup_replace_backups(backups.to_vec())
+}
+
+fn rollback_and_cleanup<F, P>(
+    backups: &[ReplaceBackup],
+    ensure_write: &mut F,
+    progress: &mut P,
+    task: &mut Option<ReplaceRecoveryTask>,
+) -> Vec<String>
+where
+    F: FnMut(&Path) -> Result<(), String>,
+    P: FnMut(WorkspaceReplaceProgress),
+{
+    let rollback_failures = rollback_replacements(backups, ensure_write, progress);
+    let mut failures = rollback_failures.clone();
+    failures.extend(cleanup_after_rollback(task, backups, &rollback_failures));
     failures
 }
 
@@ -564,7 +609,7 @@ where
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn replace_workspace_transaction<F, C, P>(
+fn replace_workspace_transaction_inner<F, C, P>(
     root: &Path,
     files: &[PathBuf],
     query: &str,
@@ -574,6 +619,7 @@ pub(crate) fn replace_workspace_transaction<F, C, P>(
     whole_word: bool,
     file_filter: &str,
     max_bytes: u64,
+    recovery: Option<(&Path, &str)>,
     mut ensure_write: F,
     should_cancel: C,
     mut progress: P,
@@ -591,12 +637,17 @@ where
     let total = candidates.len();
     let mut result = WorkspaceReplaceResult::default();
     let mut backups: Vec<ReplaceBackup> = Vec::new();
+    let mut recovery_task: Option<ReplaceRecoveryTask> = None;
     progress(progress_value("replacing", 0, total, &result));
 
     for (index, file) in candidates.iter().enumerate() {
         if should_cancel() {
-            let rollback_failures =
-                rollback_replacements(&backups, &mut ensure_write, &mut progress);
+            let rollback_failures = rollback_and_cleanup(
+                &backups,
+                &mut ensure_write,
+                &mut progress,
+                &mut recovery_task,
+            );
             result.files_changed = 0;
             result.replacements = 0;
             result.files.clear();
@@ -646,26 +697,31 @@ where
             if replaced.as_ref() == contents {
                 break 'file;
             }
-            let backup_path = match create_replace_backup(&contents) {
-                Ok(path) => path,
-                Err(error) => {
-                    let rollback_failures =
-                        rollback_replacements(&backups, &mut ensure_write, &mut progress);
-                    result.files_changed = 0;
-                    result.replacements = 0;
-                    result.files.clear();
-                    return Ok(WorkspaceReplaceTransaction {
-                        state: if rollback_failures.is_empty() {
-                            "rolled-back"
-                        } else {
-                            "failed"
-                        },
-                        result,
-                        error: Some(error),
-                        rollback_failures,
-                    });
-                }
-            };
+            let backup_path =
+                match create_replace_backup(&contents, file, &mut recovery_task, recovery) {
+                    Ok(path) => path,
+                    Err(error) => {
+                        let rollback_failures = rollback_and_cleanup(
+                            &backups,
+                            &mut ensure_write,
+                            &mut progress,
+                            &mut recovery_task,
+                        );
+                        result.files_changed = 0;
+                        result.replacements = 0;
+                        result.files.clear();
+                        return Ok(WorkspaceReplaceTransaction {
+                            state: if rollback_failures.is_empty() {
+                                "rolled-back"
+                            } else {
+                                "failed"
+                            },
+                            result,
+                            error: Some(error),
+                            rollback_failures,
+                        });
+                    }
+                };
             backups.push(ReplaceBackup {
                 original: (*file).clone(),
                 backup: backup_path,
@@ -678,8 +734,12 @@ where
                 result
                     .failed_files
                     .push(file.to_string_lossy().into_owned());
-                let rollback_failures =
-                    rollback_replacements(&backups, &mut ensure_write, &mut progress);
+                let rollback_failures = rollback_and_cleanup(
+                    &backups,
+                    &mut ensure_write,
+                    &mut progress,
+                    &mut recovery_task,
+                );
                 result.files_changed = 0;
                 result.replacements = 0;
                 result.files.clear();
@@ -702,7 +762,12 @@ where
     }
 
     if should_cancel() {
-        let rollback_failures = rollback_replacements(&backups, &mut ensure_write, &mut progress);
+        let rollback_failures = rollback_and_cleanup(
+            &backups,
+            &mut ensure_write,
+            &mut progress,
+            &mut recovery_task,
+        );
         result.files_changed = 0;
         result.replacements = 0;
         result.files.clear();
@@ -718,7 +783,38 @@ where
         });
     }
 
-    let rollback_failures = cleanup_replace_backups(backups);
+    let rollback_failures = if let Some(mut task) = recovery_task.take() {
+        match task.mark_completed() {
+            Ok(()) => task.remove().err().into_iter().collect(),
+            Err(error) => {
+                let rollback_failures =
+                    rollback_replacements(&backups, &mut ensure_write, &mut progress);
+                let mut failures = rollback_failures.clone();
+                if rollback_failures.is_empty() {
+                    if let Err(cleanup_error) = task.remove() {
+                        failures.push(format!(
+                            "完成标记保存失败后无法清理恢复目录：{cleanup_error}"
+                        ));
+                    }
+                }
+                result.files_changed = 0;
+                result.replacements = 0;
+                result.files.clear();
+                return Ok(WorkspaceReplaceTransaction {
+                    state: if failures.is_empty() {
+                        "rolled-back"
+                    } else {
+                        "failed"
+                    },
+                    result,
+                    error: Some(format!("无法保存批量替换完成标记：{error}")),
+                    rollback_failures: failures,
+                });
+            }
+        }
+    } else {
+        cleanup_replace_backups(backups)
+    };
     progress(progress_value("completed", total, total, &result));
     Ok(WorkspaceReplaceTransaction {
         state: "completed",
@@ -726,6 +822,83 @@ where
         error: None,
         rollback_failures,
     })
+}
+
+#[allow(clippy::too_many_arguments)]
+#[cfg(test)]
+pub(crate) fn replace_workspace_transaction<F, C, P>(
+    root: &Path,
+    files: &[PathBuf],
+    query: &str,
+    replacement: &str,
+    case_sensitive: bool,
+    regex: bool,
+    whole_word: bool,
+    file_filter: &str,
+    max_bytes: u64,
+    ensure_write: F,
+    should_cancel: C,
+    progress: P,
+) -> Result<WorkspaceReplaceTransaction, String>
+where
+    F: FnMut(&Path) -> Result<(), String>,
+    C: Fn() -> bool,
+    P: FnMut(WorkspaceReplaceProgress),
+{
+    replace_workspace_transaction_inner(
+        root,
+        files,
+        query,
+        replacement,
+        case_sensitive,
+        regex,
+        whole_word,
+        file_filter,
+        max_bytes,
+        None,
+        ensure_write,
+        should_cancel,
+        progress,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn replace_workspace_transaction_with_recovery<F, C, P>(
+    root: &Path,
+    files: &[PathBuf],
+    query: &str,
+    replacement: &str,
+    case_sensitive: bool,
+    regex: bool,
+    whole_word: bool,
+    file_filter: &str,
+    max_bytes: u64,
+    recovery_root: &Path,
+    task_id: &str,
+    ensure_write: F,
+    should_cancel: C,
+    progress: P,
+) -> Result<WorkspaceReplaceTransaction, String>
+where
+    F: FnMut(&Path) -> Result<(), String>,
+    C: Fn() -> bool,
+    P: FnMut(WorkspaceReplaceProgress),
+{
+    replace_workspace_transaction_inner(
+        root,
+        files,
+        query,
+        replacement,
+        case_sensitive,
+        regex,
+        whole_word,
+        file_filter,
+        max_bytes,
+        Some((recovery_root, task_id)),
+        ensure_write,
+        should_cancel,
+        progress,
+    )
 }
 
 /// 在工作区内全文搜索 Markdown 文件；只允许搜索已授权目录。
@@ -830,6 +1003,7 @@ pub(crate) fn preview_workspace_replace(
 #[allow(clippy::too_many_arguments)]
 fn execute_replace_job(
     app: tauri::AppHandle,
+    job_id: String,
     root: String,
     query: String,
     replacement: String,
@@ -854,8 +1028,9 @@ fn execute_replace_job(
         update_replace_job(&shared, |status| {
             status.progress.phase = "scanning".to_string();
         });
+        let recovery_root = app.state::<ReplaceRecoveryState>().root()?;
         let collected = collect_workspace_files_exhaustive(&canonical);
-        let mut transaction = replace_workspace_transaction(
+        let mut transaction = replace_workspace_transaction_with_recovery(
             &canonical,
             &collected.files,
             &query,
@@ -865,6 +1040,8 @@ fn execute_replace_job(
             whole_word,
             &file_filter,
             MAX_TEXT_BYTES,
+            &recovery_root,
+            &job_id,
             |file| grants.ensure_allowed(file),
             || cancel.load(Ordering::Acquire),
             |progress| {
@@ -905,6 +1082,7 @@ pub(crate) fn start_workspace_replace(
 ) -> Result<String, String> {
     let canonical = crate::workspace_fs::authorized_workspace_root(&root, &app.state::<Grants>())?;
     let _ = canonical;
+    app.state::<ReplaceRecoveryState>().root()?;
     let mut guard = jobs.0.lock().map_err(|error| error.to_string())?;
     if let Some(previous) = guard.as_ref() {
         if previous
@@ -937,9 +1115,11 @@ pub(crate) fn start_workspace_replace(
     });
     drop(guard);
     let worker_app = app.clone();
+    let worker_job_id = job_id.clone();
     std::thread::spawn(move || {
         execute_replace_job(
             worker_app,
+            worker_job_id,
             root,
             query,
             replacement,

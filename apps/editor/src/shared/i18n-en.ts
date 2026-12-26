@@ -329,6 +329,22 @@ export const EN: Record<string, string> = {
   '其中 {count} 条记录属于无路径或已失效标签页。':
     '{count} records belong to pathless or inactive tabs.',
   '无法统计本地数据占用：{error}': 'Could not calculate local data usage: {error}',
+  发现未完成的批量替换: 'Unfinished bulk replacement found',
+  '检测到上次未完成的批量替换（{files} 个文件）。是否使用私有备份恢复这些文件？':
+    'An unfinished bulk replacement was found ({files} files). Restore these files from the private backups?',
+  恢复: 'Restore',
+  '已恢复 {count} 个上次批量替换修改的文件':
+    'Restored {count} files changed by the previous bulk replacement',
+  '恢复批量替换备份失败：{error}': 'Could not restore bulk replacement backups: {error}',
+  '放弃后会删除本次恢复备份，无法再自动还原这些文件。确定放弃吗？':
+    'Discarding deletes these recovery backups and prevents automatic restoration. Discard them?',
+  放弃备份: 'Discard backups',
+  已放弃上次批量替换的备份: 'Discarded the previous bulk replacement backups',
+  '放弃批量替换备份失败：{error}': 'Could not discard bulk replacement backups: {error}',
+  '无法读取上次批量替换的恢复记录：{error}':
+    'Could not read previous bulk replacement recovery records: {error}',
+  '上次批量替换的备份记录已损坏：{error}。可以放弃并清理这些备份。':
+    'The previous bulk replacement journal is damaged: {error}. You can discard and clean up these backups.',
   '可视化编辑仅覆盖简单顶层字段；嵌套对象、多行字符串、锚点等复杂结构请在源码中编辑。':
     'Visual editing covers simple top-level fields only. Edit nested objects, multiline strings, anchors, and other complex structures in source.',
 

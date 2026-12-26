@@ -1,17 +1,20 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  desktopDiscardWorkspaceReplace,
   desktopDownloadUpdate,
   desktopFetch,
   desktopHideWindow,
   desktopInitialFile,
   desktopInstallUpdate,
   desktopListen,
+  desktopListWorkspaceReplaceRecoveries,
   desktopOnFileDrop,
   desktopOpen,
   desktopPickFolder,
   desktopRead,
   desktopReadBinary,
+  desktopRecoverWorkspaceReplace,
   desktopReplaceWorkspace,
   desktopSave,
   desktopScanWorkspaceFiles,
@@ -398,6 +401,36 @@ describe('bridge 桌面调用', () => {
       desktopReplaceWorkspace('/docs', options, 'y', { signal: controller.signal }),
     ).rejects.toBeInstanceOf(WorkspaceReplaceCancelledError);
     expect(invoke).toHaveBeenCalledWith('cancel_workspace_replace', { jobId: 'job-cancel' });
+  });
+
+  it('读取、恢复并放弃未完成的批量替换任务', async () => {
+    const invoke = invokeOf(async (command) => {
+      if (command === 'list_workspace_replace_recoveries') {
+        return [
+          { task_id: 'task-1', created_at: 10, files: 2, problem: null },
+          { taskId: 'task-2', createdAt: 20, files: 0, problem: 'journal damaged' },
+          { task_id: '', files: 1 },
+        ];
+      }
+      if (command === 'recover_workspace_replace') return { restored_files: 2 };
+      if (command === 'discard_workspace_replace') return true;
+      return null;
+    });
+    setTauri({ core: { invoke } });
+
+    await expect(desktopListWorkspaceReplaceRecoveries()).resolves.toEqual([
+      { taskId: 'task-1', createdAt: 10, files: 2, problem: null },
+      { taskId: 'task-2', createdAt: 20, files: 0, problem: 'journal damaged' },
+    ]);
+    await expect(desktopRecoverWorkspaceReplace('task-1')).resolves.toBe(2);
+    await expect(desktopDiscardWorkspaceReplace('task-2')).resolves.toBe(true);
+    expect(invoke).toHaveBeenCalledWith('recover_workspace_replace', { taskId: 'task-1' });
+    expect(invoke).toHaveBeenCalledWith('discard_workspace_replace', { taskId: 'task-2' });
+
+    setTauri(undefined);
+    await expect(desktopListWorkspaceReplaceRecoveries()).resolves.toEqual([]);
+    await expect(desktopRecoverWorkspaceReplace('task-1')).rejects.toThrow('当前不是桌面环境');
+    await expect(desktopDiscardWorkspaceReplace('task-1')).resolves.toBe(false);
   });
 
   it('桌面网络代理以流式 Response 暴露原生任务结果', async () => {

@@ -5,6 +5,7 @@ use crate::knowledge::*;
 use crate::path_security::*;
 use crate::pdf::*;
 use crate::platform::*;
+use crate::replace_recovery::*;
 use crate::share::*;
 use crate::shell::*;
 use crate::temp::*;
@@ -2138,6 +2139,101 @@ fn failed_replace_rolls_back_earlier_files_and_reports_rollback_failures() {
         }
     }
     let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn crashed_replace_is_recovered_from_private_journal_on_next_start() {
+    let root = temp_tree("workspace-replace-recovery");
+    let recovery_root = temp_tree("workspace-replace-recovery-journal");
+    let first = write_search_fixture(&root, "first.md", "x\n");
+    let second = write_search_fixture(&root, "second.md", "x\n");
+    let files = vec![first.clone(), second.clone()];
+    let crash = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        replace_workspace_transaction_with_recovery(
+            &root,
+            &files,
+            "x",
+            "y",
+            true,
+            false,
+            false,
+            "",
+            u64::MAX,
+            &recovery_root,
+            "crashed-task",
+            |_| Ok(()),
+            || false,
+            |progress| {
+                if progress.phase == "replacing" && progress.processed >= 1 {
+                    panic!("模拟应用在第一个文件写入后崩溃");
+                }
+            },
+        )
+    }));
+    assert!(crash.is_err());
+    assert_eq!(fs::read_to_string(&first).unwrap(), "y\n");
+    assert_eq!(fs::read_to_string(&second).unwrap(), "x\n");
+
+    let pending = list_replace_recoveries(&recovery_root).unwrap();
+    assert_eq!(pending.len(), 1);
+    assert_eq!(pending[0].task_id, "crashed-task");
+    assert_eq!(pending[0].files, 1);
+    assert!(pending[0].problem.is_none());
+
+    let recovered = recover_replace_recovery(&recovery_root, "crashed-task", |_| Ok(())).unwrap();
+    assert_eq!(recovered.restored_files, 1);
+    assert_eq!(fs::read_to_string(&first).unwrap(), "x\n");
+    assert_eq!(fs::read_to_string(&second).unwrap(), "x\n");
+    assert!(list_replace_recoveries(&recovery_root).unwrap().is_empty());
+
+    let _ = fs::remove_dir_all(&root);
+    let _ = fs::remove_dir_all(&recovery_root);
+}
+
+#[test]
+fn completed_replace_journal_is_cleaned_without_rolling_back_files() {
+    let root = temp_tree("workspace-replace-completed");
+    let recovery_root = temp_tree("workspace-replace-completed-journal");
+    let original = write_search_fixture(&root, "done.md", "before\n");
+    let mut task = ReplaceRecoveryTask::create(&recovery_root, "completed-task").unwrap();
+    task.record_backup(&original, "before\n").unwrap();
+    fs::write(&original, "after\n").unwrap();
+    task.mark_completed().unwrap();
+    drop(task);
+
+    assert!(list_replace_recoveries(&recovery_root).unwrap().is_empty());
+    assert_eq!(fs::read_to_string(&original).unwrap(), "after\n");
+    assert!(!recovery_root.join("completed-task").exists());
+
+    let _ = fs::remove_dir_all(&root);
+    let _ = fs::remove_dir_all(&recovery_root);
+}
+
+#[test]
+fn failed_or_unauthorized_recovery_keeps_backups_until_explicit_discard() {
+    let root = temp_tree("workspace-replace-recovery-deny");
+    let recovery_root = temp_tree("workspace-replace-recovery-deny-journal");
+    let original = write_search_fixture(&root, "denied.md", "before\n");
+    let mut task = ReplaceRecoveryTask::create(&recovery_root, "denied-task").unwrap();
+    task.record_backup(&original, "before\n").unwrap();
+    fs::write(&original, "after\n").unwrap();
+    drop(task);
+
+    let error = recover_replace_recovery(&recovery_root, "denied-task", |_| {
+        Err("模拟授权被撤销".to_string())
+    })
+    .unwrap_err();
+    assert!(error.contains("模拟授权被撤销"));
+    assert_eq!(list_replace_recoveries(&recovery_root).unwrap().len(), 1);
+    assert_eq!(fs::read_to_string(&original).unwrap(), "after\n");
+
+    assert!(discard_replace_recovery(&recovery_root, "denied-task").unwrap());
+    assert!(list_replace_recoveries(&recovery_root).unwrap().is_empty());
+    assert_eq!(fs::read_to_string(&original).unwrap(), "after\n");
+    assert!(discard_replace_recovery(&recovery_root, "../escape").is_err());
+
+    let _ = fs::remove_dir_all(&root);
+    let _ = fs::remove_dir_all(&recovery_root);
 }
 
 #[test]

@@ -7,11 +7,13 @@ import {
   desktopCreateWorkspaceDir,
   desktopCreateWorkspaceFile,
   desktopDeleteWorkspaceEntry,
+  desktopDiscardWorkspaceReplace,
   desktopFileStamp,
   desktopImportApiKeyCiphertext,
   desktopInitialFile,
   desktopListen,
   desktopListPrinters,
+  desktopListWorkspaceReplaceRecoveries,
   desktopOnFileDrop,
   desktopPickFolder,
   desktopPickPdfPath,
@@ -19,6 +21,7 @@ import {
   desktopPrintToPdf,
   desktopPrintToPrinter,
   desktopRead,
+  desktopRecoverWorkspaceReplace,
   desktopRenameWorkspaceEntry,
   desktopReplaceWorkspace,
   desktopScanWorkspaceTree,
@@ -228,6 +231,7 @@ import { clearAllHistorySnapshots } from './workspace/history.js';
 import { createHistoryScheduler } from './workspace/history-scheduler.js';
 import { createKnowledgeFlow } from './workspace/knowledge-flow.js';
 import { renderRecentList } from './workspace/recent-view.js';
+import { promptWorkspaceReplaceRecoveries } from './workspace/replace-recovery.js';
 import { createSaveFlow } from './workspace/save-flow.js';
 import { createSessionScheduler } from './workspace/session-scheduler.js';
 import { createSync, REFERENCE_FRACTION, type SyncHandle } from './workspace/sync.js';
@@ -2128,21 +2132,32 @@ viewLayout.bindThemeEvents();
 
 statusBar.updateCursor(editor.getCursor());
 
-if (inDesktop() && settings.workspaceFolder !== '' && workspaceController !== null) {
-  const storedFolder = settings.workspaceFolder;
-  const controller = workspaceController;
-  void controller.openFolder(storedFolder).then((opened) => {
-    if (!opened) {
-      // 启动恢复失败不打扰用户：静默忘掉这个工作区
-      if (settings.workspaceFolder === storedFolder) {
-        settings.workspaceFolder = '';
-        persistSettings();
+if (inDesktop()) {
+  void promptWorkspaceReplaceRecoveries({
+    list: () => desktopListWorkspaceReplaceRecoveries(),
+    recover: (taskId) => desktopRecoverWorkspaceReplace(taskId),
+    discard: (taskId) => desktopDiscardWorkspaceReplace(taskId),
+    confirm: (message, okText, title) => confirmPrompt.ask(message, okText, title),
+    notify: (message, kind) => toast(message, kind ?? 'info', kind === 'error' ? 4200 : 3200),
+  })
+    .catch(() => undefined)
+    .finally(() => {
+      if (settings.workspaceFolder !== '' && workspaceController !== null) {
+        const storedFolder = settings.workspaceFolder;
+        const controller = workspaceController;
+        void controller.openFolder(storedFolder).then((opened) => {
+          if (!opened) {
+            // 启动恢复失败不打扰用户：静默忘掉这个工作区
+            if (settings.workspaceFolder === storedFolder) {
+              settings.workspaceFolder = '';
+              persistSettings();
+            }
+            return;
+          }
+          controller.setActiveFile(activeTab()?.path ?? null);
+        });
       }
-      return;
-    }
-    controller.setActiveFile(activeTab()?.path ?? null);
-  });
+      // 启动冒烟：前端初始化流程已跑完，通知桌面壳（非冒烟启动时为空操作）
+      desktopSignalReady();
+    });
 }
-
-// 启动冒烟：前端初始化流程已跑完，通知桌面壳（非冒烟启动时为空操作）
-if (inDesktop()) desktopSignalReady();

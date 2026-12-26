@@ -10,6 +10,7 @@ mod path_security;
 mod pdf;
 mod platform;
 mod printing;
+mod replace_recovery;
 mod secret;
 mod share;
 mod shell;
@@ -42,6 +43,10 @@ use net_proxy::{
 };
 use pdf::html_to_pdf;
 use printing::{list_printers, print_to_pdf, print_to_printer};
+use replace_recovery::{
+    discard_workspace_replace, list_workspace_replace_recoveries, recover_workspace_replace,
+    ReplaceRecoveryState,
+};
 use share::{create_share_temp_dir, start_lan_share, stop_lan_share, ShareServer};
 use shell::{
     hide_main_window, initial_file, is_allowed_app_navigation, markdown_path_from_strings,
@@ -109,6 +114,12 @@ pub fn run() {
             app.manage(NativeHttpJobs::default());
             app.manage(ShareServer(Mutex::new(None)));
             app.manage(WorkspaceReplaceJobs::default());
+            let replace_recovery_root = app
+                .path()
+                .app_local_data_dir()
+                .ok()
+                .map(|dir| dir.join("replace-recovery"));
+            app.manage(ReplaceRecoveryState::new(replace_recovery_root));
             app.manage(UpdateDownload::default());
             let saved_window = app
                 .path()
@@ -229,6 +240,9 @@ pub fn run() {
             start_workspace_replace,
             workspace_replace_status,
             cancel_workspace_replace,
+            list_workspace_replace_recoveries,
+            recover_workspace_replace,
+            discard_workspace_replace,
             replace_workspace,
             workspace_knowledge,
             api_key_status,

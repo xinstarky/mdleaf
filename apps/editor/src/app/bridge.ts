@@ -392,6 +392,13 @@ export interface WorkspaceReplacePreview {
   scan: WorkspaceScanInfo;
 }
 
+export interface WorkspaceReplaceRecovery {
+  taskId: string;
+  createdAt: number;
+  files: number;
+  problem: string | null;
+}
+
 export async function desktopSearchWorkspace(
   root: string,
   options: WorkspaceSearchOptions,
@@ -581,6 +588,46 @@ export async function desktopPreviewWorkspaceReplace(
       numberField(record, 'skipped_unreadable_files'),
     scan: parseWorkspaceScanInfo(record.scan),
   };
+}
+
+export async function desktopListWorkspaceReplaceRecoveries(): Promise<WorkspaceReplaceRecovery[]> {
+  const call = invoke();
+  if (call === null) return [];
+  const raw = await call<unknown>('list_workspace_replace_recoveries');
+  if (!Array.isArray(raw)) return [];
+  const recoveries: WorkspaceReplaceRecovery[] = [];
+  for (const entry of raw) {
+    if (typeof entry !== 'object' || entry === null) continue;
+    const record = entry as Record<string, unknown>;
+    const taskId =
+      typeof record.taskId === 'string'
+        ? record.taskId
+        : typeof record.task_id === 'string'
+          ? record.task_id
+          : '';
+    if (taskId === '') continue;
+    recoveries.push({
+      taskId,
+      createdAt: numberField(record, 'createdAt') || numberField(record, 'created_at'),
+      files: numberField(record, 'files'),
+      problem: typeof record.problem === 'string' && record.problem !== '' ? record.problem : null,
+    });
+  }
+  return recoveries;
+}
+
+export async function desktopRecoverWorkspaceReplace(taskId: string): Promise<number> {
+  const call = invoke();
+  if (call === null) throw new Error(t('当前不是桌面环境'));
+  const raw = await call<unknown>('recover_workspace_replace', { taskId });
+  const record = typeof raw === 'object' && raw !== null ? (raw as Record<string, unknown>) : {};
+  return numberField(record, 'restoredFiles') || numberField(record, 'restored_files');
+}
+
+export async function desktopDiscardWorkspaceReplace(taskId: string): Promise<boolean> {
+  const call = invoke();
+  if (call === null) return false;
+  return (await call<boolean>('discard_workspace_replace', { taskId })) === true;
 }
 
 export async function desktopRead(path: string): Promise<DesktopFile> {
