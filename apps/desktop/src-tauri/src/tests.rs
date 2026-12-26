@@ -14,7 +14,7 @@ use crate::workspace_search::*;
 use std::ffi::OsString;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::AtomicUsize;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
 
 #[test]
@@ -2022,6 +2022,121 @@ fn replace_reports_skipped_and_failed_files() {
         .unwrap();
     assert!(skipped.skipped_large_files >= 1);
 
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn cancellable_replace_restores_all_written_files() {
+    let root = temp_tree("workspace-replace-cancel");
+    let first = write_search_fixture(&root, "first.md", "x\n");
+    let second = write_search_fixture(&root, "second.md", "x\n");
+    let files = vec![first.clone(), second.clone()];
+    let cancel = Arc::new(AtomicBool::new(false));
+    let progress_cancel = Arc::clone(&cancel);
+
+    let transaction = replace_workspace_transaction(
+        &root,
+        &files,
+        "x",
+        "y",
+        true,
+        false,
+        false,
+        "",
+        u64::MAX,
+        |_| Ok(()),
+        || cancel.load(Ordering::Acquire),
+        |progress| {
+            if progress.phase == "replacing" && progress.processed >= 1 {
+                progress_cancel.store(true, Ordering::Release);
+            }
+        },
+    )
+    .unwrap();
+
+    assert_eq!(transaction.state, "cancelled");
+    assert_eq!(transaction.result.files_changed, 0);
+    assert!(transaction.rollback_failures.is_empty());
+    assert_eq!(fs::read_to_string(&first).unwrap(), "x\n");
+    assert_eq!(fs::read_to_string(&second).unwrap(), "x\n");
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn failed_replace_rolls_back_earlier_files_and_reports_rollback_failures() {
+    let root = temp_tree("workspace-replace-rollback");
+    let first = write_search_fixture(&root, "first.md", "x\n");
+    let second = write_search_fixture(&root, "second.md", "x\n");
+    let files = vec![first.clone(), second.clone()];
+    let mut fail_second_write = true;
+    let transaction = replace_workspace_transaction(
+        &root,
+        &files,
+        "x",
+        "y",
+        true,
+        false,
+        false,
+        "",
+        u64::MAX,
+        |path| {
+            if fail_second_write && path == second {
+                fail_second_write = false;
+                Err("模拟第二文件写入失败".to_string())
+            } else {
+                Ok(())
+            }
+        },
+        || false,
+        |_| {},
+    )
+    .unwrap();
+    assert_eq!(transaction.state, "rolled-back");
+    assert!(transaction.error.is_some());
+    assert!(transaction.rollback_failures.is_empty());
+    assert_eq!(fs::read_to_string(&first).unwrap(), "x\n");
+    assert_eq!(fs::read_to_string(&second).unwrap(), "x\n");
+
+    let mut fail_second_write = true;
+    let mut fail_first_restore = false;
+    let failed_restore = replace_workspace_transaction(
+        &root,
+        &files,
+        "x",
+        "z",
+        true,
+        false,
+        false,
+        "",
+        u64::MAX,
+        |path| {
+            if fail_second_write && path == second {
+                fail_second_write = false;
+                fail_first_restore = true;
+                Err("模拟第二文件写入失败".to_string())
+            } else if fail_first_restore && path == first {
+                fail_first_restore = false;
+                Err("模拟回滚失败".to_string())
+            } else {
+                Ok(())
+            }
+        },
+        || false,
+        |_| {},
+    )
+    .unwrap();
+    assert_eq!(failed_restore.state, "failed");
+    assert_eq!(failed_restore.rollback_failures.len(), 1);
+    assert_eq!(fs::read_to_string(&first).unwrap(), "z\n");
+    assert_eq!(fs::read_to_string(&second).unwrap(), "x\n");
+    for failure in failed_restore.rollback_failures {
+        if let (Some(start), Some(end)) = (failure.find('（'), failure.rfind('）')) {
+            let marked = &failure[start..end];
+            if let Some(path) = marked.split("备份保留于 ").nth(1) {
+                let _ = fs::remove_file(path.split('：').next().unwrap_or(path));
+            }
+        }
+    }
     let _ = fs::remove_dir_all(&root);
 }
 

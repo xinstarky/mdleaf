@@ -4,7 +4,7 @@
 
 [简体中文](README.md) · [English](README.en.md) · [Download latest](https://github.com/xinstarky/mdleaf/releases/latest) · [Report an issue](https://github.com/xinstarky/mdleaf/issues)
 
-Current version: **v1.0.38** · See [CHANGELOG.md](CHANGELOG.md) for release notes.
+Current version: **v1.0.39** · See [CHANGELOG.md](CHANGELOG.md) for release notes.
 
 Mdleaf brings a reliable Markdown compilation core, command-line tools, and an editor for everyday writing together in one repository. Without an account or cloud hosting, you can write, organize knowledge, translate, export, and publish locally.
 
@@ -64,7 +64,7 @@ pnpm --filter @mdleaf/cli exec mdleaf check-links notes/*.md
 ### Knowledge and workspaces
 
 - Supports `[[wiki links]]`, frontmatter and inline tags, backlinks, and a knowledge graph exportable as SVG.
-- On desktop, Mdleaf remembers the last workspace and provides a folder tree, create/rename/delete and drag-move actions, automatic reload after external changes, regex/whole-word/filename search, and batch replace.
+- On desktop, Mdleaf remembers the last workspace and provides a folder tree, create/rename/delete and drag-move actions, automatic reload after external changes, regex/whole-word/filename search, and cancellable batch replace that rolls back modified files when cancelled or when a write fails.
 - Pasting or dropping an image saves it under an `assets/` directory beside the document, handles duplicate names, and converts large images to WebP. Images can be renamed from the preview context menu, with references updated automatically.
 
 ### Export, publishing, and presentation

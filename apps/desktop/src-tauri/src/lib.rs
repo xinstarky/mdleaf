@@ -47,7 +47,10 @@ use workspace_fs::{
     pick_new_workspace_path, scan_workspace_files, scan_workspace_tree, workspace_create_dir,
     workspace_create_file, workspace_delete_entry, workspace_rename_entry,
 };
-use workspace_search::{preview_workspace_replace, replace_workspace, search_workspace};
+use workspace_search::{
+    cancel_workspace_replace, preview_workspace_replace, replace_workspace, search_workspace,
+    start_workspace_replace, workspace_replace_status, WorkspaceReplaceJobs,
+};
 
 pub(crate) use grants::{comparable, too_broad};
 pub(crate) use path_security::is_remote_or_device_path;
@@ -90,6 +93,7 @@ pub fn run() {
             }
             app.manage(Grants::with_store(store));
             app.manage(ShareServer(Mutex::new(None)));
+            app.manage(WorkspaceReplaceJobs::default());
             app.manage(UpdateDownload::default());
             let saved_window = app
                 .path()
@@ -207,6 +211,9 @@ pub fn run() {
             file_stamp,
             search_workspace,
             preview_workspace_replace,
+            start_workspace_replace,
+            workspace_replace_status,
+            cancel_workspace_replace,
             replace_workspace,
             workspace_knowledge,
             read_text,

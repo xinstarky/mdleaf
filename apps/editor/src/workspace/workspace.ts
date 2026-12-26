@@ -6,7 +6,13 @@ import type {
   WorkspaceSearchResult,
   WorkspaceTreeScan,
 } from '../app/bridge.js';
-import { joinPath, type WorkspaceSearchMatch } from '../app/bridge.js';
+import {
+  joinPath,
+  WorkspaceReplaceCancelledError,
+  type WorkspaceReplaceProgress,
+  type WorkspaceReplaceRunOptions,
+  type WorkspaceSearchMatch,
+} from '../app/bridge.js';
 import { errorMessage } from '../shared/errors.js';
 import { t } from '../shared/i18n.js';
 import { baseName, normalizeFsPath, sameFsPath } from '../shared/paths.js';
@@ -92,6 +98,7 @@ export interface WorkspaceControllerOptions extends WorkspaceElements {
     root: string,
     options: WorkspaceSearchOptions,
     replacement: string,
+    run?: WorkspaceReplaceRunOptions,
   ) => Promise<WorkspaceReplaceResult>;
   openFileAtLine?: (path: string, line: number) => Promise<void> | void;
   onFolderChange?: (root: string | null) => void;
@@ -443,6 +450,8 @@ export function createWorkspaceController(
   let loadToken = 0;
   let searchToken = 0;
   let searchTimer: ReturnType<typeof setTimeout> | null = null;
+  let replaceRunning = false;
+  let replaceAbort: AbortController | null = null;
   const collapsed = new Set<string>();
 
   searchInput.value = '';
@@ -643,6 +652,12 @@ export function createWorkspaceController(
   }
 
   async function replaceAllInWorkspace(): Promise<void> {
+    if (replaceRunning) {
+      replaceAbort?.abort();
+      replaceAllButton.disabled = true;
+      replaceAllButton.textContent = t('正在取消并恢复…');
+      return;
+    }
     const root = rootPath;
     const searchOptions = currentSearchOptions();
     const replaceWorkspace = options.replaceWorkspace;
@@ -723,10 +738,20 @@ export function createWorkspaceController(
       }
       if (!confirmed) return;
     }
-    replaceAllButton.disabled = true;
-    replaceAllButton.textContent = t('替换中…');
+    const abortController = new AbortController();
+    replaceRunning = true;
+    replaceAbort = abortController;
+    replaceAllButton.disabled = false;
+    replaceAllButton.textContent = t('取消替换');
     try {
-      const result = await replaceWorkspace(root, searchOptions, replacement);
+      const result = await replaceWorkspace(root, searchOptions, replacement, {
+        signal: abortController.signal,
+        onProgress: (progress) => {
+          if (!replaceRunning || replaceAbort !== abortController) return;
+          replaceAllButton.textContent = replaceProgressLabel(progress);
+        },
+        onWarning: (message) => options.notify?.(message, 'warning'),
+      });
       const skipped = result.skippedLargeFiles + result.skippedUnreadableFiles;
       const failed = result.failedFiles.length;
       let summary = t('已替换 {count} 处（{files} 个文件）', {
@@ -748,11 +773,28 @@ export function createWorkspaceController(
       options.notify?.(summary, skipped === 0 && failed === 0 ? 'success' : 'warning');
       await refresh();
     } catch (error) {
-      options.notify?.(t('替换工作区失败：{error}', { error: errorMessage(error) }), 'error');
+      if (error instanceof WorkspaceReplaceCancelledError) {
+        options.notify?.(t('已取消替换，已恢复所有已修改文件'), 'info');
+      } else {
+        options.notify?.(t('替换工作区失败：{error}', { error: errorMessage(error) }), 'error');
+      }
     } finally {
+      replaceRunning = false;
+      replaceAbort = null;
       replaceAllButton.disabled = false;
       replaceAllButton.textContent = t('全部替换');
     }
+  }
+
+  function replaceProgressLabel(progress: WorkspaceReplaceProgress): string {
+    if (progress.phase === 'rolling-back') return t('正在恢复已修改文件…');
+    if (progress.phase === 'replacing' && progress.total > 0) {
+      return t('取消替换（{processed}/{total}）', {
+        processed: String(progress.processed),
+        total: String(progress.total),
+      });
+    }
+    return t('取消替换（扫描中）');
   }
 
   function scheduleSearch(): void {

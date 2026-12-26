@@ -56,6 +56,22 @@ export const EN: Record<string, string> = {
   '替换为…': 'Replace with…',
   替换为: 'Replace with',
   '替换中…': 'Replacing…',
+  取消替换: 'Cancel replacement',
+  '正在取消并恢复…': 'Cancelling and restoring…',
+  '正在恢复已修改文件…': 'Restoring modified files…',
+  '取消替换（扫描中）': 'Cancel replacement (scanning)',
+  '取消替换（{processed}/{total}）': 'Cancel replacement ({processed}/{total})',
+  '已取消替换，已恢复所有已修改文件': 'Replacement cancelled; all modified files were restored',
+  '批量替换已取消，已恢复所有已修改文件':
+    'Workspace replacement was cancelled; all modified files were restored',
+  无法启动批量替换任务: 'Could not start the workspace replacement job',
+  '替换已完成，但部分临时备份未能清理：{error}':
+    'Replacement completed, but some temporary backups could not be cleaned up: {error}',
+  '批量替换失败，且部分文件恢复失败：{error}；{failures}':
+    'Workspace replacement failed and some files could not be restored: {error}; {failures}',
+  '批量替换失败，已恢复所有已修改文件：{error}':
+    'Workspace replacement failed; all modified files were restored: {error}',
+  '批量替换失败：{error}': 'Workspace replacement failed: {error}',
   '正在核对范围…': 'Checking scope…',
   批量替换: 'Replace in workspace',
   '（空）': '(empty)',

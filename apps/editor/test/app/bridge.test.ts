@@ -25,6 +25,7 @@ import {
   joinPath,
   openExternal,
   quitApp,
+  WorkspaceReplaceCancelledError,
 } from '../../src/app/bridge.js';
 
 type Invoke = <T = unknown>(command: string, args?: Record<string, unknown>) => Promise<T>;
@@ -292,16 +293,35 @@ describe('bridge 桌面调用', () => {
     await expect(desktopSearchWorkspace('/docs', fallback)).rejects.toThrow('当前不是桌面环境');
   });
 
-  it('批量替换走 replace_workspace 并解析结果', async () => {
-    const invoke = invokeOf(async () => ({
-      filesChanged: 2,
-      replacements: 3,
-      files: ['/docs/a.md', 42, '/docs/b.md', null],
-      failed_files: ['/docs/c.md', 42],
-      scanned_files: 8,
-      skipped_large_files: 1,
-      skipped_unreadable_files: 2,
-    }));
+  it('批量替换启动任务并轮询完成结果', async () => {
+    const invoke = invokeOf(async (command) => {
+      if (command === 'start_workspace_replace') return 'job-1';
+      if (command === 'workspace_replace_status') {
+        return {
+          job_id: 'job-1',
+          state: 'completed',
+          progress: {
+            phase: 'completed',
+            processed: 2,
+            total: 2,
+            files_changed: 2,
+            replacements: 3,
+          },
+          result: {
+            filesChanged: 2,
+            replacements: 3,
+            files: ['/docs/a.md', 42, '/docs/b.md', null],
+            failed_files: ['/docs/c.md', 42],
+            scanned_files: 8,
+            skipped_large_files: 1,
+            skipped_unreadable_files: 2,
+          },
+          error: null,
+          rollback_failures: [],
+        };
+      }
+      return null;
+    });
     setTauri({ core: { invoke } });
     const options = {
       query: 'hello',
@@ -310,7 +330,10 @@ describe('bridge 桌面调用', () => {
       wholeWord: false,
       fileFilter: 'notes/*.md',
     };
-    await expect(desktopReplaceWorkspace('/docs', options, 'world')).resolves.toMatchObject({
+    const progress = vi.fn();
+    await expect(
+      desktopReplaceWorkspace('/docs', options, 'world', { onProgress: progress }),
+    ).resolves.toMatchObject({
       filesChanged: 2,
       replacements: 3,
       files: ['/docs/a.md', '/docs/b.md'],
@@ -319,7 +342,7 @@ describe('bridge 桌面调用', () => {
       skippedLargeFiles: 1,
       skippedUnreadableFiles: 2,
     });
-    expect(invoke).toHaveBeenCalledWith('replace_workspace', {
+    expect(invoke).toHaveBeenCalledWith('start_workspace_replace', {
       root: '/docs',
       query: 'hello',
       replacement: 'world',
@@ -328,20 +351,52 @@ describe('bridge 桌面调用', () => {
       wholeWord: false,
       fileFilter: 'notes/*.md',
     });
+    expect(invoke).toHaveBeenCalledWith('workspace_replace_status', { jobId: 'job-1' });
+    expect(progress).toHaveBeenCalledWith(
+      expect.objectContaining({ phase: 'completed', processed: 2, total: 2 }),
+    );
 
     setTauri({ core: { invoke: invokeOf(async () => null) } });
-    await expect(desktopReplaceWorkspace('/docs', options, 'world')).resolves.toMatchObject({
-      filesChanged: 0,
-      replacements: 0,
-      files: [],
-      failedFiles: [],
-      scannedFiles: 0,
-    });
+    await expect(desktopReplaceWorkspace('/docs', options, 'world')).rejects.toThrow(
+      '无法启动批量替换任务',
+    );
 
     setTauri(undefined);
     await expect(desktopReplaceWorkspace('/docs', options, 'world')).rejects.toThrow(
       '当前不是桌面环境',
     );
+  });
+
+  it('取消信号会调用原生取消命令并等待回滚完成', async () => {
+    const invoke = invokeOf(async (command) => {
+      if (command === 'start_workspace_replace') return 'job-cancel';
+      if (command === 'cancel_workspace_replace') return true;
+      if (command === 'workspace_replace_status') {
+        return {
+          job_id: 'job-cancel',
+          state: 'cancelled',
+          progress: { phase: 'rolling-back', processed: 1, total: 1 },
+          result: null,
+          error: null,
+          rollback_failures: [],
+        };
+      }
+      return null;
+    });
+    setTauri({ core: { invoke } });
+    const controller = new AbortController();
+    controller.abort();
+    const options = {
+      query: 'x',
+      caseSensitive: false,
+      regex: false,
+      wholeWord: false,
+      fileFilter: '',
+    };
+    await expect(
+      desktopReplaceWorkspace('/docs', options, 'y', { signal: controller.signal }),
+    ).rejects.toBeInstanceOf(WorkspaceReplaceCancelledError);
+    expect(invoke).toHaveBeenCalledWith('cancel_workspace_replace', { jobId: 'job-cancel' });
   });
 
   it('首次启动读取命令行里的文件路径', async () => {

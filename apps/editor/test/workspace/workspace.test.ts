@@ -3,11 +3,13 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type {
   WorkspaceReplacePreview,
   WorkspaceReplaceResult,
+  WorkspaceReplaceRunOptions,
   WorkspaceScanInfo,
   WorkspaceSearchMatch,
   WorkspaceSearchOptions,
   WorkspaceTreeScan,
 } from '../../src/app/bridge.js';
+import { WorkspaceReplaceCancelledError } from '../../src/app/bridge.js';
 import { setUiLanguage } from '../../src/shared/i18n.js';
 import type { ContextMenuEntry } from '../../src/ui/context-menu.js';
 import {
@@ -165,6 +167,7 @@ function setup(withOpenAtLine = true, withScanner = false, withPreview = false) 
       _root: string,
       _options: WorkspaceSearchOptions,
       _replacement: string,
+      _run?: WorkspaceReplaceRunOptions,
     ): Promise<WorkspaceReplaceResult> => ({
       filesChanged: 0,
       replacements: 0,
@@ -907,9 +910,22 @@ describe('workspace search', () => {
     await vi.waitFor(() => {
       expect(ctx.replaceWorkspace).toHaveBeenCalledTimes(1);
     });
-    expect(ctx.replaceWorkspace).toHaveBeenCalledWith('/docs', searchOptions('hello'), 'world');
-    expect(ctx.replaceAllButton.disabled).toBe(true);
-    expect(ctx.replaceAllButton.textContent).toBe('替换中…');
+    expect(ctx.replaceWorkspace).toHaveBeenCalledWith(
+      '/docs',
+      searchOptions('hello'),
+      'world',
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
+    );
+    expect(ctx.replaceAllButton.disabled).toBe(false);
+    expect(ctx.replaceAllButton.textContent).toBe('取消替换');
+    ctx.replaceWorkspace.mock.calls[0]?.[3]?.onProgress?.({
+      phase: 'replacing',
+      processed: 1,
+      total: 2,
+      filesChanged: 1,
+      replacements: 1,
+    });
+    expect(ctx.replaceAllButton.textContent).toBe('取消替换（1/2）');
 
     resolveReplace({
       filesChanged: 2,
@@ -942,6 +958,43 @@ describe('workspace search', () => {
     await vi.waitFor(() => {
       expect(ctx.replaceAllButton.disabled).toBe(false);
     });
+    expect(ctx.replaceAllButton.textContent).toBe('全部替换');
+  });
+
+  it('运行中可点击取消，等待原生任务恢复后再恢复按钮', async () => {
+    const ctx = setup();
+    ctx.listFiles.mockResolvedValue(['/docs/a.md']);
+    await ctx.controller.openFolder('/docs');
+    ctx.searchWorkspace.mockResolvedValue([{ path: '/docs/a.md', line: 1, preview: 'hit' }]);
+    typeQuery(ctx, 'hit');
+    pressEnter(ctx);
+    await vi.waitFor(() => {
+      expect(ctx.searchWorkspace).toHaveBeenCalledTimes(1);
+    });
+    ctx.replaceInput.value = 'x';
+    ctx.confirmAction.mockResolvedValueOnce(true);
+    let rejectReplace: (error: unknown) => void = () => {};
+    ctx.replaceWorkspace.mockImplementationOnce(
+      () =>
+        new Promise<WorkspaceReplaceResult>((_resolve, reject) => {
+          rejectReplace = reject;
+        }),
+    );
+    ctx.replaceAllButton.click();
+    await vi.waitFor(() => {
+      expect(ctx.replaceWorkspace).toHaveBeenCalledTimes(1);
+    });
+    const run = ctx.replaceWorkspace.mock.calls[0]?.[3];
+    ctx.replaceAllButton.click();
+    expect(run?.signal?.aborted).toBe(true);
+    expect(ctx.replaceAllButton.disabled).toBe(true);
+    expect(ctx.replaceAllButton.textContent).toBe('正在取消并恢复…');
+
+    rejectReplace(new WorkspaceReplaceCancelledError());
+    await vi.waitFor(() => {
+      expect(ctx.notify).toHaveBeenCalledWith('已取消替换，已恢复所有已修改文件', 'info');
+    });
+    expect(ctx.replaceAllButton.disabled).toBe(false);
     expect(ctx.replaceAllButton.textContent).toBe('全部替换');
   });
 

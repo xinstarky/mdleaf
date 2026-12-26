@@ -4,7 +4,7 @@
 
 [简体中文](README.md) · [English](README.en.md) · [下载最新版](https://github.com/xinstarky/mdleaf/releases/latest) · [问题反馈](https://github.com/xinstarky/mdleaf/issues)
 
-当前版本：**v1.0.38**　变更记录见 [CHANGELOG.md](CHANGELOG.md)。
+当前版本：**v1.0.39**　变更记录见 [CHANGELOG.md](CHANGELOG.md)。
 
 Mdleaf 将可靠的 Markdown 编译内核、命令行工具与日常写作编辑器整合在同一套仓库中。无需账号或云端托管，即可在本地完成写作、知识整理、翻译、导出与发布。
 
@@ -64,7 +64,7 @@ pnpm --filter @mdleaf/cli exec mdleaf check-links notes/*.md
 ### 知识管理与工作区
 
 - 支持 `[[双链]]` 跳转、frontmatter 与正文标签、反向链接，以及可导出为 SVG 的知识关系图。
-- 桌面端可记住上次工作区，提供目录树、新建/重命名/删除、拖拽移动、外部修改自动重载、按正则/全词/文件名搜索及批量替换。
+- 桌面端可记住上次工作区，提供目录树、新建/重命名/删除、拖拽移动、外部修改自动重载、按正则/全词/文件名搜索及可取消的批量替换；取消或写入失败时会回滚已修改文件。
 - 粘贴或拖入图片时，会保存到文档旁的 `assets/` 目录，处理重名并将大图转为 WebP；可在预览右键菜单中重命名并同步更新引用。
 
 ### 导出、发布与演示

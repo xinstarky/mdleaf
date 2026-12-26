@@ -1,6 +1,6 @@
 {
   "name": "@mdleaf/plugins",
-  "version": "1.0.38",
+  "version": "1.0.39",
   "description": "Official plugins for the Mdleaf Markdown compiler",
   "license": "MIT",
   "author": "xinstarky",

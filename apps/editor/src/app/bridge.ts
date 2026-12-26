@@ -316,6 +316,36 @@ export interface WorkspaceReplaceResult {
   scan: WorkspaceScanInfo;
 }
 
+export interface WorkspaceReplaceProgress {
+  phase: 'scanning' | 'replacing' | 'rolling-back' | 'completed' | string;
+  processed: number;
+  total: number;
+  filesChanged: number;
+  replacements: number;
+}
+
+interface WorkspaceReplaceJobStatus {
+  jobId: string;
+  state: 'running' | 'completed' | 'cancelled' | 'rolled-back' | 'failed' | string;
+  progress: WorkspaceReplaceProgress;
+  result: WorkspaceReplaceResult | null;
+  error: string | null;
+  rollbackFailures: string[];
+}
+
+export interface WorkspaceReplaceRunOptions {
+  signal?: AbortSignal;
+  onProgress?: (progress: WorkspaceReplaceProgress) => void;
+  onWarning?: (message: string) => void;
+}
+
+export class WorkspaceReplaceCancelledError extends Error {
+  constructor() {
+    super(t('批量替换已取消，已恢复所有已修改文件'));
+    this.name = 'WorkspaceReplaceCancelledError';
+  }
+}
+
 export interface WorkspaceSearchResult {
   matches: WorkspaceSearchMatch[];
   filesScanned: number;
@@ -397,10 +427,11 @@ export async function desktopReplaceWorkspace(
   root: string,
   options: WorkspaceSearchOptions,
   replacement: string,
+  run: WorkspaceReplaceRunOptions = {},
 ): Promise<WorkspaceReplaceResult> {
   const call = invoke();
   if (call === null) throw new Error(t('当前不是桌面环境'));
-  const result = await call<unknown>('replace_workspace', {
+  const jobId = await call<string>('start_workspace_replace', {
     root,
     query: options.query,
     replacement,
@@ -409,7 +440,88 @@ export async function desktopReplaceWorkspace(
     wholeWord: options.wholeWord,
     fileFilter: options.fileFilter,
   });
-  return parseWorkspaceReplaceResult(result);
+  if (typeof jobId !== 'string' || jobId === '') {
+    throw new Error(t('无法启动批量替换任务'));
+  }
+  let cancelRequested = false;
+  const cancelJob = (): void => {
+    if (cancelRequested) return;
+    cancelRequested = true;
+    void Promise.resolve(call('cancel_workspace_replace', { jobId })).catch(() => undefined);
+  };
+  if (run.signal?.aborted === true) cancelJob();
+  else run.signal?.addEventListener('abort', cancelJob, { once: true });
+  try {
+    for (;;) {
+      const raw = await call<unknown>('workspace_replace_status', { jobId });
+      const status = parseWorkspaceReplaceJobStatus(raw);
+      run.onProgress?.(status.progress);
+      if (status.state === 'running') {
+        await new Promise<void>((resolve) => window.setTimeout(resolve, 80));
+        continue;
+      }
+      if (status.state === 'completed') {
+        const result = status.result ?? parseWorkspaceReplaceResult(null);
+        if (status.rollbackFailures.length > 0) {
+          run.onWarning?.(
+            t('替换已完成，但部分临时备份未能清理：{error}', {
+              error: status.rollbackFailures.join('；'),
+            }),
+          );
+        }
+        return result;
+      }
+      if (status.state === 'cancelled' && status.rollbackFailures.length === 0) {
+        throw new WorkspaceReplaceCancelledError();
+      }
+      const error = status.error ?? t('未知错误');
+      if (status.rollbackFailures.length > 0) {
+        throw new Error(
+          t('批量替换失败，且部分文件恢复失败：{error}；{failures}', {
+            error,
+            failures: status.rollbackFailures.join('；'),
+          }),
+        );
+      }
+      if (status.state === 'rolled-back') {
+        throw new Error(
+          t('批量替换失败，已恢复所有已修改文件：{error}', {
+            error,
+          }),
+        );
+      }
+      throw new Error(t('批量替换失败：{error}', { error }));
+    }
+  } finally {
+    run.signal?.removeEventListener('abort', cancelJob);
+  }
+}
+
+function parseWorkspaceReplaceProgress(value: unknown): WorkspaceReplaceProgress {
+  const record =
+    typeof value === 'object' && value !== null ? (value as Record<string, unknown>) : {};
+  return {
+    phase: typeof record.phase === 'string' ? record.phase : 'scanning',
+    processed: numberField(record, 'processed'),
+    total: numberField(record, 'total'),
+    filesChanged: numberField(record, 'filesChanged') || numberField(record, 'files_changed'),
+    replacements: numberField(record, 'replacements'),
+  };
+}
+
+function parseWorkspaceReplaceJobStatus(value: unknown): WorkspaceReplaceJobStatus {
+  const record =
+    typeof value === 'object' && value !== null ? (value as Record<string, unknown>) : {};
+  const rawResult = record.result;
+  const hasResult = typeof rawResult === 'object' && rawResult !== null;
+  return {
+    jobId: typeof record.jobId === 'string' ? record.jobId : String(record.job_id ?? ''),
+    state: typeof record.state === 'string' ? record.state : 'failed',
+    progress: parseWorkspaceReplaceProgress(record.progress),
+    result: hasResult ? parseWorkspaceReplaceResult(rawResult) : null,
+    error: typeof record.error === 'string' && record.error !== '' ? record.error : null,
+    rollbackFailures: stringArray(record.rollbackFailures ?? record.rollback_failures),
+  };
 }
 
 export async function desktopPreviewWorkspaceReplace(

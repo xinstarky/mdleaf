@@ -1586,8 +1586,8 @@ workspaceController = createWorkspaceController({
   searchWorkspace: (root, options) => desktopSearchWorkspace(root, options),
   previewWorkspaceReplace: (root, options, replacement) =>
     desktopPreviewWorkspaceReplace(root, options, replacement),
-  replaceWorkspace: async (root, options, replacement) => {
-    const result = await desktopReplaceWorkspace(root, options, replacement);
+  replaceWorkspace: async (root, options, replacement, run) => {
+    const result = await desktopReplaceWorkspace(root, options, replacement, run);
     await handleWorkspaceFilesReplaced(result.files);
     return result;
   },
