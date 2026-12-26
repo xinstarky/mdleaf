@@ -5,6 +5,7 @@
  * - 自动检查每 24 小时最多一次，失败静默；手动检查返回结果供设置面板显示。
  */
 
+import { desktopFetch, inDesktop } from '../app/bridge.js';
 import { isAbortError } from '../shared/errors.js';
 import { isRecord } from '../shared/guards.js';
 import { readLocal, writeLocal } from '../shared/storage.js';
@@ -376,7 +377,8 @@ export function createUpdateManager(options: UpdateManagerOptions): UpdateManage
   const currentVersion = options.currentVersion;
   const feedUrl = options.feedUrl;
   const fetchImpl: UpdateFetch =
-    options.fetchImpl ?? ((input, init) => globalThis.fetch(input, init));
+    options.fetchImpl ??
+    ((input, init) => (inDesktop() ? desktopFetch(input, init) : globalThis.fetch(input, init)));
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const now = options.now ?? (() => Date.now());
   const storage = options.storage ?? defaultStorage;

@@ -83,7 +83,7 @@ describe('桌面端 CSP 约束', () => {
     expect(imgSrc).toContain('https:');
   });
 
-  it('http://localhost 与 http://127.0.0.1 只出现在 connect-src，且 connect-src 无裸 http:', () => {
+  it('渲染进程不能直接连接外部网络，AI 与更新请求必须经过原生代理', () => {
     for (const [name, tokens] of directives) {
       if (name === 'connect-src') continue;
       const httpTokens = tokens.filter((token) => token.startsWith('http:'));
@@ -91,11 +91,6 @@ describe('桌面端 CSP 约束', () => {
     }
     const connectSrc = directives.get('connect-src');
     expect(connectSrc, 'CSP 缺少 connect-src 指令').toBeDefined();
-    expect(connectSrc).not.toContain('http:');
-    const allowedHttp = ['http://localhost:*', 'http://127.0.0.1:*'];
-    for (const token of connectSrc ?? []) {
-      if (!token.startsWith('http:')) continue;
-      expect(allowedHttp, `connect-src 出现未允许的明文来源 ${token}：${csp}`).toContain(token);
-    }
+    expect(connectSrc).toEqual(["'self'"]);
   });
 });

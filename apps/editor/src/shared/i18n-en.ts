@@ -722,6 +722,13 @@ export const EN: Record<string, string> = {
     'Invalid translation API address; only http:// or https:// is supported',
   '桌面端仅支持 HTTPS，或使用 localhost / 127.0.0.1 的本机 HTTP 服务；其他地址请启用 HTTPS':
     'The desktop app supports HTTPS or local HTTP services on localhost / 127.0.0.1; enable HTTPS for other addresses',
+  '无法使用系统加密保存 API Key；本次运行仍可使用，退出后需要重新输入':
+    'The API key could not be saved with system encryption; it can be used for this run but must be entered again after exit',
+  桌面网络代理仅支持文本请求体: 'The desktop network proxy supports text request bodies only',
+  无法启动桌面网络请求: 'Could not start the desktop network request',
+  '桌面网络响应缺少 HTTP 状态码':
+    'The desktop network response did not include an HTTP status code',
+  桌面网络请求失败: 'Desktop network request failed',
   '翻译服务鉴权失败，请检查 API Key':
     'Translation service authentication failed; check the API key',
   '翻译服务请求过于频繁，请稍后重试': 'Translation service is rate limited; try again later',

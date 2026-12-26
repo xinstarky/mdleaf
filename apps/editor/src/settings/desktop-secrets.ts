@@ -24,6 +24,8 @@ export interface HydratedDesktopSecrets {
   readonly apiKey: string | null;
   /** 明文已安全迁移或原本为空，可以从设置 JSON 中清除 translateApiKey */
   readonly clearLegacyPlaintext: boolean;
+  /** 本次会话可以使用 Key，但系统加密失败，退出后需要重新输入 */
+  readonly persistFailed: boolean;
 }
 
 /**
@@ -40,11 +42,17 @@ export async function hydrateDesktopSecrets(
   // 支持的系统加密对空串返回空串；旧版壳/不支持的平台返回 null
   const probe = await bridge.protect('');
   if (probe === null) {
-    return { available: false, apiKey: null, clearLegacyPlaintext: false };
+    return {
+      available: false,
+      apiKey: null,
+      clearLegacyPlaintext: false,
+      persistFailed: false,
+    };
   }
 
   let apiKey = legacyPlaintext;
   let encryptedStored = false;
+  let persistFailed = false;
 
   const encrypted = storage.getItem(SECRET_SETTINGS_KEY);
   if (encrypted !== null && encrypted !== '') {
@@ -65,12 +73,15 @@ export async function hydrateDesktopSecrets(
     if (migrated !== null && migrated !== '') {
       storage.setItem(SECRET_SETTINGS_KEY, migrated);
       encryptedStored = true;
+    } else {
+      persistFailed = true;
     }
   }
 
   return {
     available: true,
     apiKey: apiKey === '' ? null : apiKey,
-    clearLegacyPlaintext: apiKey === '' || encryptedStored,
+    clearLegacyPlaintext: apiKey === '' || encryptedStored || persistFailed,
+    persistFailed,
   };
 }

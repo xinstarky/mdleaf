@@ -4,7 +4,7 @@
 
 [简体中文](README.md) · [English](README.en.md) · [Download latest](https://github.com/xinstarky/mdleaf/releases/latest) · [Report an issue](https://github.com/xinstarky/mdleaf/issues)
 
-Current version: **v1.0.39** · See [CHANGELOG.md](CHANGELOG.md) for release notes.
+Current version: **v1.0.40** · See [CHANGELOG.md](CHANGELOG.md) for release notes.
 
 Mdleaf brings a reliable Markdown compilation core, command-line tools, and an editor for everyday writing together in one repository. Without an account or cloud hosting, you can write, organize knowledge, translate, export, and publish locally.
 
@@ -88,6 +88,7 @@ pnpm --filter @mdleaf/cli exec mdleaf check-links notes/*.md
 - Includes ten themes: Light, Dark, Paper, Sage, Midnight, Mocha, Sakura, Sea Salt, Dusk, and Forest. Follow system, increased-contrast support, typography settings, and custom CSS are available; imported CSS has `@import`, external `url()`, and similar constructs removed.
 - Supports a system tray, optional close-to-tray, always on top, single-instance focus, file associations, and a portable data directory.
 - By default, the main preview, translation preview, presentation mode, history, translation/AI dialogs, and AI Q&A block remote resources. This can be adjusted under Settings → Security. The desktop CSP additionally blocks plaintext HTTP remote images; see [PRIVACY.md](PRIVACY.md) for the exact boundaries.
+- Desktop AI, translation, and update checks go through a native Rust network layer; the renderer CSP restricts `connect-src` to the app itself. If Windows DPAPI encryption fails, an API key stays only in memory for the current run and is not written as plaintext.
 - Renaming a workspace file migrates its local history and AI chats to the new path; deletion warns and clears the associated records. Settings → General → Local data can clear all saved history, saved AI chats, and translation cache together.
 - Version updates are enabled only when the build sets `MDLEAF_UPDATE_API_URL`. The app reads version metadata at most once every 24 hours and never downloads or installs automatically. Downloads and installation require a manual action and are verified with an ECDSA P-256 manifest signature, SHA-256, and file size.
 

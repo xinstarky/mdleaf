@@ -2,6 +2,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   desktopDownloadUpdate,
+  desktopFetch,
   desktopHideWindow,
   desktopInitialFile,
   desktopInstallUpdate,
@@ -397,6 +398,55 @@ describe('bridge 桌面调用', () => {
       desktopReplaceWorkspace('/docs', options, 'y', { signal: controller.signal }),
     ).rejects.toBeInstanceOf(WorkspaceReplaceCancelledError);
     expect(invoke).toHaveBeenCalledWith('cancel_workspace_replace', { jobId: 'job-cancel' });
+  });
+
+  it('桌面网络代理以流式 Response 暴露原生任务结果', async () => {
+    let polls = 0;
+    const invoke = invokeOf(async (command) => {
+      if (command === 'start_native_http') return 'http-job';
+      if (command === 'poll_native_http') {
+        polls += 1;
+        if (polls === 1) {
+          return {
+            state: 'streaming',
+            status: 200,
+            content_type: 'text/event-stream',
+            chunk: 'hel',
+          };
+        }
+        if (polls === 2) {
+          return { state: 'streaming', status: 200, chunk: 'lo' };
+        }
+        return { state: 'completed', status: 200, chunk: '' };
+      }
+      if (command === 'release_native_http') return true;
+      return null;
+    });
+    setTauri({ core: { invoke } });
+    const response = await desktopFetch('https://api.example.com/v1/chat/completions', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer test', 'Content-Type': 'application/json' },
+      body: '{"stream":true}',
+    });
+    expect(response.status).toBe(200);
+    expect(response.headers.get('content-type')).toBe('text/event-stream');
+    await expect(response.text()).resolves.toBe('hello');
+    expect(invoke).toHaveBeenCalledWith('start_native_http', {
+      method: 'POST',
+      url: 'https://api.example.com/v1/chat/completions',
+      headers: [
+        { name: 'Authorization', value: ['Bearer', 'test'].join(' ') },
+        { name: 'Content-Type', value: 'application/json' },
+      ],
+      body: '{"stream":true}',
+    });
+    expect(invoke).toHaveBeenCalledWith('release_native_http', { jobId: 'http-job' });
+
+    const aborted = new AbortController();
+    aborted.abort();
+    await expect(
+      desktopFetch('https://api.example.com/v1/models', { signal: aborted.signal }),
+    ).rejects.toMatchObject({ name: 'AbortError' });
   });
 
   it('首次启动读取命令行里的文件路径', async () => {

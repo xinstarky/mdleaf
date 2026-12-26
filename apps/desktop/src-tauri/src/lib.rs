@@ -4,6 +4,7 @@ mod constants;
 mod file_io;
 mod grants;
 mod knowledge;
+mod net_proxy;
 mod path_security;
 mod pdf;
 mod platform;
@@ -32,6 +33,9 @@ use file_io::{
 };
 use grants::Grants;
 use knowledge::workspace_knowledge;
+use net_proxy::{
+    cancel_native_http, poll_native_http, release_native_http, start_native_http, NativeHttpJobs,
+};
 use pdf::html_to_pdf;
 use printing::{list_printers, print_to_pdf, print_to_printer};
 use share::{create_share_temp_dir, start_lan_share, stop_lan_share, ShareServer};
@@ -92,6 +96,7 @@ pub fn run() {
                 }
             }
             app.manage(Grants::with_store(store));
+            app.manage(NativeHttpJobs::default());
             app.manage(ShareServer(Mutex::new(None)));
             app.manage(WorkspaceReplaceJobs::default());
             app.manage(UpdateDownload::default());
@@ -216,6 +221,10 @@ pub fn run() {
             cancel_workspace_replace,
             replace_workspace,
             workspace_knowledge,
+            start_native_http,
+            poll_native_http,
+            cancel_native_http,
+            release_native_http,
             read_text,
             read_binary,
             write_text,

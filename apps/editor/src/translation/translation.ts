@@ -1,4 +1,4 @@
-import { inDesktop } from '../app/bridge.js';
+import { desktopFetch, inDesktop } from '../app/bridge.js';
 import { errorMessage, isAbortError } from '../shared/errors.js';
 import { t } from '../shared/i18n.js';
 
@@ -240,6 +240,9 @@ export class TranslationError extends Error {
 }
 
 export type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
+
+const defaultFetch: FetchLike = (input, init) =>
+  inDesktop() ? desktopFetch(input, init) : fetch(input, init);
 
 export function effectiveTargetLanguage(preferred: string, ui: 'zh' | 'en'): string {
   const trimmed = preferred.trim();
@@ -504,7 +507,7 @@ export async function chatCompletion(options: ChatCompletionOptions): Promise<st
   const endpoint = chatCompletionsUrl(baseUrl);
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
   if (apiKey !== '') headers.Authorization = `Bearer ${apiKey}`;
-  const fetchImpl = options.fetchImpl ?? ((input, init) => fetch(input, init));
+  const fetchImpl = options.fetchImpl ?? defaultFetch;
 
   const controller = new AbortController();
   let timedOut = false;
@@ -643,7 +646,7 @@ export async function streamChatCompletion(options: ChatStreamOptions): Promise<
   const endpoint = chatCompletionsUrl(baseUrl);
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
   if (apiKey !== '') headers.Authorization = `Bearer ${apiKey}`;
-  const fetchImpl = options.fetchImpl ?? ((input, init) => fetch(input, init));
+  const fetchImpl = options.fetchImpl ?? defaultFetch;
 
   const controller = new AbortController();
   let timedOut = false;
@@ -885,7 +888,7 @@ export async function listModels(options: ListModelsOptions): Promise<string[]> 
   const apiKey = options.apiKey.trim();
   const headers: Record<string, string> = { Accept: 'application/json' };
   if (apiKey !== '') headers.Authorization = `Bearer ${apiKey}`;
-  const fetchImpl = options.fetchImpl ?? ((input, init) => fetch(input, init));
+  const fetchImpl = options.fetchImpl ?? defaultFetch;
   const { signal, timeoutMs = DEFAULT_LIST_MODELS_TIMEOUT_MS } = options;
 
   const controller = new AbortController();

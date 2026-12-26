@@ -1,3 +1,4 @@
+import { desktopFetch, inDesktop } from '../app/bridge.js';
 import type { ChatReasoningOptions, TranslationConfig } from '../translation/translation.js';
 
 type ReasoningControl = 'none' | 'toggle' | 'effort' | 'budget';
@@ -768,6 +769,9 @@ interface DiscoveryFetchResponse {
 
 type DiscoveryFetch = (input: string, init?: RequestInit) => Promise<DiscoveryFetchResponse>;
 
+const defaultDiscoveryFetch: DiscoveryFetch = (input, init) =>
+  inDesktop() ? desktopFetch(input, init) : fetch(input, init);
+
 function asRecord(value: unknown): Record<string, unknown> | null {
   return value !== null && typeof value === 'object' ? (value as Record<string, unknown>) : null;
 }
@@ -864,7 +868,7 @@ function ollamaProfileFromShow(value: unknown): ReasoningProfile | null {
 
 export async function discoverReasoningProfile(
   config: Pick<TranslationConfig, 'baseUrl' | 'model' | 'apiKey'>,
-  fetchImpl: DiscoveryFetch = (input, init) => fetch(input, init),
+  fetchImpl: DiscoveryFetch = defaultDiscoveryFetch,
   timeoutMs = 6000,
 ): Promise<ReasoningProfile | null> {
   const provider = providerFromConfig(config);

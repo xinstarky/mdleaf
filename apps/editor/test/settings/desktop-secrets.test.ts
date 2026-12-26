@@ -63,6 +63,7 @@ describe('desktop-secrets', () => {
       available: true,
       apiKey: 'sk-legacy',
       clearLegacyPlaintext: true,
+      persistFailed: false,
     });
     expect(storage.data.get(SECRET_SETTINGS_KEY)).toBe('enc:sk-legacy');
   });
@@ -85,17 +86,19 @@ describe('desktop-secrets', () => {
       available: false,
       apiKey: null,
       clearLegacyPlaintext: false,
+      persistFailed: false,
     });
     expect(storage.data.size).toBe(0);
   });
 
-  it('加密迁移失败时不清除设置中的明文，避免丢失 API Key', async () => {
+  it('加密迁移失败时仅保留在本次会话内存，不再把明文写回设置', async () => {
     const storage = memoryStorage();
     const { bridge } = createBridge({ failProtectValue: true });
     const result = await hydrateDesktopSecrets(bridge, storage, 'sk-legacy');
     expect(result.available).toBe(true);
     expect(result.apiKey).toBe('sk-legacy');
-    expect(result.clearLegacyPlaintext).toBe(false);
+    expect(result.clearLegacyPlaintext).toBe(true);
+    expect(result.persistFailed).toBe(true);
     expect(storage.data.has(SECRET_SETTINGS_KEY)).toBe(false);
   });
 
@@ -107,6 +110,7 @@ describe('desktop-secrets', () => {
       available: true,
       apiKey: 'sk-fallback',
       clearLegacyPlaintext: true,
+      persistFailed: false,
     });
     expect(storage.data.get(SECRET_SETTINGS_KEY)).toBe('enc:sk-fallback');
   });
@@ -119,6 +123,7 @@ describe('desktop-secrets', () => {
       available: true,
       apiKey: null,
       clearLegacyPlaintext: true,
+      persistFailed: false,
     });
     expect(storage.data.size).toBe(0);
   });

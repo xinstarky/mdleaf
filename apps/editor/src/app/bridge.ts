@@ -563,6 +563,170 @@ export async function desktopRead(path: string): Promise<DesktopFile> {
   return { path, name: baseName(path), contents: String(contents ?? '') };
 }
 
+interface NativeHttpPoll {
+  state: string;
+  status: number | null;
+  contentType: string;
+  chunk: string;
+  error: string | null;
+}
+
+function parseNativeHttpPoll(value: unknown): NativeHttpPoll {
+  const record =
+    typeof value === 'object' && value !== null ? (value as Record<string, unknown>) : {};
+  const rawStatus = record.status;
+  return {
+    state: typeof record.state === 'string' ? record.state : 'failed',
+    status:
+      typeof rawStatus === 'number' && rawStatus >= 100 && rawStatus <= 599 ? rawStatus : null,
+    contentType:
+      typeof record.contentType === 'string'
+        ? record.contentType
+        : typeof record.content_type === 'string'
+          ? record.content_type
+          : '',
+    chunk: typeof record.chunk === 'string' ? record.chunk : '',
+    error: typeof record.error === 'string' && record.error !== '' ? record.error : null,
+  };
+}
+
+function abortError(): DOMException {
+  return new DOMException('The native network request was cancelled', 'AbortError');
+}
+
+function abortRequested(signal: AbortSignal | null | undefined): boolean {
+  return signal?.aborted === true;
+}
+
+/** 桌面端 AI / 翻译请求统一经 Rust 网络代理，保留流式响应但绕过 WebView CORS/CSP。 */
+export async function desktopFetch(
+  input: string | URL | Request,
+  init: RequestInit = {},
+): Promise<Response> {
+  const call = invoke();
+  if (call === null) return fetch(input, init);
+  const url =
+    typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+  const signal = init.signal ?? (input instanceof Request ? input.signal : null);
+  if (abortRequested(signal)) throw abortError();
+  const method = (init.method ?? (input instanceof Request ? input.method : 'GET')).toUpperCase();
+  const headers = new Headers(
+    init.headers ?? (input instanceof Request ? input.headers : undefined),
+  );
+  const rawBody = init.body ?? (input instanceof Request ? input.body : null);
+  if (rawBody !== null && typeof rawBody !== 'string') {
+    throw new Error(t('桌面网络代理仅支持文本请求体'));
+  }
+  const jobId = await call<string>('start_native_http', {
+    method,
+    url,
+    headers: [...headers.entries()].map(([name, value]) => ({ name, value })),
+    body: rawBody,
+  });
+  if (typeof jobId !== 'string' || jobId === '') {
+    throw new Error(t('无法启动桌面网络请求'));
+  }
+  let released = false;
+  let cancelSent = false;
+  const release = (): void => {
+    if (released) return;
+    released = true;
+    void Promise.resolve(call('release_native_http', { jobId })).catch(() => undefined);
+  };
+  const cancel = (): void => {
+    if (cancelSent || released) return;
+    cancelSent = true;
+    void Promise.resolve(call('cancel_native_http', { jobId })).catch(() => undefined);
+  };
+  signal?.addEventListener('abort', cancel, { once: true });
+  const poll = async (): Promise<NativeHttpPoll> =>
+    parseNativeHttpPoll(await call<unknown>('poll_native_http', { jobId }));
+  const wait = (): Promise<void> => new Promise((resolve) => window.setTimeout(resolve, 12));
+
+  let first: NativeHttpPoll;
+  try {
+    for (;;) {
+      if (abortRequested(signal)) {
+        cancel();
+        throw abortError();
+      }
+      first = await poll();
+      if (first.status !== null) break;
+      if (first.state === 'completed' || first.state === 'streaming') {
+        throw new Error(t('桌面网络响应缺少 HTTP 状态码'));
+      }
+      if (first.state === 'cancelled') throw abortError();
+      if (first.state === 'failed') {
+        throw new Error(first.error ?? t('桌面网络请求失败'));
+      }
+      await wait();
+    }
+  } catch (error) {
+    signal?.removeEventListener('abort', cancel);
+    release();
+    throw abortRequested(signal) ? abortError() : error;
+  }
+
+  const status = first.status;
+  const responseHeaders = new Headers();
+  if (first.contentType !== '') responseHeaders.set('content-type', first.contentType);
+  if (status === 101 || status === 204 || status === 205 || status === 304) {
+    signal?.removeEventListener('abort', cancel);
+    release();
+    return new Response(null, { status, headers: responseHeaders });
+  }
+  const encoder = new TextEncoder();
+  let initialChunk = first.chunk;
+  const stream = new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      if (initialChunk !== '') {
+        controller.enqueue(encoder.encode(initialChunk));
+        initialChunk = '';
+        return;
+      }
+      for (;;) {
+        let current: NativeHttpPoll;
+        try {
+          current = await poll();
+        } catch (error) {
+          controller.error(error);
+          signal?.removeEventListener('abort', cancel);
+          release();
+          return;
+        }
+        if (current.chunk !== '') {
+          controller.enqueue(encoder.encode(current.chunk));
+          return;
+        }
+        if (current.state === 'completed' || current.state === 'streaming') {
+          if (current.state === 'completed') {
+            controller.close();
+            signal?.removeEventListener('abort', cancel);
+            release();
+            return;
+          }
+        } else if (current.state === 'cancelled' || abortRequested(signal)) {
+          controller.error(abortError());
+          release();
+          return;
+        } else {
+          controller.error(new Error(current.error ?? t('桌面网络请求失败')));
+          signal?.removeEventListener('abort', cancel);
+          release();
+          return;
+        }
+        await wait();
+      }
+    },
+    cancel() {
+      cancel();
+      signal?.removeEventListener('abort', cancel);
+      release();
+    },
+  });
+  return new Response(stream, { status, headers: responseHeaders });
+}
+
 export async function desktopSave(
   path: string | null,
   contents: string,

@@ -139,10 +139,13 @@ test('检查更新失败时显示原因与排查建议，且不重复提示', as
 });
 
 test('桌面端可在应用内下载、校验并覆盖更新，不打开外部网站', async ({ page }) => {
-  await page.addInitScript(() => {
+  const feedOrigin = 'https://updates.e2e.invalid';
+  const feedBody = updateFeed(feedOrigin, '999.0.0', '- 应用内更新测试');
+  await page.addInitScript((body) => {
     const listeners = new Map<string, Array<(event: { payload: unknown }) => void>>();
     const calls: Array<{ command: string; args: Record<string, unknown> | undefined }> = [];
     const opened: string[] = [];
+    let nativePolls = 0;
     (window as unknown as { __updateCalls?: typeof calls }).__updateCalls = calls;
     (window as unknown as { __openedUrls?: string[] }).__openedUrls = opened;
     window.open = ((url: string | URL | undefined) => {
@@ -154,6 +157,20 @@ test('桌面端可在应用内下载、校验并覆盖更新，不打开外部�
     };
     const invoke = async (command: string, args?: Record<string, unknown>): Promise<unknown> => {
       calls.push({ command, args });
+      if (command === 'start_native_http') return 'update-feed-job';
+      if (command === 'poll_native_http') {
+        nativePolls += 1;
+        if (nativePolls === 1) {
+          return {
+            state: 'streaming',
+            status: 200,
+            content_type: 'application/json',
+            chunk: body,
+          };
+        }
+        return { state: 'completed', status: 200, chunk: '' };
+      }
+      if (command === 'release_native_http') return true;
       if (command === 'update_target_mode') return 'portable';
       if (command === 'download_update') {
         const total = Number(args?.size ?? 0);
@@ -188,16 +205,7 @@ test('桌面端可在应用内下载、校验并覆盖更新，不打开外部�
         }),
       },
     };
-  });
-  let feedOrigin = '';
-  await page.route('**/updates/latest.json', (route) => {
-    feedOrigin = new URL(route.request().url()).origin;
-    return route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: updateFeed(feedOrigin, '999.0.0', '- 应用内更新测试'),
-    });
-  });
+  }, feedBody);
   await page.goto('/');
   await ensureEditorReady(page);
 

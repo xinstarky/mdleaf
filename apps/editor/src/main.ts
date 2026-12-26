@@ -258,8 +258,10 @@ async function hydrateDesktopSecrets(): Promise<void> {
   );
   desktopSecretsAvailable = secrets.available;
   if (secrets.apiKey !== null) settings.translateApiKey = secrets.apiKey;
-  // 迁移失败时保留设置里的明文，避免丢失用户的 API Key
   if (secrets.clearLegacyPlaintext) saveSettings({ ...settings, translateApiKey: '' });
+  if (secrets.persistFailed) {
+    toast(t('无法使用系统加密保存 API Key；本次运行仍可使用，退出后需要重新输入'), 'warning', 5200);
+  }
 }
 
 function persistSettings(): void {
@@ -279,8 +281,13 @@ function persistSettings(): void {
     if (encrypted !== null && encrypted !== '') {
       writeLocal(SECRET_SETTINGS_KEY, encrypted);
     } else if (settings.translateApiKey === apiKey) {
-      // 系统加密失败时回退为明文保存，避免用户丢失 API Key
-      saveSettings(settings);
+      removeLocal(SECRET_SETTINGS_KEY);
+      saveSettings({ ...settings, translateApiKey: '' });
+      toast(
+        t('无法使用系统加密保存 API Key；本次运行仍可使用，退出后需要重新输入'),
+        'warning',
+        5200,
+      );
     }
   });
 }
