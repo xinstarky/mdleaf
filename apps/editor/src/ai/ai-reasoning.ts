@@ -1,5 +1,9 @@
 import { desktopFetch, inDesktop } from '../app/bridge.js';
-import type { ChatReasoningOptions, TranslationConfig } from '../translation/translation.js';
+import {
+  type ChatReasoningOptions,
+  NATIVE_STORED_API_KEY_HEADER,
+  type TranslationConfig,
+} from '../translation/translation.js';
 
 type ReasoningControl = 'none' | 'toggle' | 'effort' | 'budget';
 
@@ -867,7 +871,7 @@ function ollamaProfileFromShow(value: unknown): ReasoningProfile | null {
 }
 
 export async function discoverReasoningProfile(
-  config: Pick<TranslationConfig, 'baseUrl' | 'model' | 'apiKey'>,
+  config: Pick<TranslationConfig, 'baseUrl' | 'model' | 'apiKey' | 'apiKeyStored'>,
   fetchImpl: DiscoveryFetch = defaultDiscoveryFetch,
   timeoutMs = 6000,
 ): Promise<ReasoningProfile | null> {
@@ -883,6 +887,7 @@ export async function discoverReasoningProfile(
         .replace(/\/chat\/completions$/iu, '');
       const headers: Record<string, string> = {};
       if (config.apiKey.trim() !== '') headers.Authorization = `Bearer ${config.apiKey.trim()}`;
+      else if (config.apiKeyStored === true) headers[NATIVE_STORED_API_KEY_HEADER] = '1';
       const response = await fetchImpl(`${base}/models`, {
         method: 'GET',
         headers,

@@ -145,6 +145,8 @@ import { writeClipboard } from './clipboard.js';
 export interface TranslateAiDialogsDeps {
   editor: EditorHandle;
   getSettings(): Settings;
+  hasStoredApiKey(): boolean;
+  setTranslateApiKey(value: string): void;
   persistSettings(): void;
   syncSettingsUi(): void;
   getTranslateFlow(): TranslateFlow;
@@ -341,7 +343,7 @@ export function createTranslateAiDialogs(deps: TranslateAiDialogsDeps): Translat
       settings.translateBaseUrl = provider.baseUrl;
       settings.translateModel = model.trim();
       // 切换服务商时控制器会清空旧 Key 的输入框，这里同步持久化
-      if (translateApiKeyInput.value === '') settings.translateApiKey = '';
+      if (translateApiKeyInput.value === '') deps.setTranslateApiKey('');
       persistSettings();
       syncSettingsUi();
     },
@@ -355,6 +357,7 @@ export function createTranslateAiDialogs(deps: TranslateAiDialogsDeps): Translat
     },
     getProviderId: () => getSettings().translateProvider,
     getTarget: () => getTranslateFlow().currentTargetLanguage(),
+    hasStoredApiKey: () => deps.hasStoredApiKey(),
     onModelOptionsChange: (models) => {
       translateModelOptions.length = 0;
       translateModelOptions.push(...models);

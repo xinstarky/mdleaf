@@ -269,6 +269,33 @@ export async function desktopDeleteWorkspaceEntry(root: string, path: string): P
   await call('workspace_delete_entry', { root, path });
 }
 
+export async function desktopApiKeyStatus(baseUrl: string): Promise<boolean> {
+  const call = invoke();
+  if (call === null) return false;
+  return (await call<unknown>('api_key_status', { baseUrl })) === true;
+}
+
+export async function desktopStoreApiKey(baseUrl: string, apiKey: string): Promise<void> {
+  const call = invoke();
+  if (call === null) throw new Error(t('当前不是桌面环境'));
+  await call('api_key_store', { baseUrl, apiKey });
+}
+
+export async function desktopImportApiKeyCiphertext(
+  baseUrl: string,
+  ciphertext: string,
+): Promise<void> {
+  const call = invoke();
+  if (call === null) throw new Error(t('当前不是桌面环境'));
+  await call('api_key_import_ciphertext', { baseUrl, ciphertext });
+}
+
+export async function desktopClearApiKey(): Promise<void> {
+  const call = invoke();
+  if (call === null) return;
+  await call('api_key_clear');
+}
+
 export interface FileStamp {
   modifiedMs: number;
   size: number;
@@ -613,6 +640,8 @@ export async function desktopFetch(
   const headers = new Headers(
     init.headers ?? (input instanceof Request ? input.headers : undefined),
   );
+  const useStoredKey = headers.has('x-mdleaf-stored-key');
+  headers.delete('x-mdleaf-stored-key');
   const rawBody = init.body ?? (input instanceof Request ? input.body : null);
   if (rawBody !== null && typeof rawBody !== 'string') {
     throw new Error(t('桌面网络代理仅支持文本请求体'));
@@ -622,6 +651,7 @@ export async function desktopFetch(
     url,
     headers: [...headers.entries()].map(([name, value]) => ({ name, value })),
     body: rawBody,
+    useStoredKey,
   });
   if (typeof jobId !== 'string' || jobId === '') {
     throw new Error(t('无法启动桌面网络请求'));
@@ -898,30 +928,6 @@ export async function desktopInitialFile(): Promise<string | null> {
   if (call === null) return null;
   const path = await call<string | null>('initial_file');
   return typeof path === 'string' && path !== '' ? path : null;
-}
-
-/** 用系统凭据加密敏感设置（Windows 为当前用户 DPAPI），返回 Base64 密文 */
-export async function desktopSecretProtect(plaintext: string): Promise<string | null> {
-  const call = invoke();
-  if (call === null) return null;
-  try {
-    const value = await call<string>('secret_protect', { plaintext });
-    return typeof value === 'string' ? value : null;
-  } catch {
-    return null;
-  }
-}
-
-/** 还原系统凭据加密的敏感设置；失败或来自其他用户/机器时返回 null */
-export async function desktopSecretUnprotect(ciphertext: string): Promise<string | null> {
-  const call = invoke();
-  if (call === null) return null;
-  try {
-    const value = await call<string>('secret_unprotect', { ciphertext });
-    return typeof value === 'string' ? value : null;
-  } catch {
-    return null;
-  }
 }
 
 /** 启动冒烟：前端初始化完成后通知桌面壳（仅 --smoke-test 启动时生效） */

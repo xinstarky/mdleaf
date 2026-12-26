@@ -86,6 +86,7 @@ export interface EventBindingsDeps {
   getSettings(): Settings;
   replaceSettings(next: Settings): void;
   persistSettings(): void;
+  setTranslateApiKey?(value: string): void;
   getSync(): SyncHandle | null;
   getOutlineResult(): OutlineResult;
   getTabs(): readonly { id: string }[];
@@ -441,6 +442,11 @@ export function bindMainEvents(deps: EventBindingsDeps): void {
       const settings = deps.getSettings();
       const key = input.dataset.translateSetting;
       if (!isTranslateSettingKey(key)) return;
+      if (key === 'translateApiKey' && deps.setTranslateApiKey !== undefined) {
+        deps.setTranslateApiKey(input.value);
+        deps.getTranslateSettingsController()?.refresh();
+        return;
+      }
       settings[key] = input.value;
       deps.persistSettings();
       deps.getTranslateSettingsController()?.refresh();
@@ -449,6 +455,11 @@ export function bindMainEvents(deps: EventBindingsDeps): void {
       const settings = deps.getSettings();
       const key = input.dataset.translateSetting;
       if (!isTranslateSettingKey(key)) return;
+      if (key === 'translateApiKey' && deps.setTranslateApiKey !== undefined) {
+        deps.setTranslateApiKey(input.value.trim());
+        deps.getTranslateSettingsController()?.refresh();
+        return;
+      }
       settings[key] = input.value.trim();
       input.value = settings[key];
       deps.persistSettings();

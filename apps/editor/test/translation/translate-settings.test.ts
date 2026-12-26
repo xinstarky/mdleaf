@@ -24,7 +24,7 @@ function deferred<T>() {
   return { promise, resolve, reject };
 }
 
-function setup() {
+function setup(storedApiKey = false) {
   const { dialog } = fakeDialog();
   const websiteRow = document.createElement('div');
   websiteRow.hidden = true;
@@ -101,6 +101,7 @@ function setup() {
     applyCustom,
     getProviderId: () => providerId,
     getTarget: () => 'English',
+    hasStoredApiKey: () => storedApiKey,
     onModelOptionsChange,
     onModelsFetched,
     fetchModels,
@@ -468,6 +469,17 @@ describe('translate-settings', () => {
     } finally {
       delete target.__TAURI__;
     }
+  });
+
+  it('原生密钥库已保存当前来源时留空输入框仍视为已配置', () => {
+    const ctx = setup(true);
+    ctx.baseUrlInput.value = 'https://api.example.com/v1';
+    ctx.modelInput.value = 'gpt-test';
+    ctx.controller.refresh();
+    expect(ctx.apiKeyInput.value).toBe('');
+    expect(ctx.apiKeyInput.placeholder).toBe('已安全保存；输入新 Key 可替换');
+    expect(ctx.configStatus.textContent).toBe('已配置');
+    expect(ctx.configStatus.dataset.tone).toBe('success');
   });
 
   it('测试连接发送固定 Hello 并展示成功', async () => {

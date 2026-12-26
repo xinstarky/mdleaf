@@ -1,11 +1,14 @@
 import { clearAllAiChatSessions } from './ai/ai-chat-history.js';
 import { createAiFlow } from './ai/ai-flow.js';
 import {
+  desktopApiKeyStatus,
+  desktopClearApiKey,
   desktopCreateWorkspace,
   desktopCreateWorkspaceDir,
   desktopCreateWorkspaceFile,
   desktopDeleteWorkspaceEntry,
   desktopFileStamp,
+  desktopImportApiKeyCiphertext,
   desktopInitialFile,
   desktopListen,
   desktopListPrinters,
@@ -20,9 +23,8 @@ import {
   desktopReplaceWorkspace,
   desktopScanWorkspaceTree,
   desktopSearchWorkspace,
-  desktopSecretProtect,
-  desktopSecretUnprotect,
   desktopSignalReady,
+  desktopStoreApiKey,
   inDesktop,
 } from './app/bridge.js';
 import { createClipboardActions } from './app/clipboard.js';
@@ -54,10 +56,7 @@ import { createStatusBar } from './editor/status-bar.js';
 import { createTableEditor } from './editor/table-dialog.js';
 import { createExportFlows } from './export/export-flows.js';
 import { createKnowledgePanel } from './knowledge/knowledge-panel.js';
-import {
-  hydrateDesktopSecrets as restoreDesktopSecrets,
-  SECRET_SETTINGS_KEY,
-} from './settings/desktop-secrets.js';
+import { SECRET_SETTINGS_KEY } from './settings/desktop-secrets.js';
 import {
   applyAppearance,
   applyTheme,
@@ -202,8 +201,9 @@ import { errorMessage } from './shared/errors.js';
 import { resolveUiLanguage, setUiLanguage, t, translateStaticDom } from './shared/i18n.js';
 import { hydrateIcons } from './shared/icons.js';
 import { baseName, sameFsPath } from './shared/paths.js';
-import { readLocal, removeLocal, writeLocal } from './shared/storage.js';
+import { readLocal, removeLocal } from './shared/storage.js';
 import { createTranslateFlow } from './translation/translate-flow.js';
+import { translationEndpointOrigin } from './translation/translation.js';
 import { clearTranslationCache } from './translation/translation-cache.js';
 import { createCommandPalette } from './ui/command-palette.js';
 import { createConfirmDialog } from './ui/confirm-dialog.js';
@@ -242,54 +242,99 @@ import { createWorkspaceSync } from './workspace/workspace-sync.js';
 
 /* ---------------- 状态 ---------------- */
 
-let desktopSecretsAvailable = false;
-let secretWriteSequence = 0;
+let desktopStoredApiKeyOrigin = '';
+let apiKeyStoreSequence = 0;
+let apiKeyStoreTimer: number | null = null;
 
-/**
- * 桌面端 API Key 不落盘明文：使用系统凭据（Windows 当前用户 DPAPI）加密后存放在单独的
- * localStorage 键中，原 settings JSON 里的明文在首次启动时迁移并移除。
- */
-async function hydrateDesktopSecrets(): Promise<void> {
-  if (!inDesktop()) return;
-  const secrets = await restoreDesktopSecrets(
-    { protect: desktopSecretProtect, unprotect: desktopSecretUnprotect },
-    { getItem: readLocal, setItem: writeLocal, removeItem: removeLocal },
-    settings.translateApiKey,
+function hasStoredApiKeyForCurrentEndpoint(): boolean {
+  const origin = translationEndpointOrigin(settings.translateBaseUrl);
+  return (
+    inDesktop() &&
+    origin !== '' &&
+    desktopStoredApiKeyOrigin !== '' &&
+    origin === desktopStoredApiKeyOrigin
   );
-  desktopSecretsAvailable = secrets.available;
-  if (secrets.apiKey !== null) settings.translateApiKey = secrets.apiKey;
-  if (secrets.clearLegacyPlaintext) saveSettings({ ...settings, translateApiKey: '' });
-  if (secrets.persistFailed) {
-    toast(t('无法使用系统加密保存 API Key；本次运行仍可使用，退出后需要重新输入'), 'warning', 5200);
-  }
 }
 
-function persistSettings(): void {
-  if (!inDesktop() || !desktopSecretsAvailable) {
-    saveSettings(settings);
-    return;
-  }
-  const apiKey = settings.translateApiKey;
-  saveSettings({ ...settings, translateApiKey: '' });
-  const sequence = ++secretWriteSequence;
-  if (apiKey === '') {
+/** 把旧版明文或 DPAPI-localStorage 中的 Key 迁到 Rust 密钥库。 */
+async function hydrateDesktopSecrets(): Promise<void> {
+  if (!inDesktop()) return;
+  const baseUrl = settings.translateBaseUrl.trim();
+  const legacyPlaintext = settings.translateApiKey;
+  let runtimeKey = '';
+  try {
+    if (legacyPlaintext !== '' && baseUrl !== '') {
+      await desktopStoreApiKey(baseUrl, legacyPlaintext);
+      desktopStoredApiKeyOrigin = translationEndpointOrigin(baseUrl);
+    } else {
+      const legacyCiphertext = readLocal(SECRET_SETTINGS_KEY);
+      if (legacyCiphertext !== null && legacyCiphertext !== '' && baseUrl !== '') {
+        await desktopImportApiKeyCiphertext(baseUrl, legacyCiphertext);
+        desktopStoredApiKeyOrigin = translationEndpointOrigin(baseUrl);
+      } else if (baseUrl !== '' && (await desktopApiKeyStatus(baseUrl))) {
+        desktopStoredApiKeyOrigin = translationEndpointOrigin(baseUrl);
+      }
+    }
     removeLocal(SECRET_SETTINGS_KEY);
-    return;
-  }
-  void desktopSecretProtect(apiKey).then((encrypted) => {
-    if (sequence !== secretWriteSequence) return;
-    if (encrypted !== null && encrypted !== '') {
-      writeLocal(SECRET_SETTINGS_KEY, encrypted);
-    } else if (settings.translateApiKey === apiKey) {
-      removeLocal(SECRET_SETTINGS_KEY);
-      saveSettings({ ...settings, translateApiKey: '' });
+  } catch {
+    desktopStoredApiKeyOrigin = '';
+    removeLocal(SECRET_SETTINGS_KEY);
+    if (legacyPlaintext !== '') {
+      runtimeKey = legacyPlaintext;
       toast(
         t('无法使用系统加密保存 API Key；本次运行仍可使用，退出后需要重新输入'),
         'warning',
         5200,
       );
     }
-  });
+  }
+  settings.translateApiKey = runtimeKey;
+  saveSettings({ ...settings, translateApiKey: '' });
+}
+
+function persistSettings(): void {
+  saveSettings(inDesktop() ? { ...settings, translateApiKey: '' } : settings);
+}
+
+function setTranslateApiKey(value: string): void {
+  if (!inDesktop()) {
+    settings.translateApiKey = value;
+    persistSettings();
+    return;
+  }
+  settings.translateApiKey = value;
+  const sequence = ++apiKeyStoreSequence;
+  if (apiKeyStoreTimer !== null) {
+    window.clearTimeout(apiKeyStoreTimer);
+    apiKeyStoreTimer = null;
+  }
+  if (value.trim() === '') {
+    desktopStoredApiKeyOrigin = '';
+    settings.translateApiKey = '';
+    persistSettings();
+    void desktopClearApiKey().catch(() => undefined);
+    return;
+  }
+  const baseUrl = settings.translateBaseUrl.trim();
+  const origin = translationEndpointOrigin(baseUrl);
+  if (baseUrl === '' || origin === '') return;
+  apiKeyStoreTimer = window.setTimeout(() => {
+    apiKeyStoreTimer = null;
+    void desktopStoreApiKey(baseUrl, value)
+      .then(() => {
+        if (sequence !== apiKeyStoreSequence || settings.translateApiKey !== value) return;
+        desktopStoredApiKeyOrigin = origin;
+        settings.translateApiKey = '';
+        persistSettings();
+        const input = document.getElementById('translate-api-key');
+        if (input instanceof HTMLInputElement) input.value = '';
+        settingsUi.syncSettingsUI();
+      })
+      .catch((error: unknown) => {
+        if (sequence !== apiKeyStoreSequence) return;
+        toast(t('无法保存 API Key：{error}', { error: errorMessage(error) }), 'error', 4200);
+      });
+  }, 350);
 }
 
 let settings: Settings = loadSettings();
@@ -796,6 +841,7 @@ const tableEditor = createTableEditor({
 
 const translateFlow = createTranslateFlow({
   getSettings: () => settings,
+  hasStoredApiKey: () => hasStoredApiKeyForCurrentEndpoint(),
   persistSettings: () => persistSettings(),
   syncSettingsUI: () => settingsUi.syncSettingsUI(),
   showNotice: (message, action, tone) => showNotice(message, action, tone),
@@ -850,6 +896,8 @@ function newFromTemplateFlow(): void {
 const translateAiDialogs = createTranslateAiDialogs({
   editor,
   getSettings: () => settings,
+  hasStoredApiKey: () => hasStoredApiKeyForCurrentEndpoint(),
+  setTranslateApiKey: (value) => setTranslateApiKey(value),
   persistSettings: () => persistSettings(),
   syncSettingsUi: () => settingsUi.syncSettingsUI(),
   getTranslateFlow: () => translateFlow,
@@ -1805,6 +1853,7 @@ bindMainEvents({
     settings = next;
   },
   persistSettings: () => persistSettings(),
+  setTranslateApiKey: (value) => setTranslateApiKey(value),
   getSync: () => sync,
   getOutlineResult: () => renderController.getOutlineResult(),
   getTabs: () => tabs,

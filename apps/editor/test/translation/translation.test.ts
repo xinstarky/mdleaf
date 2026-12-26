@@ -13,6 +13,7 @@ import {
   isLocalTranslationEndpoint,
   listModels,
   modelsUrl,
+  NATIVE_STORED_API_KEY_HEADER,
   normalizeTranslationBaseUrl,
   parseGlossary,
   streamChatCompletion,
@@ -476,6 +477,33 @@ describe('translateMarkdown', () => {
     });
     const [, init] = fetchImpl.mock.calls[0] as unknown as [string, RequestInit];
     expect((init.headers as Record<string, string>).Authorization).toBeUndefined();
+  });
+
+  it('桌面密钥库已配置时只发送原生凭据引用，不携带明文 Key', async () => {
+    const fetchImpl = vi.fn(async () => chatResponse('ok'));
+    await translateMarkdown({
+      config: {
+        baseUrl: 'https://api.example.com/v1',
+        apiKey: '',
+        apiKeyStored: true,
+        model: 'model',
+      },
+      targetLanguage: 'English',
+      text: '你好',
+      fetchImpl,
+    });
+    const [, init] = fetchImpl.mock.calls[0] as unknown as [string, RequestInit];
+    const headers = init.headers as Record<string, string>;
+    expect(headers.Authorization).toBeUndefined();
+    expect(headers[NATIVE_STORED_API_KEY_HEADER]).toBe('1');
+    expect(
+      translationMissingFields({
+        baseUrl: 'https://api.example.com/v1',
+        apiKey: '',
+        apiKeyStored: true,
+        model: 'model',
+      }),
+    ).toEqual([]);
   });
 
   it('缺少配置时不发请求', async () => {

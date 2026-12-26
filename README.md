@@ -4,7 +4,7 @@
 
 [简体中文](README.md) · [English](README.en.md) · [下载最新版](https://github.com/xinstarky/mdleaf/releases/latest) · [问题反馈](https://github.com/xinstarky/mdleaf/issues)
 
-当前版本：**v1.0.40**　变更记录见 [CHANGELOG.md](CHANGELOG.md)。
+当前版本：**v1.0.41**　变更记录见 [CHANGELOG.md](CHANGELOG.md)。
 
 Mdleaf 将可靠的 Markdown 编译内核、命令行工具与日常写作编辑器整合在同一套仓库中。无需账号或云端托管，即可在本地完成写作、知识整理、翻译、导出与发布。
 
@@ -88,7 +88,7 @@ pnpm --filter @mdleaf/cli exec mdleaf check-links notes/*.md
 - 内置浅色、深色、暖纸、青竹、深海、咖啡、樱花、海盐、暮紫、墨绿十套主题，支持跟随系统、高对比度适配、排版设置和自定义 CSS；导入 CSS 时会移除 `@import` 与外部 `url()` 等内容。
 - 支持系统托盘、关闭到托盘、窗口置顶、单实例聚焦、文件关联和便携数据目录。
 - 默认阻止主预览、译文预览、演示、历史版本、翻译/AI 对话框及 AI 问答加载远程资源；可在「设置 → 安全」中调整。桌面端 CSP 会额外禁止明文 HTTP 远程图片，具体边界见 [PRIVACY.md](PRIVACY.md)。
-- 桌面端 AI、翻译与更新检查通过 Rust 原生网络层发出；渲染进程 CSP 的 `connect-src` 只允许应用自身，不直接连接外部地址。Windows DPAPI 加密失败时 API Key 只保留在本次运行内存中，不再明文落盘。
+- 桌面端 AI、翻译与更新检查通过 Rust 原生网络层发出；渲染进程 CSP 的 `connect-src` 只允许应用自身，不直接连接外部地址。Windows API Key 以 DPAPI 密文保存在绑定服务来源的原生密钥库中，保存后不再回传渲染进程；加密失败时只保留在本次运行内存中，不再明文落盘。
 - 工作区文件重命名时，本机历史版本和 AI 对话会随路径迁移；删除前会提示并清除对应记录。可在「设置 → 通用 → 本地数据」中统一清除已保存的历史版本、历史 AI 对话和翻译缓存。
 - 仅在构建时设置 `MDLEAF_UPDATE_API_URL` 后启用版本更新。应用最多每 24 小时读取一次版本信息，不会自动下载或安装；下载与安装必须手动触发，并通过 ECDSA P-256 清单签名、SHA-256 与文件大小校验。
 

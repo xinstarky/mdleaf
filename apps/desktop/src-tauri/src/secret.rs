@@ -74,7 +74,6 @@ fn crypt_bytes(_input: &[u8], _protect: bool) -> Result<Vec<u8>, String> {
 }
 
 /// 用系统凭据保护一段 UTF-8 文本，返回 Base64 密文（Windows 为 DPAPI）。
-#[tauri::command]
 pub(crate) fn secret_protect(plaintext: String) -> Result<String, String> {
     if plaintext.len() > MAX_SECRET_BYTES {
         return Err("密钥内容过长".to_string());
@@ -87,7 +86,6 @@ pub(crate) fn secret_protect(plaintext: String) -> Result<String, String> {
 }
 
 /// 还原 `secret_protect` 生成的 Base64 密文；密文损坏或来自其他用户/机器时失败。
-#[tauri::command]
 pub(crate) fn secret_unprotect(ciphertext: String) -> Result<String, String> {
     let trimmed = ciphertext.trim();
     if trimmed.is_empty() {

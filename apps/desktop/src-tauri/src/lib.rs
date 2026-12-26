@@ -1,3 +1,4 @@
+mod api_vault;
 /// 单文件读写上限；前端插入图片另有 5MB 限制，这里只做兜底。
 mod atomic_file;
 mod constants;
@@ -27,6 +28,9 @@ use std::sync::Mutex;
 use tauri::{DragDropEvent, Emitter, Manager};
 use tauri_plugin_window_state::StateFlags;
 
+use api_vault::{
+    api_key_clear, api_key_import_ciphertext, api_key_status, api_key_store, ApiVault,
+};
 use file_io::{
     binary_exists, pick_open_path, pick_save_path, read_binary, read_text, rename_binary,
     write_binary, write_document_binary, write_text,
@@ -95,6 +99,12 @@ pub fn run() {
                     let _ = fs::create_dir_all(dir);
                 }
             }
+            let vault_path = app
+                .path()
+                .app_local_data_dir()
+                .ok()
+                .map(|dir| dir.join("translate-api-key.dat"));
+            app.manage(ApiVault::new(vault_path));
             app.manage(Grants::with_store(store));
             app.manage(NativeHttpJobs::default());
             app.manage(ShareServer(Mutex::new(None)));
@@ -221,6 +231,10 @@ pub fn run() {
             cancel_workspace_replace,
             replace_workspace,
             workspace_knowledge,
+            api_key_status,
+            api_key_store,
+            api_key_import_ciphertext,
+            api_key_clear,
             start_native_http,
             poll_native_http,
             cancel_native_http,
@@ -244,8 +258,6 @@ pub fn run() {
             start_lan_share,
             stop_lan_share,
             initial_file,
-            secret::secret_protect,
-            secret::secret_unprotect,
             smoke_ready,
             update_target_mode,
             download_update,

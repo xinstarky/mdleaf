@@ -439,6 +439,7 @@ describe('bridge 桌面调用', () => {
         { name: 'Content-Type', value: 'application/json' },
       ],
       body: '{"stream":true}',
+      useStoredKey: false,
     });
     expect(invoke).toHaveBeenCalledWith('release_native_http', { jobId: 'http-job' });
 
@@ -447,6 +448,34 @@ describe('bridge 桌面调用', () => {
     await expect(
       desktopFetch('https://api.example.com/v1/models', { signal: aborted.signal }),
     ).rejects.toMatchObject({ name: 'AbortError' });
+  });
+
+  it('渲染进程只发送已保存密钥引用，不把标记头泄漏给原生请求', async () => {
+    let startArgs: Record<string, unknown> | undefined;
+    let polls = 0;
+    const invoke = invokeOf(async (command, args) => {
+      if (command === 'start_native_http') {
+        startArgs = args;
+        return 'stored-key-job';
+      }
+      if (command === 'poll_native_http') {
+        polls += 1;
+        return polls === 1
+          ? { state: 'streaming', status: 200, chunk: '{}' }
+          : { state: 'completed', status: 200, chunk: '' };
+      }
+      if (command === 'release_native_http') return true;
+      return null;
+    });
+    setTauri({ core: { invoke } });
+    const response = await desktopFetch('https://api.example.com/v1/models', {
+      headers: { 'X-Mdleaf-Stored-Key': '1' },
+    });
+    await response.text();
+    expect(startArgs).toMatchObject({
+      headers: [],
+      useStoredKey: true,
+    });
   });
 
   it('首次启动读取命令行里的文件路径', async () => {

@@ -176,6 +176,8 @@ const DEFAULT_TRANSLATION_TIMEOUT_MS = 120_000;
 export interface TranslationConfig {
   baseUrl: string;
   apiKey: string;
+  /** 桌面端已由原生密钥库持有当前来源的 Key，渲染进程不保留明文 */
+  apiKeyStored?: boolean;
   model: string;
   glossary?: string;
 }
@@ -183,6 +185,17 @@ export interface TranslationConfig {
 export interface GlossaryTerm {
   source: string;
   target: string;
+}
+
+export const NATIVE_STORED_API_KEY_HEADER = 'X-Mdleaf-Stored-Key';
+
+function applyAuthorization(
+  headers: Record<string, string>,
+  config: { apiKey: string; apiKeyStored?: boolean | undefined },
+): void {
+  const apiKey = config.apiKey.trim();
+  if (apiKey !== '') headers.Authorization = `Bearer ${apiKey}`;
+  else if (config.apiKeyStored === true) headers[NATIVE_STORED_API_KEY_HEADER] = '1';
 }
 
 /**
@@ -283,7 +296,12 @@ export function translationMissingFields(config: TranslationConfig): Translation
   const missing: TranslationMissingField[] = [];
   if (baseUrl === '') missing.push('baseUrl');
   if (model === '') missing.push('model');
-  if (baseUrl !== '' && apiKey === '' && !isLocalTranslationEndpoint(baseUrl)) {
+  if (
+    baseUrl !== '' &&
+    apiKey === '' &&
+    config.apiKeyStored !== true &&
+    !isLocalTranslationEndpoint(baseUrl)
+  ) {
     missing.push('apiKey');
   }
   return missing;
@@ -302,6 +320,17 @@ export function translationMissingFieldLabel(field: TranslationMissingField): st
 
 export function translationConfigured(config: TranslationConfig): boolean {
   return translationMissingFields(config).length === 0;
+}
+
+/** 与服务端密钥库一致：仅保留 scheme、主机与小写规范化，省略默认端口。 */
+export function translationEndpointOrigin(baseUrl: string): string {
+  try {
+    const url = new URL(baseUrl.trim());
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') return '';
+    return url.origin.toLowerCase();
+  } catch {
+    return '';
+  }
 }
 
 function ensureDesktopTransport(url: URL): void {
@@ -499,14 +528,13 @@ export async function chatCompletion(options: ChatCompletionOptions): Promise<st
   } = options;
   const baseUrl = config.baseUrl.trim();
   const model = config.model.trim();
-  const apiKey = config.apiKey.trim();
   if (baseUrl === '' || model === '') {
     throw new TranslationError('missing-config', 'Translation API base URL and model are required');
   }
 
   const endpoint = chatCompletionsUrl(baseUrl);
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-  if (apiKey !== '') headers.Authorization = `Bearer ${apiKey}`;
+  applyAuthorization(headers, config);
   const fetchImpl = options.fetchImpl ?? defaultFetch;
 
   const controller = new AbortController();
@@ -638,14 +666,13 @@ export async function streamChatCompletion(options: ChatStreamOptions): Promise<
   } = options;
   const baseUrl = config.baseUrl.trim();
   const model = config.model.trim();
-  const apiKey = config.apiKey.trim();
   if (baseUrl === '' || model === '') {
     throw new TranslationError('missing-config', 'Translation API base URL and model are required');
   }
 
   const endpoint = chatCompletionsUrl(baseUrl);
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-  if (apiKey !== '') headers.Authorization = `Bearer ${apiKey}`;
+  applyAuthorization(headers, config);
   const fetchImpl = options.fetchImpl ?? defaultFetch;
 
   const controller = new AbortController();
@@ -852,6 +879,7 @@ export async function streamChatCompletion(options: ChatStreamOptions): Promise<
 export interface ListModelsOptions {
   baseUrl: string;
   apiKey: string;
+  apiKeyStored?: boolean | undefined;
   fetchImpl?: FetchLike;
   signal?: AbortSignal;
   timeoutMs?: number;
@@ -885,9 +913,8 @@ function parseModelIds(body: unknown): string[] {
 
 export async function listModels(options: ListModelsOptions): Promise<string[]> {
   const endpoint = modelsUrl(options.baseUrl);
-  const apiKey = options.apiKey.trim();
   const headers: Record<string, string> = { Accept: 'application/json' };
-  if (apiKey !== '') headers.Authorization = `Bearer ${apiKey}`;
+  applyAuthorization(headers, options);
   const fetchImpl = options.fetchImpl ?? defaultFetch;
   const { signal, timeoutMs = DEFAULT_LIST_MODELS_TIMEOUT_MS } = options;
 

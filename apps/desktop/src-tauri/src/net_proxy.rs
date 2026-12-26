@@ -10,6 +10,8 @@ use std::sync::{Arc, Mutex};
 
 use serde::{Deserialize, Serialize};
 
+use crate::api_vault::ApiVault;
+
 const MAX_URL_BYTES: usize = 4096;
 const MAX_BODY_BYTES: usize = 8 * 1024 * 1024;
 const MAX_RESPONSE_BYTES: usize = 32 * 1024 * 1024;
@@ -111,6 +113,17 @@ fn parse_proxy_url(raw: &str) -> Result<ProxyUrl, String> {
         host,
         port,
         path: path.to_string(),
+    })
+}
+
+pub(crate) fn proxy_url_origin(raw: &str) -> Result<String, String> {
+    let url = parse_proxy_url(raw)?;
+    let scheme = if url.secure { "https" } else { "http" };
+    let default_port = if url.secure { 443 } else { 80 };
+    Ok(if url.port == default_port {
+        format!("{scheme}://{}", url.host)
+    } else {
+        format!("{scheme}://{}:{}", url.host, url.port)
     })
 }
 
@@ -372,14 +385,29 @@ pub(crate) fn start_native_http(
     url: String,
     headers: Vec<NativeHttpHeader>,
     body: Option<String>,
+    use_stored_key: bool,
     jobs: tauri::State<'_, NativeHttpJobs>,
+    vault: tauri::State<'_, ApiVault>,
 ) -> Result<String, String> {
     let method = method.trim().to_ascii_uppercase();
     if method != "GET" && method != "POST" {
         return Err("桌面网络代理仅支持 GET 与 POST".to_string());
     }
     let url = parse_proxy_url(&url)?;
-    let headers = validate_headers(headers)?;
+    let mut headers = validate_headers(headers)?;
+    if use_stored_key {
+        headers.retain(|(name, _)| name != "authorization");
+        headers.push((
+            "authorization".to_string(),
+            vault.authorization_for_url(&format!(
+                "{}://{}:{}{}",
+                if url.secure { "https" } else { "http" },
+                url.host,
+                url.port,
+                url.path
+            ))?,
+        ));
+    }
     let body = body.unwrap_or_default();
     if body.len() > MAX_BODY_BYTES {
         return Err("AI / 翻译请求内容过大".to_string());

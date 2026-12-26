@@ -39,6 +39,7 @@ export interface TranslateTestOptions {
 export interface FetchModelsOptions {
   baseUrl: string;
   apiKey: string;
+  apiKeyStored?: boolean;
   signal: AbortSignal;
   timeoutMs: number;
 }
@@ -53,6 +54,8 @@ export interface TranslateSettingsOptions {
   getProviderId: () => string;
   /** 当前默认目标语言。 */
   getTarget: () => string;
+  /** 桌面端当前来源是否已有原生密钥库保存的 API Key */
+  hasStoredApiKey?: () => boolean;
   /** 模型选项变化时回调（清空或获取到新列表时）。 */
   onModelOptionsChange?: (models: readonly string[]) => void;
   /** 成功获取模型并同步模型选项后回调，供宿主打开下拉框。 */
@@ -72,11 +75,15 @@ export interface TranslateSettingsController {
 
 const TEST_TIMEOUT_MS = 20_000;
 
-function readConfig(elements: TranslateSettingsElements): TranslationConfig {
+function readConfig(
+  elements: TranslateSettingsElements,
+  options: TranslateSettingsOptions,
+): TranslationConfig {
   return {
     baseUrl: elements.baseUrlInput.value,
     apiKey: elements.apiKeyInput.value,
     model: elements.modelInput.value,
+    ...(options.hasStoredApiKey?.() === true ? { apiKeyStored: true } : {}),
   };
 }
 
@@ -123,6 +130,7 @@ export function createTranslateSettings(
       listModels({
         baseUrl: fetchOptions.baseUrl,
         apiKey: fetchOptions.apiKey,
+        apiKeyStored: fetchOptions.apiKeyStored,
         signal: fetchOptions.signal,
         timeoutMs: fetchOptions.timeoutMs,
       }));
@@ -139,7 +147,10 @@ export function createTranslateSettings(
       button.classList.toggle('active', active);
       button.setAttribute('aria-pressed', String(active));
     }
-    elements.apiKeyInput.placeholder = t(provider?.keyPlaceholder ?? 'sk-…');
+    elements.apiKeyInput.placeholder =
+      elements.apiKeyInput.value === '' && options.hasStoredApiKey?.() === true
+        ? t('已安全保存；输入新 Key 可替换')
+        : t(provider?.keyPlaceholder ?? 'sk-…');
     elements.modelInput.placeholder = t('输入模型 ID');
     syncProviderWebsite(provider);
     if (
@@ -179,7 +190,11 @@ export function createTranslateSettings(
       elements.configStatus.dataset.tone = 'warning';
       return;
     }
-    if (apiKey === '' && !isLocalTranslationEndpoint(baseUrl)) {
+    if (
+      apiKey === '' &&
+      options.hasStoredApiKey?.() !== true &&
+      !isLocalTranslationEndpoint(baseUrl)
+    ) {
       elements.configStatus.textContent = t('未配置：缺少 {fields}', {
         fields: t('API Key'),
       });
@@ -229,7 +244,7 @@ export function createTranslateSettings(
     setTestStatus(t('正在测试连接…'), 'info');
 
     void runTest({
-      config: readConfig(elements),
+      config: readConfig(elements, options),
       targetLanguage: options.getTarget(),
       text: 'Hello',
       signal: controller.signal,
@@ -269,6 +284,7 @@ export function createTranslateSettings(
       apiKey: elements.apiKeyInput.value,
       signal: controller.signal,
       timeoutMs: TEST_TIMEOUT_MS,
+      ...(options.hasStoredApiKey?.() === true ? { apiKeyStored: true } : {}),
     }).then(
       (models) => {
         if (id !== opId) return;

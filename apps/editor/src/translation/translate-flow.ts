@@ -49,6 +49,7 @@ export function translatedFileNameFor(name: string, target: string): string {
 
 export interface TranslateFlowDeps {
   getSettings(): Settings;
+  hasStoredApiKey?: () => boolean;
   persistSettings(): void;
   syncSettingsUI(): void;
   showNotice(
@@ -112,6 +113,7 @@ export function createTranslateFlow(deps: TranslateFlowDeps): TranslateFlow {
       apiKey: settings.translateApiKey,
       model: settings.translateModel,
       glossary: settings.translateGlossary,
+      ...(deps.hasStoredApiKey?.() === true ? { apiKeyStored: true } : {}),
     };
   }
 
