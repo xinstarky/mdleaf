@@ -15,6 +15,8 @@ mod secret;
 mod share;
 mod shell;
 mod smoke_fs;
+mod smoke_print;
+mod smoke_window;
 mod temp;
 mod update;
 mod window_state;
@@ -54,6 +56,8 @@ use shell::{
     open_external, quit_app, set_ui_language, setup_tray, show_main_window, smoke_file_opened,
     smoke_mode_requested, smoke_ready,
 };
+use smoke_print::{smoke_print_finished, smoke_print_target};
+use smoke_window::schedule_smoke_window_state;
 use update::{download_update, install_update, update_target_mode, UpdateDownload};
 use window_state::{load_saved_window_state, resolve_window_geometry, WorkArea};
 use workspace_fs::{
@@ -73,8 +77,20 @@ pub(crate) use temp::{create_private_temp_dir, create_private_temp_file, unique_
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let smoke_mode = smoke_mode_requested();
+    let smoke_window_state_file = smoke_mode
+        .window_state
+        .as_ref()
+        .map(smoke_window::SmokeWindowStateSpec::state_file);
     let smoke_test = smoke_mode.active;
-    let smoke_timeout = if smoke_mode.forward_marker.is_some() {
+    let smoke_print_parent = smoke_mode
+        .print
+        .as_ref()
+        .and_then(|spec| spec.pdf.parent())
+        .map(Path::to_path_buf);
+    let smoke_timeout = if smoke_mode.forward_marker.is_some()
+        || smoke_mode.print.is_some()
+        || smoke_mode.window_state.is_some()
+    {
         60
     } else {
         20
@@ -89,15 +105,21 @@ pub fn run() {
             }
             show_main_window(app);
         }))
-        .plugin(
-            tauri_plugin_window_state::Builder::default()
+        .plugin({
+            let builder = tauri_plugin_window_state::Builder::default()
                 .with_state_flags(StateFlags::SIZE | StateFlags::POSITION | StateFlags::MAXIMIZED)
-                .skip_initial_state("main")
-                .build(),
-        )
+                .skip_initial_state("main");
+            match smoke_window_state_file.as_ref() {
+                Some(file) => builder
+                    .with_filename(file.to_string_lossy().into_owned())
+                    .build(),
+                None => builder.build(),
+            }
+        })
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_clipboard_manager::init())
         .setup(move |app| {
+            let smoke_window_state = smoke_mode.window_state.clone();
             app.manage(smoke_mode);
             // 授权清单放在应用数据目录，跨重启保留：恢复上次会话后 Ctrl+S 仍要能写回原文件。
             // 清单里只会出现用户亲手给过应用的目录，不会自己长出新的条目。
@@ -117,7 +139,13 @@ pub fn run() {
                 .ok()
                 .map(|dir| dir.join("translate-api-key.dat"));
             app.manage(ApiVault::new(vault_path));
-            app.manage(Grants::with_store(store));
+            let grants = Grants::with_store(store);
+            if let Some(parent) = smoke_print_parent.as_ref() {
+                if parent.is_dir() {
+                    grants.grant_dir(parent.clone());
+                }
+            }
+            app.manage(grants);
             app.manage(NativeHttpJobs::default());
             app.manage(ShareServer(Mutex::new(None)));
             app.manage(WorkspaceReplaceJobs::default());
@@ -128,12 +156,15 @@ pub fn run() {
                 .map(|dir| dir.join("replace-recovery"));
             app.manage(ReplaceRecoveryState::new(replace_recovery_root));
             app.manage(UpdateDownload::default());
-            let saved_window = app
-                .path()
-                .app_config_dir()
-                .ok()
-                .map(|dir| dir.join(tauri_plugin_window_state::DEFAULT_FILENAME))
-                .and_then(|file| load_saved_window_state(&file));
+            let saved_window_path = smoke_window_state_file.clone().or_else(|| {
+                app.path()
+                    .app_config_dir()
+                    .ok()
+                    .map(|dir| dir.join(tauri_plugin_window_state::DEFAULT_FILENAME))
+            });
+            let saved_window = saved_window_path
+                .as_ref()
+                .and_then(|file| load_saved_window_state(file));
             let monitors = app.available_monitors().unwrap_or_default();
             let work_areas: Vec<WorkArea> = monitors
                 .iter()
@@ -196,6 +227,14 @@ pub fn run() {
             }
             if geometry.maximized {
                 window.maximize()?;
+            }
+            if let Some(spec) = smoke_window_state {
+                schedule_smoke_window_state(
+                    window.clone(),
+                    spec,
+                    geometry,
+                    work_areas.get(primary_index).copied(),
+                );
             }
             if !smoke_test {
                 window.show()?;
@@ -281,6 +320,8 @@ pub fn run() {
             initial_file,
             smoke_ready,
             smoke_file_opened,
+            smoke_print_target,
+            smoke_print_finished,
             update_target_mode,
             download_update,
             install_update

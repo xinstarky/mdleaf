@@ -85,6 +85,8 @@ jobs:
       - run: pnpm smoke:windows-installer
       - run: pnpm smoke:windows-association
       - run: pnpm smoke:windows-filesystem
+      - run: pnpm smoke:windows-print
       - run: pnpm smoke:windows-upgrade
         env:
           GH_TOKEN: ${{ github.token }}
+      - run: pnpm smoke:windows-window-state

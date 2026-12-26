@@ -176,6 +176,16 @@ pub(crate) fn resolve_window_geometry(
     restore_window_geometry(state, work_areas, primary_area)
 }
 
+pub(crate) fn persist_current_window_state(app: &tauri::AppHandle) {
+    use tauri_plugin_window_state::{AppHandleExt, StateFlags};
+
+    if let Err(error) =
+        app.save_window_state(StateFlags::SIZE | StateFlags::POSITION | StateFlags::MAXIMIZED)
+    {
+        eprintln!("保存窗口状态失败：{error}");
+    }
+}
+
 #[cfg(target_os = "windows")]
 pub(crate) fn disable_webview2_autofill(window: &tauri::WebviewWindow) {
     use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Settings4;

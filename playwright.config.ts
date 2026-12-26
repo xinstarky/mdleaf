@@ -1,5 +1,7 @@
 import { defineConfig, devices } from '@playwright/test';
 
+const executablePath = process.env.PLAYWRIGHT_EXECUTABLE_PATH?.trim();
+
 export default defineConfig({
   testDir: './e2e',
   fullyParallel: false,
@@ -12,7 +14,10 @@ export default defineConfig({
     locale: 'zh-CN',
     trace: 'retain-on-failure',
     // CI 的容器通常以 root 运行，Chromium 需要显式关闭沙箱
-    launchOptions: process.env.CI ? { args: ['--no-sandbox'] } : {},
+    launchOptions: {
+      ...(process.env.CI ? { args: ['--no-sandbox'] } : {}),
+      ...(executablePath ? { executablePath } : {}),
+    },
   },
   projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
   webServer: {

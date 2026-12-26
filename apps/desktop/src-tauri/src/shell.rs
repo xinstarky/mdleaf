@@ -9,6 +9,7 @@ use crate::constants::MARKDOWN_EXTENSIONS;
 use crate::file_io::ensure_extension;
 use crate::grants::Grants;
 use crate::smoke_fs::{run_smoke_filesystem_case, SmokeFilesystemSpec};
+use crate::smoke_window::SmokeWindowStateSpec;
 
 /// 只允许 WebView 停留在应用自身页面：拦截外部链接或重定向在应用窗口内导航，
 /// 避免渲染层出现注入内容后把主窗口带到远程站点。
@@ -80,6 +81,7 @@ pub(crate) fn open_external(url: String) -> Result<(), String> {
 /// 退出由前端触发：它要先确认没有未保存的改动
 #[tauri::command]
 pub(crate) fn quit_app(app: AppHandle) {
+    crate::window_state::persist_current_window_state(&app);
     app.exit(0);
 }
 
@@ -192,6 +194,8 @@ pub(crate) struct SmokeMode {
     pub(crate) active: bool,
     pub(crate) forward_marker: Option<PathBuf>,
     pub(crate) filesystem: Option<SmokeFilesystemSpec>,
+    pub(crate) print: Option<crate::smoke_print::SmokePrintSpec>,
+    pub(crate) window_state: Option<SmokeWindowStateSpec>,
 }
 
 pub(crate) fn smoke_mode_from_args(arguments: impl IntoIterator<Item = OsString>) -> SmokeMode {
@@ -213,12 +217,34 @@ pub(crate) fn smoke_mode_from_args(arguments: impl IntoIterator<Item = OsString>
                 second: PathBuf::from(arguments.get(index + 4)?),
             })
         });
+    let print = arguments
+        .iter()
+        .position(|argument| argument == "--smoke-print")
+        .and_then(|index| {
+            Some(crate::smoke_print::SmokePrintSpec {
+                pdf: PathBuf::from(arguments.get(index + 1)?),
+                marker: PathBuf::from(arguments.get(index + 2)?),
+            })
+        });
+    let window_state = arguments
+        .iter()
+        .position(|argument| argument == "--smoke-window-state")
+        .and_then(|index| {
+            Some(SmokeWindowStateSpec {
+                mode: arguments.get(index + 1)?.to_str()?.to_string(),
+                marker: PathBuf::from(arguments.get(index + 2)?),
+            })
+        });
     SmokeMode {
         active: forward_marker.is_some()
             || filesystem.is_some()
+            || print.is_some()
+            || window_state.is_some()
             || arguments.iter().any(|arg| arg == "--smoke-test"),
         forward_marker,
         filesystem,
+        print,
+        window_state,
     }
 }
 
@@ -246,6 +272,12 @@ pub(crate) fn smoke_ready(app: AppHandle) {
     }
     if let Some(marker) = mode.forward_marker.as_ref() {
         let _ = fs::write(smoke_ready_marker(marker), b"ready");
+        return;
+    }
+    if mode.print.is_some() {
+        return;
+    }
+    if mode.window_state.is_some() {
         return;
     }
     if mode.active {

@@ -1003,6 +1003,19 @@ export function desktopSmokeFileOpened(path: string): void {
   void Promise.resolve(call('smoke_file_opened', { path })).catch(() => undefined);
 }
 
+export async function desktopSmokePrintTarget(): Promise<string | null> {
+  const call = invoke();
+  if (call === null) return null;
+  const target = await call<string | null>('smoke_print_target');
+  return typeof target === 'string' && target !== '' ? target : null;
+}
+
+export function desktopSmokePrintFinished(success: boolean, error: string | null): void {
+  const call = invoke();
+  if (call === null) return;
+  void Promise.resolve(call('smoke_print_finished', { success, error })).catch(() => undefined);
+}
+
 export async function openExternal(url: string): Promise<void> {
   const target = url.trim();
   if (!/^(https?:|mailto:)/iu.test(target)) throw new Error(t('只允许打开 http(s) / mailto 链接'));
