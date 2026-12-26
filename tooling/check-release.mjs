@@ -105,8 +105,13 @@ async function downloadGiteaAsset(url, authorization, destination) {
 
 function downloadGitHubAssets(repo, tag, destination) {
   command('gh', ['release', 'download', tag, '--repo', repo, '--dir', destination, '--clobber'], {
-    timeout: 180_000,
+    timeout: 600_000,
   });
+}
+
+function githubAssetDigest(asset) {
+  const match = /^sha256:([0-9a-f]{64})$/iu.exec(asset?.digest ?? '');
+  return match?.[1]?.toLowerCase() ?? null;
 }
 
 async function readGitHubRelease(repo, tag) {
@@ -223,14 +228,22 @@ async function verifyRemote(version) {
     const giteaDirectory = join(directory, 'gitea');
     mkdirSync(originDirectory);
     mkdirSync(giteaDirectory);
-    try {
-      downloadGitHubAssets(githubRepo, tag, originDirectory);
-    } catch (error) {
-      failures.push(`下载 GitHub Release 资产失败：${error.message}`);
+    let originDownloaded = false;
+    if (required.some((name) => githubAssetDigest(githubByName.get(name)) === null)) {
+      try {
+        downloadGitHubAssets(githubRepo, tag, originDirectory);
+        originDownloaded = true;
+      } catch (error) {
+        failures.push(`下载 GitHub Release 资产失败：${error.message}`);
+      }
     }
     for (const name of required) {
+      const digest = githubAssetDigest(githubByName.get(name));
+      if (digest !== null) hashes.origin.set(name, digest);
       const originPath = join(originDirectory, name);
-      if (existsSync(originPath)) hashes.origin.set(name, sha256File(originPath));
+      if (originDownloaded && !hashes.origin.has(name) && existsSync(originPath)) {
+        hashes.origin.set(name, sha256File(originPath));
+      }
       const giteaAsset = giteaByName.get(name);
       if (giteaAsset !== undefined && typeof giteaAsset.downloadUrl === 'string') {
         const path = join(giteaDirectory, name);
@@ -255,9 +268,28 @@ async function verifyRemote(version) {
       }
     }
 
-    const checksumText = hashes.origin.has('SHA256SUMS.txt')
-      ? readFileSync(join(originDirectory, 'SHA256SUMS.txt'), 'utf8')
-      : null;
+    let checksumText = null;
+    if (hashes.origin.has('SHA256SUMS.txt')) {
+      if (!originDownloaded) {
+        command(
+          'gh',
+          [
+            'release',
+            'download',
+            tag,
+            '--repo',
+            githubRepo,
+            '--pattern',
+            'SHA256SUMS.txt',
+            '--dir',
+            originDirectory,
+            '--clobber',
+          ],
+          { timeout: 60_000 },
+        );
+      }
+      checksumText = readFileSync(join(originDirectory, 'SHA256SUMS.txt'), 'utf8');
+    }
     if (checksumText !== null) {
       const expected = parseChecksums(checksumText);
       for (const name of required.filter((item) => item !== 'SHA256SUMS.txt')) {

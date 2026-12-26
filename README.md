@@ -4,7 +4,7 @@
 
 [简体中文](README.md) · [English](README.en.md) · [下载最新版](https://github.com/xinstarky/mdleaf/releases/latest) · [问题反馈](https://github.com/xinstarky/mdleaf/issues)
 
-当前版本：**v1.0.44**　变更记录见 [CHANGELOG.md](CHANGELOG.md)。
+当前版本：**v1.0.45**　变更记录见 [CHANGELOG.md](CHANGELOG.md)。
 
 Mdleaf 将可靠的 Markdown 编译内核、命令行工具与日常写作编辑器整合在同一套仓库中。无需账号或云端托管，即可在本地完成写作、知识整理、翻译、导出与发布。
 
