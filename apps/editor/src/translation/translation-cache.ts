@@ -18,6 +18,11 @@ interface CacheStore {
   entries: CacheEntry[];
 }
 
+export interface TranslationCacheUsage {
+  entries: number;
+  bytes: number;
+}
+
 /** 地址 / 模型 / 术语表变化时缓存自然失效；刻意不包含 API Key。 */
 export function translationCacheSignature(config: {
   baseUrl: string;
@@ -126,4 +131,12 @@ export function setCachedTranslation(
 
 export function clearTranslationCache(): void {
   removeLocal(STORAGE_KEY);
+}
+
+export function getTranslationCacheUsage(): TranslationCacheUsage {
+  const entries = readEntries();
+  return {
+    entries: entries.length,
+    bytes: entries.reduce((sum, entry) => sum + utf8Bytes(entry.markdown), 0),
+  };
 }

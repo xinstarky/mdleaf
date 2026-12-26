@@ -1116,6 +1116,14 @@ body.sidebar-resizing .panes {
   letter-spacing: 0.05em;
 }
 
+.frontmatter-hint {
+  margin: -2px 0 8px;
+  color: var(--fg-subtle);
+  font-size: 10.5px;
+  line-height: 1.45;
+  text-wrap: pretty;
+}
+
 .frontmatter-form dl {
   display: grid;
   grid-template-columns: minmax(56px, auto) 1fr;

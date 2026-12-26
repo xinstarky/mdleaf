@@ -111,6 +111,7 @@ const CHROME_SELECTORS = [
   '#tts-bar',
   // 文档信息卡的标题：它自身是静态界面文案，动态内容在同级的 #frontmatter 里
   '#frontmatter-card h3',
+  '#frontmatter-hint',
   // 知识卡的标题是静态文案，动态内容在同级的 #knowledge-body 里
   '#knowledge-card h3',
   '#knowledge-graph-dialog',

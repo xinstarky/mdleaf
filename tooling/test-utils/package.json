@@ -1,7 +1,7 @@
 {
   "name": "@mdleaf/test-utils",
   "private": true,
-  "version": "1.0.41",
+  "version": "1.0.42",
   "license": "MIT",
   "author": "xinstarky",
   "type": "module",

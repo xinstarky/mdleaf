@@ -1,0 +1,49 @@
+name: Performance benchmark
+
+on:
+  schedule:
+    - cron: '23 2 * * 1'
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  benchmark:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.18.0'
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @mdleaf/core build
+      - name: Run benchmark
+        run: node tooling/bench.mjs --json benchmark-current.json
+      - name: Download previous successful baseline
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          run_id=$(gh run list --workflow benchmark.yml --status success --limit 1 \
+            --json databaseId --jq '.[0].databaseId')
+          mkdir -p benchmark-baseline
+          if [ -n "$run_id" ] && [ "$run_id" != "null" ]; then
+            gh run download "$run_id" -n benchmark-results -D benchmark-baseline || true
+          fi
+          if [ -f benchmark-baseline/benchmark-current.json ]; then
+            echo "baseline_run=$run_id" >> "$GITHUB_ENV"
+          else
+            echo "baseline_run=" >> "$GITHUB_ENV"
+          fi
+      - name: Check relative regression
+        if: env.baseline_run != ''
+        run: node tooling/bench-compare.mjs benchmark-current.json benchmark-baseline/benchmark-current.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: benchmark-results
+          path: benchmark-current.json
+          retention-days: 180

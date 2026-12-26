@@ -321,6 +321,16 @@ export const EN: Record<string, string> = {
   '已清除本机历史版本、历史 AI 对话和翻译缓存':
     'Cleared local history, saved AI chats, and translation cache',
   '清除本机记录失败：{error}': 'Could not clear local records: {error}',
+  '正在统计本地数据占用…': 'Calculating local data usage…',
+  '本地数据占用约 {size}：历史 {history}，AI 对话 {chats}，翻译缓存 {cache}，草稿与会话 {workspace}。':
+    'Local data uses about {size}: history {history}, AI chats {chats}, translation cache {cache}, drafts and session {workspace}.',
+  '自动保留上限：历史 {historyEntries} 条 / {historyBytes}，AI 对话 {aiSessions} 个 / {aiBytes}；超限时优先淘汰最旧记录。':
+    'Automatic retention limits: history {historyEntries} items / {historyBytes}, AI chats {aiSessions} sessions / {aiBytes}; the oldest records are evicted first.',
+  '其中 {count} 条记录属于无路径或已失效标签页。':
+    '{count} records belong to pathless or inactive tabs.',
+  '无法统计本地数据占用：{error}': 'Could not calculate local data usage: {error}',
+  '可视化编辑仅覆盖简单顶层字段；嵌套对象、多行字符串、锚点等复杂结构请在源码中编辑。':
+    'Visual editing covers simple top-level fields only. Edit nested objects, multiline strings, anchors, and other complex structures in source.',
 
   // ---------- 快捷键面板 ----------
   快捷键: 'Keyboard shortcuts',

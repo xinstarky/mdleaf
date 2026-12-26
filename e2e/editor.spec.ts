@@ -783,11 +783,13 @@ test('设置页可一次清除本机历史与 AI 对话记录', async ({ page })
   await page.keyboard.press('Control+,');
   const dialog = page.locator('#settings-dialog');
   await expect(dialog).toBeVisible();
+  await expect(dialog.locator('#local-data-usage')).toContainText('自动保留上限');
   await dialog.locator('#clear-local-data').click();
   await expect(page.locator('#confirm-message')).toContainText('历史版本');
   await page.locator('#confirm-ok').click();
   await expect(page.locator('#toasts .toast-text')).toContainText('已清除本机历史版本');
   await expect(dialog.locator('#clear-local-data')).toBeEnabled();
+  await expect(dialog.locator('#local-data-usage')).toContainText('本地数据占用');
 
   const remaining = await page.evaluate(async () => {
     const count = (name: string, storeName: string): Promise<number> =>

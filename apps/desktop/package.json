@@ -1,6 +1,6 @@
 {
   "name": "@mdleaf/desktop",
-  "version": "1.0.41",
+  "version": "1.0.42",
   "private": true,
   "description": "Tauri shell that wraps the Mdleaf editor web app into a desktop application",
   "license": "MIT",

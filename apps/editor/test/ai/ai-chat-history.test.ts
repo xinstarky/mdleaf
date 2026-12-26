@@ -4,11 +4,13 @@ import { describe, expect, it } from 'vitest';
 import {
   AI_CHAT_HISTORY_MAX_MESSAGES,
   AI_CHAT_HISTORY_MAX_SESSIONS,
+  AI_CHAT_HISTORY_MAX_TOTAL_SESSIONS,
   clearAiChatSessions,
   clearAiChatSessionsForPath,
   clearAllAiChatSessions,
   deleteAiChatSession,
   getAiChatSession,
+  getAiChatStorageUsage,
   listAiChatSessions,
   renameAiChatSessionsForPath,
   saveAiChatSession,
@@ -153,6 +155,30 @@ describe('ai-chat-history', () => {
       }),
     ).resolves.toBeNull();
     expect(await listAiChatSessions(docKey)).toEqual([]);
+  });
+
+  it('跨文档总会话数达到上限时淘汰全局最旧会话', async () => {
+    await clearAllAiChatSessions();
+    const prefix = uniqueKey('global-limit');
+    for (let index = 0; index <= AI_CHAT_HISTORY_MAX_TOTAL_SESSIONS; index += 1) {
+      const docKey = `${prefix}-${index}`;
+      await saveAiChatSession({
+        id: `${docKey}-session`,
+        docKey,
+        documentName: `${docKey}.md`,
+        createdAt: index + 1,
+        updatedAt: index + 1,
+        messages: [message('user', `q${index}`, index + 1)],
+      });
+    }
+    const usage = await getAiChatStorageUsage();
+    expect(usage.sessions).toBeLessThanOrEqual(AI_CHAT_HISTORY_MAX_TOTAL_SESSIONS);
+    expect(usage.sessions).toBeGreaterThanOrEqual(1);
+    await expect(listAiChatSessions(`${prefix}-0`)).resolves.toEqual([]);
+    expect(
+      await listAiChatSessions(`${prefix}-${AI_CHAT_HISTORY_MAX_TOTAL_SESSIONS}`),
+    ).toHaveLength(1);
+    await clearAllAiChatSessions();
   });
 
   it('重命名和删除路径时同步迁移或清理关联的文档对话', async () => {

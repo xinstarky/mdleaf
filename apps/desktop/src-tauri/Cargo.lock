@@ -2260,7 +2260,7 @@ dependencies = [
 
 [[package]]
 name = "mdleaf-desktop"
-version = "1.0.41"
+version = "1.0.42"
 dependencies = [
  "base64 0.23.1",
  "getrandom 0.4.4",

@@ -232,6 +232,14 @@ body:not([data-desktop="true"]) .settings-panel[data-settings-panel="general"] .
   letter-spacing: 0;
 }
 
+.setting-description {
+  margin: 0 0 4px;
+  color: var(--fg-muted);
+  font-size: var(--sheet-desc-size);
+  line-height: 1.55;
+  text-wrap: pretty;
+}
+
 .setting-row {
   display: flex;
   align-items: center;

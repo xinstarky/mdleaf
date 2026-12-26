@@ -57,6 +57,7 @@ import { createTableEditor } from './editor/table-dialog.js';
 import { createExportFlows } from './export/export-flows.js';
 import { createKnowledgePanel } from './knowledge/knowledge-panel.js';
 import { SECRET_SETTINGS_KEY } from './settings/desktop-secrets.js';
+import { formatLocalDataBytes, getLocalDataUsage } from './settings/local-data.js';
 import {
   applyAppearance,
   applyTheme,
@@ -103,6 +104,7 @@ import {
   linkText,
   linkTitle,
   linkUrl,
+  localDataUsage,
   menubar,
   menuGroups,
   menuRows,
@@ -773,6 +775,47 @@ const confirmPrompt = createConfirmDialog({
   cancelButton: confirmCancel,
 });
 
+async function refreshLocalDataUsage(): Promise<void> {
+  localDataUsage.textContent = t('正在统计本地数据占用…');
+  try {
+    const usage = await getLocalDataUsage();
+    const summary = t(
+      '本地数据占用约 {size}：历史 {history}，AI 对话 {chats}，翻译缓存 {cache}，草稿与会话 {workspace}。',
+      {
+        size: formatLocalDataBytes(usage.totalBytes),
+        history: formatLocalDataBytes(usage.history.bytes),
+        chats: formatLocalDataBytes(usage.aiChats.bytes),
+        cache: formatLocalDataBytes(usage.translationCache.bytes),
+        workspace: formatLocalDataBytes(usage.workspace.draftBytes + usage.workspace.sessionBytes),
+      },
+    );
+    const limits = t(
+      '自动保留上限：历史 {historyEntries} 条 / {historyBytes}，AI 对话 {aiSessions} 个 / {aiBytes}；超限时优先淘汰最旧记录。',
+      {
+        historyEntries: usage.limits.historyEntries,
+        historyBytes: formatLocalDataBytes(usage.limits.historyBytes),
+        aiSessions: usage.limits.aiSessions,
+        aiBytes: formatLocalDataBytes(usage.limits.aiBytes),
+      },
+    );
+    const unbound =
+      usage.unboundRecords > 0
+        ? ` ${t('其中 {count} 条记录属于无路径或已失效标签页。', {
+            count: usage.unboundRecords,
+          })}`
+        : '';
+    localDataUsage.textContent = `${summary} ${limits}${unbound}`;
+  } catch (error) {
+    localDataUsage.textContent = t('无法统计本地数据占用：{error}', {
+      error: errorMessage(error),
+    });
+  }
+}
+
+settingsDialog.addEventListener('toggle', () => {
+  if (settingsDialog.open) void refreshLocalDataUsage();
+});
+
 clearLocalDataButton.addEventListener('click', () => {
   void (async () => {
     try {
@@ -795,6 +838,7 @@ clearLocalDataButton.addEventListener('click', () => {
         (result): result is PromiseRejectedResult => result.status === 'rejected',
       );
       if (failed !== undefined) throw failed.reason;
+      await refreshLocalDataUsage();
       toast(t('已清除本机历史版本、历史 AI 对话和翻译缓存'), 'success', 3600);
     } catch (error) {
       toast(t('清除本机记录失败：{error}', { error: errorMessage(error) }), 'error', 4200);

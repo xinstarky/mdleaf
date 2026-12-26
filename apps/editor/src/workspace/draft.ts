@@ -35,6 +35,13 @@ export interface WorkspaceSession {
   updatedAt: number;
 }
 
+export interface WorkspaceStorageUsage {
+  drafts: number;
+  draftBytes: number;
+  sessionTabs: number;
+  sessionBytes: number;
+}
+
 const DB_NAME = 'mdleaf';
 const DB_VERSION = 1;
 const STORE = 'drafts';
@@ -56,6 +63,15 @@ const database = createIndexedDatabase({
   unavailableMessage: () => t('IndexedDB 不可用'),
   openErrorMessage: () => t('无法打开草稿数据库'),
 });
+
+function readStoreValue(db: IDBDatabase, key: string): Promise<unknown> {
+  return new Promise<unknown>((resolve, reject) => {
+    const transaction = db.transaction(STORE, 'readonly');
+    const request = transaction.objectStore(STORE).get(key);
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error ?? new Error(t('读取会话失败')));
+  });
+}
 
 function isDraft(value: unknown): value is Draft {
   if (value === null || typeof value !== 'object') return false;
@@ -303,4 +319,39 @@ export async function clearSession(): Promise<void> {
   } catch {
     /* 忽略 */
   }
+}
+
+/** 统计草稿和当前会话的 JSON 字节数；不包含设置、凭据或其他本地记录。 */
+export async function getWorkspaceStorageUsage(): Promise<WorkspaceStorageUsage> {
+  let drafts = 0;
+  let draftBytes = 0;
+  let sessionTabs = 0;
+  let sessionBytes = 0;
+  try {
+    const db = await database();
+    const draft = normalize(await readStoreValue(db, KEY));
+    if (draft !== null) {
+      drafts = 1;
+      draftBytes = new TextEncoder().encode(JSON.stringify(draft)).length;
+    }
+    const session = normalizeSession(await readStoreValue(db, SESSION_KEY));
+    if (session !== null) {
+      sessionTabs = session.tabs.length;
+      sessionBytes = new TextEncoder().encode(JSON.stringify(session)).length;
+    }
+    return { drafts, draftBytes, sessionTabs, sessionBytes };
+  } catch {
+    /* IndexedDB 不可用时读取 localStorage 兜底 */
+  }
+  const draft = readFallback();
+  if (draft !== null) {
+    drafts = 1;
+    draftBytes = new TextEncoder().encode(JSON.stringify(draft)).length;
+  }
+  const session = readSessionFallback();
+  if (session !== null) {
+    sessionTabs = session.tabs.length;
+    sessionBytes = new TextEncoder().encode(JSON.stringify(session)).length;
+  }
+  return { drafts, draftBytes, sessionTabs, sessionBytes };
 }

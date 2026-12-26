@@ -25,6 +25,15 @@ export type AddHistoryResult = 'added' | 'duplicate' | 'empty' | 'too-large' | '
 
 export const HISTORY_MAX_PER_DOC: number = 30;
 export const HISTORY_MAX_SNAPSHOT_BYTES: number = 512 * 1024;
+export const HISTORY_MAX_TOTAL_ENTRIES: number = 600;
+export const HISTORY_MAX_TOTAL_BYTES: number = 64 * 1024 * 1024;
+
+export interface HistoryStorageUsage {
+  entries: number;
+  bytes: number;
+  documents: number;
+  unboundEntries: number;
+}
 
 const DB_NAME = 'mdleaf-history';
 const DB_VERSION = 1;
@@ -72,6 +81,10 @@ function compareSnapshotsAsc(a: HistorySnapshotMeta, b: HistorySnapshotMeta): nu
   return a.createdAt - b.createdAt || compareIds(a.id, b.id);
 }
 
+function snapshotBytes(content: string): number {
+  return new TextEncoder().encode(content).length;
+}
+
 function newSnapshotId(): string {
   try {
     if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
@@ -107,7 +120,7 @@ export async function addHistorySnapshot(
   now: number = Date.now(),
 ): Promise<AddHistoryResult> {
   if (content.trim() === '') return 'empty';
-  const byteLength = new TextEncoder().encode(content).length;
+  const byteLength = snapshotBytes(content);
   if (byteLength > HISTORY_MAX_SNAPSHOT_BYTES) return 'too-large';
 
   try {
@@ -140,6 +153,27 @@ export async function addHistorySnapshot(
           const oldest = existing[i];
           if (oldest !== undefined) store.delete(oldest.id);
         }
+        const allRequest = store.getAll();
+        allRequest.onsuccess = () => {
+          const all = (allRequest.result as HistorySnapshot[]).sort(compareSnapshotsAsc);
+          let totalBytes = all.reduce((sum, item) => sum + snapshotBytes(item.content), 0);
+          let totalEntries = all.length;
+          for (const oldest of all) {
+            if (
+              totalEntries <= HISTORY_MAX_TOTAL_ENTRIES &&
+              totalBytes <= HISTORY_MAX_TOTAL_BYTES
+            ) {
+              break;
+            }
+            // 新写入的记录必须保留；历史快照单条上限远小于全局预算。
+            if (oldest.id === record.id) continue;
+            store.delete(oldest.id);
+            totalEntries -= 1;
+            totalBytes -= snapshotBytes(oldest.content);
+          }
+        };
+        allRequest.onerror = () =>
+          reject(allRequest.error ?? new Error('Could not read history usage'));
       };
       request.onerror = () => reject(request.error ?? new Error('Could not read snapshots'));
       transaction.oncomplete = () => resolve(outcome);
@@ -215,6 +249,23 @@ export async function clearAllHistorySnapshots(): Promise<number> {
   store.clear();
   await transactionDone(transaction);
   return count;
+}
+
+export async function getHistoryStorageUsage(): Promise<HistoryStorageUsage> {
+  const db = await database();
+  const transaction = db.transaction(STORE, 'readonly');
+  const records = (await requestValue(
+    transaction.objectStore(STORE).getAll(),
+  )) as HistorySnapshot[];
+  const documents = new Set<string>();
+  let bytes = 0;
+  let unboundEntries = 0;
+  for (const record of records) {
+    documents.add(record.docKey);
+    bytes += snapshotBytes(record.content);
+    if (record.docKey.startsWith('tab:')) unboundEntries += 1;
+  }
+  return { entries: records.length, bytes, documents: documents.size, unboundEntries };
 }
 
 /** 工作区重命名文件/文件夹后，把受影响的历史快照迁移到新路径的 docKey。 */

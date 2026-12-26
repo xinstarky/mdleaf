@@ -4,7 +4,7 @@
 
 [简体中文](README.md) · [English](README.en.md) · [Download latest](https://github.com/xinstarky/mdleaf/releases/latest) · [Report an issue](https://github.com/xinstarky/mdleaf/issues)
 
-Current version: **v1.0.41** · See [CHANGELOG.md](CHANGELOG.md) for release notes.
+Current version: **v1.0.42** · See [CHANGELOG.md](CHANGELOG.md) for release notes.
 
 Mdleaf brings a reliable Markdown compilation core, command-line tools, and an editor for everyday writing together in one repository. Without an account or cloud hosting, you can write, organize knowledge, translate, export, and publish locally.
 
@@ -58,7 +58,7 @@ pnpm --filter @mdleaf/cli exec mdleaf check-links notes/*.md
 - Supports multiple tabs, a command palette, focus mode, session restore across restarts, autosave, recent files, close confirmation, and an outline that can be filtered and follows the scroll position.
 - The status bar shows word and line counts, task progress, and writing-goal progress; the editor and preview can scroll in sync.
 - Type `:` to trigger snippet completion. Live checks cover heading spacing, empty headings, skipped heading levels, unclosed fences, empty links, blockquote spacing, and consecutive blank lines, with issue navigation.
-- Frontmatter can be edited visually, including title, tags, date, and custom fields, while preserving comments and unknown fields. Tables support row and column controls, alignment, and pipe escaping; CSV text can be converted to a GFM table.
+- Frontmatter visual editing covers simple top-level fields (title, tags, date, and custom fields) while preserving comments and unknown fields; edit nested objects, multiline strings, anchors, and other complex structures in source. Tables support row and column controls, alignment, and pipe escaping; CSV text can be converted to a GFM table.
 - Built-in weekly report, technical document, reading note, and paper templates are included, along with custom templates and `{{variable}}` rendering. Local history creates snapshots after about 30 seconds of typing pause, on manual save, and before a restore, keeping up to 30 per document.
 
 ### Knowledge and workspaces

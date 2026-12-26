@@ -8,8 +8,10 @@ import {
   clearHistorySnapshotsForPath,
   formatSnapshotTime,
   getHistorySnapshot,
+  getHistoryStorageUsage,
   HISTORY_MAX_PER_DOC,
   HISTORY_MAX_SNAPSHOT_BYTES,
+  HISTORY_MAX_TOTAL_ENTRIES,
   historyKeyForTab,
   listHistorySnapshots,
   renameHistoryKeys,
@@ -140,6 +142,22 @@ describe('history snapshot storage', () => {
     expect(secondList).toHaveLength(1);
     expect(await getHistorySnapshot(firstList[0]!.id)).toMatchObject({ content: 'A 文档' });
     expect(await getHistorySnapshot(secondList[0]!.id)).toMatchObject({ content: 'B 文档' });
+  });
+
+  it('跨文档总条数达到上限时淘汰全局最旧记录', async () => {
+    await clearAllHistorySnapshots();
+    const prefix = uniqueKey('global-limit');
+    for (let index = 0; index <= HISTORY_MAX_TOTAL_ENTRIES; index += 1) {
+      await expect(
+        addHistorySnapshot(`${prefix}-${index}`, `内容 ${index}`, 'auto', index + 1),
+      ).resolves.toBe('added');
+    }
+    const usage = await getHistoryStorageUsage();
+    expect(usage.entries).toBeLessThanOrEqual(HISTORY_MAX_TOTAL_ENTRIES);
+    expect(usage.entries).toBeGreaterThanOrEqual(1);
+    await expect(listHistorySnapshots(`${prefix}-0`)).resolves.toEqual([]);
+    expect(await listHistorySnapshots(`${prefix}-${HISTORY_MAX_TOTAL_ENTRIES}`)).toHaveLength(1);
+    await clearAllHistorySnapshots();
   });
 
   it('清除历史只删除当前文档的快照', async () => {

@@ -50,9 +50,18 @@ export interface SaveAiChatSessionInput {
   messages: readonly AiChatHistoryMessage[];
 }
 
-export const AI_CHAT_HISTORY_MAX_SESSIONS = 30;
-export const AI_CHAT_HISTORY_MAX_MESSAGES = 80;
-const AI_CHAT_HISTORY_MAX_BYTES = 1_000_000;
+export const AI_CHAT_HISTORY_MAX_SESSIONS: number = 30;
+export const AI_CHAT_HISTORY_MAX_MESSAGES: number = 80;
+export const AI_CHAT_HISTORY_MAX_TOTAL_SESSIONS: number = 300;
+export const AI_CHAT_HISTORY_MAX_TOTAL_BYTES: number = 32 * 1024 * 1024;
+const AI_CHAT_HISTORY_MAX_BYTES: number = 1_000_000;
+
+export interface AiChatStorageUsage {
+  sessions: number;
+  bytes: number;
+  documents: number;
+  unboundSessions: number;
+}
 
 const DB_NAME = 'mdleaf-ai-chat';
 const DB_VERSION = 1;
@@ -152,6 +161,10 @@ function sessionPreview(messages: readonly AiChatHistoryMessage[]): string {
   return plainPreview(last?.content ?? '');
 }
 
+function sessionBytes(session: AiChatSession): number {
+  return new TextEncoder().encode(JSON.stringify(session)).length;
+}
+
 function toSummary(session: AiChatSession): AiChatSessionSummary {
   return {
     id: session.id,
@@ -202,6 +215,29 @@ export async function saveAiChatSession(
           const oldest = existing[indexOffset];
           if (oldest !== undefined) store.delete(oldest.id);
         }
+        const allRequest = store.getAll();
+        allRequest.onsuccess = () => {
+          const all = (allRequest.result as AiChatSession[]).sort(
+            (left, right) => left.updatedAt - right.updatedAt || left.id.localeCompare(right.id),
+          );
+          let totalBytes = all.reduce((sum, session) => sum + sessionBytes(session), 0);
+          let totalSessions = all.length;
+          for (const oldest of all) {
+            if (
+              totalSessions <= AI_CHAT_HISTORY_MAX_TOTAL_SESSIONS &&
+              totalBytes <= AI_CHAT_HISTORY_MAX_TOTAL_BYTES
+            ) {
+              break;
+            }
+            // 当前会话刚写入，保留它；单会话大小远小于全局预算。
+            if (oldest.id === record.id) continue;
+            store.delete(oldest.id);
+            totalSessions -= 1;
+            totalBytes -= sessionBytes(oldest);
+          }
+        };
+        allRequest.onerror = () =>
+          reject(allRequest.error ?? new Error('Could not read AI chat history usage'));
       };
       request.onerror = () => reject(request.error ?? new Error('Could not read AI chat sessions'));
       transaction.oncomplete = () => resolve();
@@ -300,4 +336,24 @@ export async function clearAllAiChatSessions(): Promise<number> {
   store.clear();
   await transactionDone(transaction);
   return count;
+}
+
+export async function getAiChatStorageUsage(): Promise<AiChatStorageUsage> {
+  const db = await database();
+  const transaction = db.transaction(STORE, 'readonly');
+  const records = (await requestValue(transaction.objectStore(STORE).getAll())) as AiChatSession[];
+  const documents = new Set<string>();
+  let bytes = 0;
+  let unboundSessions = 0;
+  for (const record of records) {
+    documents.add(record.docKey);
+    bytes += sessionBytes(record);
+    if (record.docKey.startsWith('tab:')) unboundSessions += 1;
+  }
+  return {
+    sessions: records.length,
+    bytes,
+    documents: documents.size,
+    unboundSessions,
+  };
 }

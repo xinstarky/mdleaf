@@ -1,6 +1,6 @@
 {
   "name": "mdleaf-workspace",
-  "version": "1.0.41",
+  "version": "1.0.42",
   "private": true,
   "license": "MIT",
   "author": "xinstarky",
@@ -27,6 +27,7 @@
     "check:notices": "node tooling/notices.mjs --check",
     "version:check": "node tooling/version.mjs --check",
     "version:sync": "node tooling/version.mjs",
+    "release:check": "node tooling/check-release.mjs",
     "bench": "node tooling/bench.mjs",
     "smoke:windows": "node tooling/smoke-windows.mjs",
     "smoke:windows-installer": "node tooling/smoke-windows-installer.mjs",

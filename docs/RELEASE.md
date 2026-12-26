@@ -104,7 +104,7 @@ node tooling/publish-updates.mjs --tag vX.Y.Z
 
 ## 发布检查清单
 
-- [ ] `pnpm version:check` 通过，CHANGELOG 与 README 已同步
+- [ ] `pnpm release:check --tagged` 通过，确认版本字段、干净工作区和当前版本标签一致
 - [ ] `pnpm lint`、`pnpm typecheck`、`pnpm test`、`pnpm check:specs`、`pnpm gfm:corpus`、`pnpm check:no-dom`、`pnpm check:unused`、`pnpm check:audit` 通过
 - [ ] `pnpm check:notices` 通过（依赖变动后运行 `pnpm notices`）
 - [ ] `pnpm test:e2e` 通过
@@ -117,6 +117,7 @@ node tooling/publish-updates.mjs --tag vX.Y.Z
 - [ ] 安装包和便携版都带有 Authenticode 签名，并能通过 `node tooling/sign-windows.mjs --verify-only <file>` 验证（正式签名状态应为 `Valid`；自签名仅能校验完整性）
 - [ ] 启用更新服务时，验证 `latest.json` 返回当前版本、包含 `signature`，下载链接可访问且响应带有 CORS 头
 - [ ] 发布说明包含变更、已知问题和签名状态（如果使用自签名证书，需明确说明可能出现 SmartScreen 提示）
+- [ ] 发布完成后运行 `pnpm release:check --remote`，核对 GitHub/Gitea 提交、标签、Release 资产及 SHA-256；Gitea API 需要认证时设置 `GITEA_TOKEN`，脚本不会输出令牌
 
 ## GitHub 发布
 

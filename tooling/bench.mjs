@@ -4,7 +4,9 @@
  *
  *   node tooling/bench.mjs            # 跑基准
  *   MDLEAF_BENCH_GATE=1 node tooling/bench.mjs  # 阈值不达标时退出码 1
+ *   node tooling/bench.mjs --json benchmark-current.json  # 额外保存结构化结果
  */
+import { writeFileSync } from 'node:fs';
 import { performance } from 'node:perf_hooks';
 import { createProcessor, gfm } from '../packages/core/dist/index.js';
 
@@ -64,6 +66,13 @@ const median = (values) => [...values].sort((a, b) => a - b)[Math.floor(values.l
 const gate = process.env.MDLEAF_BENCH_GATE === '1';
 // CI 的小内存/少核 runner 用快速模式：减少样本数，预算与判定标准不变
 const quick = process.env.MDLEAF_BENCH_QUICK === '1';
+const jsonFlagIndex = process.argv.indexOf('--json');
+const jsonOutput =
+  jsonFlagIndex >= 0 ? process.argv[jsonFlagIndex + 1] : process.env.MDLEAF_BENCH_OUTPUT;
+if (jsonFlagIndex >= 0 && !jsonOutput) {
+  console.error('--json 需要指定输出文件路径');
+  process.exit(2);
+}
 const results = [];
 
 const pad = (text, width) => String(text).padEnd(width);
@@ -157,6 +166,8 @@ const scenarios = [
   },
 ];
 
+const incrementalResults = [];
+
 for (const scenario of scenarios) {
   const run = typingRun(scenario.at);
   const speedup = run.full / Math.max(0.01, run.incremental);
@@ -165,7 +176,28 @@ for (const scenario of scenarios) {
     `${scenario.name}：全量 ${run.full.toFixed(2)} ms/次，增量 ${run.incremental.toFixed(2)} ms/次，` +
       `${speedup.toFixed(1)}×${ok ? '' : '  ✗ 不符合预期'}`,
   );
+  incrementalResults.push({
+    name: scenario.name,
+    fullMs: run.full,
+    incrementalMs: run.incremental,
+    ok,
+  });
   if (!ok) failed += 1;
+}
+
+if (jsonOutput) {
+  const report = {
+    version: 1,
+    generatedAt: new Date().toISOString(),
+    commit: process.env.GITHUB_SHA ?? null,
+    node: process.version,
+    platform: `${process.platform}-${process.arch}`,
+    quick,
+    results,
+    incremental: incrementalResults,
+  };
+  writeFileSync(jsonOutput, `${JSON.stringify(report, null, 2)}\n`, 'utf8');
+  console.log(`\n已写入结构化结果：${jsonOutput}`);
 }
 
 if (gate && failed > 0) {
