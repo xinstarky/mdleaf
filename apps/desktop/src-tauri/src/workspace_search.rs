@@ -243,7 +243,8 @@ fn cleanup_after_rollback(
 }
 
 fn rollback_and_cleanup<F, P>(
-    backups: &[ReplaceBackup],
+    rollback_backups: &[ReplaceBackup],
+    cleanup_backups: &[ReplaceBackup],
     ensure_write: &mut F,
     progress: &mut P,
     task: &mut Option<ReplaceRecoveryTask>,
@@ -252,9 +253,13 @@ where
     F: FnMut(&Path) -> Result<(), String>,
     P: FnMut(WorkspaceReplaceProgress),
 {
-    let rollback_failures = rollback_replacements(backups, ensure_write, progress);
+    let rollback_failures = rollback_replacements(rollback_backups, ensure_write, progress);
     let mut failures = rollback_failures.clone();
-    failures.extend(cleanup_after_rollback(task, backups, &rollback_failures));
+    failures.extend(cleanup_after_rollback(
+        task,
+        cleanup_backups,
+        &rollback_failures,
+    ));
     failures
 }
 
@@ -644,6 +649,7 @@ where
         if should_cancel() {
             let rollback_failures = rollback_and_cleanup(
                 &backups,
+                &backups,
                 &mut ensure_write,
                 &mut progress,
                 &mut recovery_task,
@@ -703,6 +709,7 @@ where
                     Err(error) => {
                         let rollback_failures = rollback_and_cleanup(
                             &backups,
+                            &backups,
                             &mut ensure_write,
                             &mut progress,
                             &mut recovery_task,
@@ -734,7 +741,11 @@ where
                 result
                     .failed_files
                     .push(file.to_string_lossy().into_owned());
+                // atomic_write 失败保证当前目标未被替换，只回滚此前已修改的文件；
+                // 当前备份仍参与统一清理，避免留下临时文件。
+                let rollback_backups = &backups[..backups.len().saturating_sub(1)];
                 let rollback_failures = rollback_and_cleanup(
+                    rollback_backups,
                     &backups,
                     &mut ensure_write,
                     &mut progress,
@@ -763,6 +774,7 @@ where
 
     if should_cancel() {
         let rollback_failures = rollback_and_cleanup(
+            &backups,
             &backups,
             &mut ensure_write,
             &mut progress,

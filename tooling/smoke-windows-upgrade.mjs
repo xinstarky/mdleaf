@@ -88,18 +88,22 @@ function resolvePreviousInstaller() {
   const previous = candidates[0];
   const directory = join(tempRoot, 'previous');
   mkdirSync(directory);
-  run('gh', [
-    'release',
-    'download',
-    previous.tag,
-    '--repo',
-    repository,
-    '--pattern',
-    previous.asset.name,
-    '--dir',
-    directory,
-    '--clobber',
-  ]);
+  run(
+    'gh',
+    [
+      'release',
+      'download',
+      previous.tag,
+      '--repo',
+      repository,
+      '--pattern',
+      previous.asset.name,
+      '--dir',
+      directory,
+      '--clobber',
+    ],
+    600_000,
+  );
   return {
     path: join(directory, previous.asset.name),
     version: previous.version,

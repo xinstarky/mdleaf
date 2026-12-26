@@ -8,6 +8,7 @@ use tauri::{AppHandle, Emitter, Manager};
 use crate::constants::MARKDOWN_EXTENSIONS;
 use crate::file_io::ensure_extension;
 use crate::grants::Grants;
+use crate::smoke_fs::{run_smoke_filesystem_case, SmokeFilesystemSpec};
 
 /// 只允许 WebView 停留在应用自身页面：拦截外部链接或重定向在应用窗口内导航，
 /// 避免渲染层出现注入内容后把主窗口带到远程站点。
@@ -190,6 +191,7 @@ pub(crate) fn initial_file(grants: tauri::State<'_, Grants>) -> Option<String> {
 pub(crate) struct SmokeMode {
     pub(crate) active: bool,
     pub(crate) forward_marker: Option<PathBuf>,
+    pub(crate) filesystem: Option<SmokeFilesystemSpec>,
 }
 
 pub(crate) fn smoke_mode_from_args(arguments: impl IntoIterator<Item = OsString>) -> SmokeMode {
@@ -200,9 +202,23 @@ pub(crate) fn smoke_mode_from_args(arguments: impl IntoIterator<Item = OsString>
             .flatten()
             .map(PathBuf::from)
     });
+    let filesystem = arguments
+        .iter()
+        .position(|argument| argument == "--smoke-fs")
+        .and_then(|index| {
+            Some(SmokeFilesystemSpec {
+                case: arguments.get(index + 1)?.to_str()?.to_string(),
+                marker: PathBuf::from(arguments.get(index + 2)?),
+                first: PathBuf::from(arguments.get(index + 3)?),
+                second: PathBuf::from(arguments.get(index + 4)?),
+            })
+        });
     SmokeMode {
-        active: forward_marker.is_some() || arguments.iter().any(|arg| arg == "--smoke-test"),
+        active: forward_marker.is_some()
+            || filesystem.is_some()
+            || arguments.iter().any(|arg| arg == "--smoke-test"),
         forward_marker,
+        filesystem,
     }
 }
 
@@ -223,6 +239,11 @@ pub(crate) fn smoke_ready(app: AppHandle) {
     let Some(mode) = app.try_state::<SmokeMode>() else {
         return;
     };
+    if let Some(spec) = mode.filesystem.clone() {
+        let passed = run_smoke_filesystem_case(&spec);
+        app.exit(if passed { 0 } else { 1 });
+        return;
+    }
     if let Some(marker) = mode.forward_marker.as_ref() {
         let _ = fs::write(smoke_ready_marker(marker), b"ready");
         return;

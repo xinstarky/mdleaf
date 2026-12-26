@@ -14,6 +14,7 @@ mod replace_recovery;
 mod secret;
 mod share;
 mod shell;
+mod smoke_fs;
 mod temp;
 mod update;
 mod window_state;

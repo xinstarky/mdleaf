@@ -379,6 +379,20 @@ fn smoke_mode_parses_normal_and_forwarding_requests() {
     let regular = smoke_mode_from_args(vec![OsString::from("note.md")]);
     assert!(!regular.active);
     assert!(regular.forward_marker.is_none());
+
+    let filesystem = smoke_mode_from_args(vec![
+        OsString::from("--smoke-fs"),
+        OsString::from("locked"),
+        OsString::from("C:\\temp\\result.txt"),
+        OsString::from("C:\\temp\\first.md"),
+        OsString::from("C:\\temp\\second.md"),
+    ]);
+    assert!(filesystem.active);
+    let spec = filesystem.filesystem.unwrap();
+    assert_eq!(spec.case, "locked");
+    assert_eq!(spec.marker, PathBuf::from("C:\\temp\\result.txt"));
+    assert_eq!(spec.first, PathBuf::from("C:\\temp\\first.md"));
+    assert_eq!(spec.second, PathBuf::from("C:\\temp\\second.md"));
 }
 
 /// 为单个用例建一棵独立的临时目录树
@@ -2091,6 +2105,7 @@ fn failed_replace_rolls_back_earlier_files_and_reports_rollback_failures() {
     let second = write_search_fixture(&root, "second.md", "x\n");
     let files = vec![first.clone(), second.clone()];
     let mut fail_second_write = true;
+    let mut write_paths: Vec<PathBuf> = Vec::new();
     let transaction = replace_workspace_transaction(
         &root,
         &files,
@@ -2102,6 +2117,7 @@ fn failed_replace_rolls_back_earlier_files_and_reports_rollback_failures() {
         "",
         u64::MAX,
         |path| {
+            write_paths.push(path.to_path_buf());
             if fail_second_write && path == second {
                 fail_second_write = false;
                 Err("模拟第二文件写入失败".to_string())
@@ -2114,6 +2130,14 @@ fn failed_replace_rolls_back_earlier_files_and_reports_rollback_failures() {
     )
     .unwrap();
     assert_eq!(transaction.state, "rolled-back");
+    assert_eq!(
+        write_paths
+            .iter()
+            .filter(|path| path.as_path() == second.as_path())
+            .count(),
+        1,
+        "原子写失败的当前目标不应再被回滚写入"
+    );
     assert!(transaction.error.is_some());
     assert!(transaction.rollback_failures.is_empty());
     assert_eq!(fs::read_to_string(&first).unwrap(), "x\n");

@@ -1,6 +1,6 @@
 {
   "name": "mdleaf-workspace",
-  "version": "1.0.48",
+  "version": "1.0.49",
   "private": true,
   "license": "MIT",
   "author": "xinstarky",
@@ -31,6 +31,7 @@
     "bench": "node tooling/bench.mjs",
     "smoke:windows": "node tooling/smoke-windows.mjs",
     "smoke:windows-association": "node tooling/smoke-windows-file-association.mjs",
+    "smoke:windows-filesystem": "node tooling/smoke-windows-filesystem.mjs",
     "smoke:windows-installer": "node tooling/smoke-windows-installer.mjs",
     "smoke:windows-upgrade": "node tooling/smoke-windows-upgrade.mjs",
     "desktop:build": "pnpm build && pnpm --filter @mdleaf/desktop exec tauri build --bundles nsis && node tooling/sync-desktop.mjs",
