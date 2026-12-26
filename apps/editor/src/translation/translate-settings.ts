@@ -80,12 +80,12 @@ function readConfig(elements: TranslateSettingsElements): TranslationConfig {
   };
 }
 
-function isHttpUrl(value: string): boolean {
+function endpointIssue(value: string): string | null {
   try {
     chatCompletionsUrl(value);
-    return true;
-  } catch {
-    return false;
+    return null;
+  } catch (error) {
+    return describeTranslationError(error);
   }
 }
 
@@ -173,8 +173,9 @@ export function createTranslateSettings(
       elements.configStatus.dataset.tone = 'warning';
       return;
     }
-    if (!isHttpUrl(baseUrl)) {
-      elements.configStatus.textContent = t('翻译 API 地址无效，仅支持 http:// 或 https://');
+    const issue = endpointIssue(baseUrl);
+    if (issue !== null) {
+      elements.configStatus.textContent = issue;
       elements.configStatus.dataset.tone = 'warning';
       return;
     }

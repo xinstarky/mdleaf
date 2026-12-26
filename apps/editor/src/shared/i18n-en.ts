@@ -33,6 +33,16 @@ export const EN: Record<string, string> = {
   工作区文件: 'Workspace files',
   '该文件夹下没有 Markdown 文件': 'No Markdown files in this folder',
   '{count} 个文件': '{count} files',
+  '{count} 个文件（扫描不完整）': '{count} files (incomplete scan)',
+  目录深度: 'folder depth',
+  文件数量: 'file count',
+  目录数量: 'folder count',
+  '已达到 {reasons} 上限，以下内容不是完整工作区':
+    'The {reasons} limit was reached, so the items below are not the complete workspace',
+  '已跳过隐藏项 {hidden} 个、依赖或构建目录 {ignored} 个、符号链接 {symlinks} 个；{unreadable} 项无法读取':
+    'Skipped {hidden} hidden items, {ignored} dependency or build folders, and {symlinks} symlinks; {unreadable} items were unreadable',
+  '按工作区规则跳过 {count} 个隐藏项、依赖或构建目录及符号链接':
+    'Workspace rules skipped {count} hidden items, dependency or build folders, and symlinks',
   文件夹工作区仅在桌面端可用: 'Folder workspaces are only available in the desktop app',
   '打开文件夹失败：{error}': 'Could not open folder: {error}',
   '刷新工作区失败：{error}': 'Could not refresh workspace: {error}',
@@ -46,16 +56,32 @@ export const EN: Record<string, string> = {
   '替换为…': 'Replace with…',
   替换为: 'Replace with',
   '替换中…': 'Replacing…',
+  '正在核对范围…': 'Checking scope…',
   批量替换: 'Replace in workspace',
   '（空）': '(empty)',
   '确定将工作区中匹配「{query}」的内容全部替换为「{replacement}」吗？此操作不可撤销。':
     'Replace all occurrences of “{query}” in the workspace with “{replacement}”? This cannot be undone.',
   '已替换 {count} 处（{files} 个文件）': 'Replaced {count} occurrences ({files} files)',
+  '{summary}；另有 {skipped} 个文件因过大或无法读取未处理':
+    '{summary}; {skipped} additional files were not processed because they are too large or unreadable',
+  '{summary}；{failed} 个文件写入失败': '{summary}; {failed} files could not be written',
   '替换工作区失败：{error}': 'Workspace replace failed: {error}',
+  '无法核对替换范围：{error}': 'Could not verify the replacement scope: {error}',
+  没有可替换的内容: 'There is nothing to replace',
+  '将扫描 {count} 个候选文件，并修改其中 {files} 个文件的 {replacements} 处匹配。':
+    'This will scan {count} candidate files and update {replacements} matches in {files} files.',
+  '将扫描 {count} 个候选文件，并修改其中 {files} 个文件的 {replacements} 处匹配；另有 {skipped} 个文件因过大或无法读取不会被修改。':
+    'This will scan {count} candidate files and update {replacements} matches in {files} files; {skipped} additional files will not be changed because they are too large or unreadable.',
+  ' 按工作区规则还会跳过 {count} 个隐藏项、依赖或构建目录及符号链接。':
+    ' Workspace rules will also skip {count} hidden items, dependency or build folders, and symlinks.',
   '部分已打开的文件有未保存修改，未自动刷新，请手动检查':
     'Some open files have unsaved changes and were not refreshed automatically; please check them manually',
   '搜索中…': 'Searching…',
   '找到 {count} 处匹配': '{count} matches found',
+  '已达到 {count} 条显示上限，可能还有更多':
+    'The display limit of {count} matches was reached; more matches may exist',
+  '跳过 {count} 个大文件': 'Skipped {count} large files',
+  '跳过 {count} 个无法读取的文件': 'Skipped {count} unreadable files',
   未找到匹配: 'No matches found',
   '搜索工作区失败：{error}': 'Workspace search failed: {error}',
   '新建 Markdown 文件…': 'New Markdown file…',
@@ -659,6 +685,8 @@ export const EN: Record<string, string> = {
   译文渲染失败: 'Could not render the translation',
   '翻译 API 地址无效，仅支持 http:// 或 https://':
     'Invalid translation API address; only http:// or https:// is supported',
+  '桌面端仅支持 HTTPS，或使用 localhost / 127.0.0.1 的本机 HTTP 服务；其他地址请启用 HTTPS':
+    'The desktop app supports HTTPS or local HTTP services on localhost / 127.0.0.1; enable HTTPS for other addresses',
   '翻译服务鉴权失败，请检查 API Key':
     'Translation service authentication failed; check the API key',
   '翻译服务请求过于频繁，请稍后重试': 'Translation service is rate limited; try again later',
@@ -1094,6 +1122,8 @@ export const EN: Record<string, string> = {
   复制双链目标: 'Copy wiki link target',
   已复制双链目标: 'Wiki link target copied',
   知识关系图仅在桌面端可用: 'Knowledge graph is only available in the desktop app',
+  '知识索引已跳过 {count} 个文件或目录（过大或无法读取）':
+    'The knowledge index skipped {count} files or folders because they are too large or unreadable',
 
   // ---------- 静态站点导出与局域网分享 ----------
   '导出静态站点…': 'Export static site…',
@@ -1120,6 +1150,8 @@ export const EN: Record<string, string> = {
   本机预览: 'Local preview',
   '同一局域网内的设备可用浏览器访问上方地址查看导出的静态站点；停止分享后地址立即失效。':
     'Devices on the same LAN can open the address above in a browser to view the exported static site; the address stops working as soon as sharing is stopped.',
+  '同一局域网内能访问本机的设备都可读取这些内容；连接使用未加密的 HTTP，请仅在可信网络中使用，并在完成后停止分享。停止后地址立即失效。':
+    'Any device on the same local network that can reach this computer may read this content. The connection uses unencrypted HTTP, so use it only on trusted networks and stop sharing when finished. The address becomes invalid immediately after stopping.',
   停止分享: 'Stop sharing',
   已复制分享地址: 'Share address copied',
   '启动局域网分享失败：{error}': 'Could not start LAN share: {error}',

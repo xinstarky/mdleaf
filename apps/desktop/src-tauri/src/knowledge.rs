@@ -1,12 +1,12 @@
 use std::collections::HashSet;
 use std::fs;
-use std::path::PathBuf;
 use std::sync::LazyLock;
 
-use crate::constants::WORKSPACE_SEARCH_MAX_BYTES;
+use crate::constants::MAX_TEXT_BYTES;
 use crate::grants::Grants;
-use crate::path_security::is_remote_or_device_path;
-use crate::workspace_fs::collect_workspace_files;
+use crate::workspace_fs::{
+    authorized_workspace_root, collect_workspace_files_exhaustive, WorkspaceScanInfo,
+};
 
 /// 工作区知识索引条目：标题、标签与双链目标。
 #[derive(Debug, serde::Serialize)]
@@ -15,6 +15,14 @@ pub(crate) struct KnowledgeEntry {
     pub(crate) title: String,
     pub(crate) tags: Vec<String>,
     pub(crate) links: Vec<String>,
+}
+
+#[derive(Debug, serde::Serialize)]
+pub(crate) struct WorkspaceKnowledgeResult {
+    pub(crate) entries: Vec<KnowledgeEntry>,
+    pub(crate) skipped_large_files: usize,
+    pub(crate) skipped_unreadable_files: usize,
+    pub(crate) scan: WorkspaceScanInfo,
 }
 
 pub(crate) static INLINE_TAG_REGEX: LazyLock<regex::Regex> = LazyLock::new(|| {
@@ -225,31 +233,39 @@ pub(crate) fn parse_knowledge_entry(path: &str, contents: &str) -> KnowledgeEntr
 pub(crate) fn workspace_knowledge(
     root: String,
     grants: tauri::State<'_, Grants>,
-) -> Result<Vec<KnowledgeEntry>, String> {
-    let raw = PathBuf::from(&root);
-    if is_remote_or_device_path(&raw) {
-        return Err(format!("{}: 不支持网络或设备路径", raw.display()));
-    }
-    let canonical = raw
-        .canonicalize()
-        .map_err(|error| format!("{}: {error}", raw.display()))?;
-    if !canonical.is_dir() {
-        return Err(format!("{}: 不是文件夹", canonical.display()));
-    }
-    grants.ensure_readable_dir(&canonical)?;
+) -> Result<WorkspaceKnowledgeResult, String> {
+    let canonical = authorized_workspace_root(&root, &grants)?;
+    let collected = collect_workspace_files_exhaustive(&canonical);
     let mut entries = Vec::new();
-    for file in collect_workspace_files(&canonical) {
-        let Ok(metadata) = fs::metadata(&file) else {
-            continue;
+    let mut skipped_large_files = 0;
+    let mut skipped_unreadable_files = 0;
+    for file in collected.files {
+        let metadata = match fs::metadata(&file) {
+            Ok(metadata) => metadata,
+            Err(_) => {
+                skipped_unreadable_files += 1;
+                continue;
+            }
         };
-        if !metadata.is_file() || metadata.len() > WORKSPACE_SEARCH_MAX_BYTES {
+        if !metadata.is_file() {
+            skipped_unreadable_files += 1;
+            continue;
+        }
+        if metadata.len() > MAX_TEXT_BYTES {
+            skipped_large_files += 1;
             continue;
         }
         let Ok(contents) = fs::read_to_string(&file) else {
+            skipped_unreadable_files += 1;
             continue;
         };
         entries.push(parse_knowledge_entry(&file.to_string_lossy(), &contents));
     }
     entries.sort_by(|left, right| left.path.cmp(&right.path));
-    Ok(entries)
+    Ok(WorkspaceKnowledgeResult {
+        entries,
+        skipped_large_files,
+        skipped_unreadable_files,
+        scan: collected.scan,
+    })
 }

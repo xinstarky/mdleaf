@@ -447,6 +447,29 @@ describe('translate-settings', () => {
     expect(ctx.configStatus.dataset.tone).toBe('warning');
   });
 
+  it('桌面端对会被 CSP 阻止的明文私网服务给出明确提示', () => {
+    const target = window as unknown as {
+      __TAURI__?: { core?: { invoke?: () => Promise<unknown> } };
+    };
+    target.__TAURI__ = { core: { invoke: async () => null } };
+    try {
+      const ctx = setup();
+      ctx.baseUrlInput.value = 'http://192.168.1.10:1234/v1';
+      ctx.modelInput.value = 'local-model';
+      ctx.controller.refresh();
+      expect(ctx.configStatus.textContent).toBe(
+        '桌面端仅支持 HTTPS，或使用 localhost / 127.0.0.1 的本机 HTTP 服务；其他地址请启用 HTTPS',
+      );
+      expect(ctx.configStatus.dataset.tone).toBe('warning');
+
+      ctx.baseUrlInput.value = 'http://localhost:1234/v1';
+      ctx.controller.refresh();
+      expect(ctx.configStatus.textContent).toBe('已配置');
+    } finally {
+      delete target.__TAURI__;
+    }
+  });
+
   it('测试连接发送固定 Hello 并展示成功', async () => {
     const pending = deferred<string>();
     const ctx = setup();

@@ -4,7 +4,7 @@
 
 [简体中文](README.md) · [English](README.en.md) · [Download latest](https://github.com/xinstarky/mdleaf/releases/latest) · [Report an issue](https://github.com/xinstarky/mdleaf/issues)
 
-Current version: **v1.0.35** · See [CHANGELOG.md](CHANGELOG.md) for release notes.
+Current version: **v1.0.36** · See [CHANGELOG.md](CHANGELOG.md) for release notes.
 
 Mdleaf brings a reliable Markdown compilation core, command-line tools, and an editor for everyday writing together in one repository. Without an account or cloud hosting, you can write, organize knowledge, translate, export, and publish locally.
 
@@ -81,7 +81,7 @@ pnpm --filter @mdleaf/cli exec mdleaf check-links notes/*.md
 - Translate a selection or the entire document, batch-translate tabs, cache translations, compare source and translation in the preview, and export bilingual static HTML.
 - The main toolbar includes an **AI Q&A** entry. On wide screens the panel docks beside the editor and lets the document reflow; on narrow screens it becomes a full-screen sidebar. It supports drag-resizing, citing an editor selection, provider- and model-specific official thinking switches/effort levels/budgets, in-place retries, and searchable per-document conversation history stored locally.
 - AI writing uses the same configuration and provides Polish, Rewrite, Summarize, Proofread, Continue, diff review, a document Q&A sidebar, and custom prompts.
-- Translation and AI content is sent only when you explicitly run the corresponding action. Local and private-network endpoints can work without an API key.
+- Translation and AI content is sent only when you explicitly run the corresponding action. Local and private-network endpoints can work without an API key. The desktop security policy allows HTTPS, or HTTP on `localhost` / `127.0.0.1`; other plaintext addresses are rejected with a clear message before a request is sent.
 
 ### Desktop integration and security
 

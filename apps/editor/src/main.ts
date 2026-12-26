@@ -8,16 +8,16 @@ import {
   desktopInitialFile,
   desktopListen,
   desktopListPrinters,
-  desktopListWorkspace,
-  desktopListWorkspaceDirs,
   desktopOnFileDrop,
   desktopPickFolder,
   desktopPickPdfPath,
+  desktopPreviewWorkspaceReplace,
   desktopPrintToPdf,
   desktopPrintToPrinter,
   desktopRead,
   desktopRenameWorkspaceEntry,
   desktopReplaceWorkspace,
+  desktopScanWorkspaceTree,
   desktopSearchWorkspace,
   desktopSecretProtect,
   desktopSecretUnprotect,
@@ -1524,8 +1524,7 @@ workspaceController = createWorkspaceController({
   searchStatus: workspaceSearchStatus,
   searchResults: workspaceSearchResults,
   pickFolder: () => desktopPickFolder(),
-  listFiles: (root) => desktopListWorkspace(root),
-  listDirs: (root) => desktopListWorkspaceDirs(root),
+  scanWorkspace: (root) => desktopScanWorkspaceTree(root),
   createFile: async (root, path) => {
     await desktopCreateWorkspaceFile(root, path, '');
   },
@@ -1549,6 +1548,8 @@ workspaceController = createWorkspaceController({
     workspaceController?.setActiveFile(path);
   },
   searchWorkspace: (root, options) => desktopSearchWorkspace(root, options),
+  previewWorkspaceReplace: (root, options, replacement) =>
+    desktopPreviewWorkspaceReplace(root, options, replacement),
   replaceWorkspace: async (root, options, replacement) => {
     const result = await desktopReplaceWorkspace(root, options, replacement);
     await handleWorkspaceFilesReplaced(result.files);

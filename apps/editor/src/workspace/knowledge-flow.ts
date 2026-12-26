@@ -24,6 +24,7 @@ export function createKnowledgeFlow(deps: KnowledgeFlowDeps): KnowledgeFlow {
   let knowledgeRoot: string | null = null;
   let knowledgeToken = 0;
   let knowledgeRefreshTimer = 0;
+  let lastIncompleteNotice = '';
 
   function scheduleKnowledgeRefresh(): void {
     if (knowledgeRefreshTimer !== 0) clearTimeout(knowledgeRefreshTimer);
@@ -40,13 +41,14 @@ export function createKnowledgeFlow(deps: KnowledgeFlowDeps): KnowledgeFlow {
       knowledgeToken += 1;
       knowledgeRoot = null;
       knowledgeIndex = null;
+      lastIncompleteNotice = '';
       deps.setKnowledgePanelIndex(null);
       return;
     }
     const token = ++knowledgeToken;
     knowledgeRoot = root;
     try {
-      const entries = await desktopWorkspaceKnowledge(root);
+      const scanned = await desktopWorkspaceKnowledge(root);
       if (
         token !== knowledgeToken ||
         knowledgeRoot !== root ||
@@ -54,11 +56,27 @@ export function createKnowledgeFlow(deps: KnowledgeFlowDeps): KnowledgeFlow {
       ) {
         return;
       }
-      knowledgeIndex = createKnowledgeIndex(entries, root);
+      knowledgeIndex = createKnowledgeIndex(scanned.entries, root);
       deps.setKnowledgePanelIndex(knowledgeIndex);
+      const skipped =
+        scanned.skippedLargeFiles + scanned.skippedUnreadableFiles + scanned.scan.unreadableEntries;
+      const noticeKey = skipped === 0 ? '' : `${root}:${skipped}`;
+      if (noticeKey !== lastIncompleteNotice) {
+        lastIncompleteNotice = noticeKey;
+        if (skipped > 0) {
+          toast(
+            t('知识索引已跳过 {count} 个文件或目录（过大或无法读取）', {
+              count: String(skipped),
+            }),
+            'warning',
+            4200,
+          );
+        }
+      }
     } catch {
       if (token !== knowledgeToken || knowledgeRoot !== root) return;
       knowledgeIndex = null;
+      lastIncompleteNotice = '';
       deps.setKnowledgePanelIndex(null);
     }
   }

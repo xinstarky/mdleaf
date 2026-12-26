@@ -1,3 +1,4 @@
+import { inDesktop } from '../app/bridge.js';
 import { errorMessage, isAbortError } from '../shared/errors.js';
 import { t } from '../shared/i18n.js';
 
@@ -207,6 +208,7 @@ export function parseGlossary(text: string | undefined): GlossaryTerm[] {
 export type TranslationErrorCode =
   | 'missing-config'
   | 'invalid-url'
+  | 'unsupported-endpoint'
   | 'http'
   | 'auth'
   | 'rate-limit'
@@ -299,6 +301,16 @@ export function translationConfigured(config: TranslationConfig): boolean {
   return translationMissingFields(config).length === 0;
 }
 
+function ensureDesktopTransport(url: URL): void {
+  if (!inDesktop() || url.protocol !== 'http:') return;
+  const host = url.hostname.toLowerCase();
+  if (host === 'localhost' || host === '127.0.0.1') return;
+  throw new TranslationError(
+    'unsupported-endpoint',
+    'Desktop HTTP endpoints must use localhost or 127.0.0.1; use HTTPS for other hosts',
+  );
+}
+
 /** 允许用户填 `https://host/v1` 或完整的 `https://host/v1/chat/completions`。 */
 export function chatCompletionsUrl(baseUrl: string): string {
   const raw = baseUrl.trim();
@@ -314,6 +326,7 @@ export function chatCompletionsUrl(baseUrl: string): string {
   if (url.protocol !== 'http:' && url.protocol !== 'https:') {
     throw new TranslationError('invalid-url', 'Only http and https endpoints are supported');
   }
+  ensureDesktopTransport(url);
   const path = url.pathname.replace(/\/+$/u, '');
   if (!path.endsWith('/chat/completions')) {
     url.pathname = path === '' ? '/chat/completions' : `${path}/chat/completions`;
@@ -339,6 +352,7 @@ export function modelsUrl(baseUrl: string): string {
   if (url.protocol !== 'http:' && url.protocol !== 'https:') {
     throw new TranslationError('invalid-url', 'Only http and https endpoints are supported');
   }
+  ensureDesktopTransport(url);
   let path = url.pathname.replace(/\/+$/u, '');
   if (path.endsWith('/chat/completions')) {
     path = path.slice(0, -'/chat/completions'.length).replace(/\/+$/u, '');
@@ -986,6 +1000,10 @@ export function describeTranslationError(error: unknown): string {
         return t('请先在设置中配置翻译服务（API 地址、模型与目标语言）');
       case 'invalid-url':
         return t('翻译 API 地址无效，仅支持 http:// 或 https://');
+      case 'unsupported-endpoint':
+        return t(
+          '桌面端仅支持 HTTPS，或使用 localhost / 127.0.0.1 的本机 HTTP 服务；其他地址请启用 HTTPS',
+        );
       case 'auth':
         return t('翻译服务鉴权失败，请检查 API Key');
       case 'rate-limit':

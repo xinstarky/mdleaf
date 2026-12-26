@@ -44,10 +44,10 @@ use update::{download_update, install_update, update_target_mode, UpdateDownload
 use window_state::{load_saved_window_state, resolve_window_geometry, WorkArea};
 use workspace_fs::{
     file_stamp, list_workspace_dirs, list_workspace_markdown, pick_folder_path,
-    pick_new_workspace_path, workspace_create_dir, workspace_create_file, workspace_delete_entry,
-    workspace_rename_entry,
+    pick_new_workspace_path, scan_workspace_files, scan_workspace_tree, workspace_create_dir,
+    workspace_create_file, workspace_delete_entry, workspace_rename_entry,
 };
-use workspace_search::{replace_workspace, search_workspace};
+use workspace_search::{preview_workspace_replace, replace_workspace, search_workspace};
 
 pub(crate) use grants::{comparable, too_broad};
 pub(crate) use path_security::is_remote_or_device_path;
@@ -198,12 +198,15 @@ pub fn run() {
             pick_save_path,
             list_workspace_markdown,
             list_workspace_dirs,
+            scan_workspace_tree,
+            scan_workspace_files,
             workspace_create_file,
             workspace_create_dir,
             workspace_rename_entry,
             workspace_delete_entry,
             file_stamp,
             search_workspace,
+            preview_workspace_replace,
             replace_workspace,
             workspace_knowledge,
             read_text,

@@ -54,15 +54,21 @@ describe('knowledge-flow', () => {
     const pending = flow.refreshKnowledgeIndex();
     await Promise.resolve();
     root = '/other';
-    resolver.resolve?.([{ path: '/workspace/a.md', title: 'A', tags: [], links: [] }]);
+    resolver.resolve?.({
+      entries: [{ path: '/workspace/a.md', title: 'A', tags: [], links: [] }],
+      skipped_large_files: 0,
+      skipped_unreadable_files: 0,
+    });
     await pending;
     expect(flow.getIndex()).toBeNull();
     expect(setIndex).not.toHaveBeenCalled();
 
     root = '/workspace';
-    invoke.mockImplementation(async () => [
-      { path: '/workspace/a.md', title: 'A', tags: ['tag'], links: [] },
-    ]);
+    invoke.mockImplementation(async () => ({
+      entries: [{ path: '/workspace/a.md', title: 'A', tags: ['tag'], links: [] }],
+      skipped_large_files: 0,
+      skipped_unreadable_files: 0,
+    }));
     await flow.refreshKnowledgeIndex();
     expect(flow.getRoot()).toBe('/workspace');
     expect(flow.getIndex()?.entries).toHaveLength(1);

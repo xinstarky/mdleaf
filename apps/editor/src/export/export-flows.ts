@@ -1,12 +1,12 @@
 import {
   desktopCreateShareTempDir,
   desktopHtmlToPdf,
-  desktopListWorkspace,
   desktopPickFolder,
   desktopRead,
   desktopReadBinary,
   desktopSave,
   desktopSaveDocument,
+  desktopScanWorkspaceFiles,
   desktopStartLanShare,
   desktopStopLanShare,
   desktopWriteText,
@@ -277,11 +277,23 @@ export function createExportFlows(deps: ExportFlowsDeps): ExportFlows {
         toast(t('输出文件夹不能与工作区相同'), 'warning', 3200);
         return;
       }
+      const scanned = await desktopScanWorkspaceFiles(sourceRoot);
+      const excludedByPolicy =
+        scanned.scan.skippedHidden + scanned.scan.skippedIgnoredDirs + scanned.scan.skippedSymlinks;
+      if (excludedByPolicy > 0) {
+        toast(
+          t('按工作区规则跳过 {count} 个隐藏项、依赖或构建目录及符号链接', {
+            count: String(excludedByPolicy),
+          }),
+          'info',
+          4200,
+        );
+      }
       const result = await exportBatchWorkspace({
         sourceRoot,
         destDir,
         format,
-        listFiles: desktopListWorkspace,
+        listFiles: async () => scanned.files,
         renderHtml: async (file) => {
           const doc = await desktopRead(file);
           return buildStandaloneFromMarkdown(doc.contents, doc.name);

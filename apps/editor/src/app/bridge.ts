@@ -109,29 +109,109 @@ export async function desktopCreateWorkspace(name: string): Promise<string | nul
   return typeof created === 'string' && created !== '' ? created : null;
 }
 
-export async function desktopListWorkspace(root: string): Promise<string[]> {
-  const call = invoke();
-  if (call === null) throw new Error(t('当前不是桌面环境'));
-  const listed = await call<unknown>('list_workspace_markdown', { root });
-  if (!Array.isArray(listed)) return [];
-  return listed.filter((entry): entry is string => typeof entry === 'string');
+export interface WorkspaceScanInfo {
+  includedFiles: number;
+  includedDirs: number;
+  truncated: boolean;
+  depthLimitReached: boolean;
+  fileLimitReached: boolean;
+  dirLimitReached: boolean;
+  skippedHidden: number;
+  skippedIgnoredDirs: number;
+  skippedSymlinks: number;
+  unreadableEntries: number;
 }
 
-export async function desktopListWorkspaceDirs(root: string): Promise<string[]> {
-  const call = invoke();
-  if (call === null) throw new Error(t('当前不是桌面环境'));
-  const listed = await call<unknown>('list_workspace_dirs', { root });
-  if (!Array.isArray(listed)) return [];
-  return listed.filter((entry): entry is string => typeof entry === 'string');
+export interface WorkspaceTreeScan {
+  files: string[];
+  dirs: string[];
+  scan: WorkspaceScanInfo;
 }
 
-export async function desktopWorkspaceKnowledge(root: string): Promise<KnowledgeEntry[]> {
+export interface WorkspaceFileScan {
+  files: string[];
+  scan: WorkspaceScanInfo;
+}
+
+function numberField(record: Record<string, unknown>, key: string): number {
+  const value = record[key];
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : 0;
+}
+
+function booleanField(record: Record<string, unknown>, key: string): boolean {
+  return record[key] === true;
+}
+
+function parseWorkspaceScanInfo(value: unknown): WorkspaceScanInfo {
+  const record =
+    typeof value === 'object' && value !== null ? (value as Record<string, unknown>) : {};
+  return {
+    includedFiles: numberField(record, 'includedFiles') || numberField(record, 'included_files'),
+    includedDirs: numberField(record, 'includedDirs') || numberField(record, 'included_dirs'),
+    truncated: booleanField(record, 'truncated'),
+    depthLimitReached:
+      booleanField(record, 'depthLimitReached') || booleanField(record, 'depth_limit_reached'),
+    fileLimitReached:
+      booleanField(record, 'fileLimitReached') || booleanField(record, 'file_limit_reached'),
+    dirLimitReached:
+      booleanField(record, 'dirLimitReached') || booleanField(record, 'dir_limit_reached'),
+    skippedHidden: numberField(record, 'skippedHidden') || numberField(record, 'skipped_hidden'),
+    skippedIgnoredDirs:
+      numberField(record, 'skippedIgnoredDirs') || numberField(record, 'skipped_ignored_dirs'),
+    skippedSymlinks:
+      numberField(record, 'skippedSymlinks') || numberField(record, 'skipped_symlinks'),
+    unreadableEntries:
+      numberField(record, 'unreadableEntries') || numberField(record, 'unreadable_entries'),
+  };
+}
+
+function stringArray(value: unknown): string[] {
+  return Array.isArray(value)
+    ? value.filter((entry): entry is string => typeof entry === 'string')
+    : [];
+}
+
+export async function desktopScanWorkspaceTree(root: string): Promise<WorkspaceTreeScan> {
+  const call = invoke();
+  if (call === null) throw new Error(t('当前不是桌面环境'));
+  const listed = await call<unknown>('scan_workspace_tree', { root });
+  const record =
+    typeof listed === 'object' && listed !== null ? (listed as Record<string, unknown>) : {};
+  return {
+    files: stringArray(record.files),
+    dirs: stringArray(record.dirs),
+    scan: parseWorkspaceScanInfo(record.scan),
+  };
+}
+
+export async function desktopScanWorkspaceFiles(root: string): Promise<WorkspaceFileScan> {
+  const call = invoke();
+  if (call === null) throw new Error(t('当前不是桌面环境'));
+  const listed = await call<unknown>('scan_workspace_files', { root });
+  const record =
+    typeof listed === 'object' && listed !== null ? (listed as Record<string, unknown>) : {};
+  return {
+    files: stringArray(record.files),
+    scan: parseWorkspaceScanInfo(record.scan),
+  };
+}
+
+export interface WorkspaceKnowledgeScan {
+  entries: KnowledgeEntry[];
+  skippedLargeFiles: number;
+  skippedUnreadableFiles: number;
+  scan: WorkspaceScanInfo;
+}
+
+export async function desktopWorkspaceKnowledge(root: string): Promise<WorkspaceKnowledgeScan> {
   const call = invoke();
   if (call === null) throw new Error(t('当前不是桌面环境'));
   const found = await call<unknown>('workspace_knowledge', { root });
-  if (!Array.isArray(found)) return [];
+  const resultRecord =
+    typeof found === 'object' && found !== null ? (found as Record<string, unknown>) : {};
+  const rawEntries = Array.isArray(resultRecord.entries) ? resultRecord.entries : [];
   const entries: KnowledgeEntry[] = [];
-  for (const item of found) {
+  for (const item of rawEntries) {
     if (typeof item !== 'object' || item === null) continue;
     const record = item as Record<string, unknown>;
     const { path, title, tags, links } = record;
@@ -145,7 +225,16 @@ export async function desktopWorkspaceKnowledge(root: string): Promise<Knowledge
         : [],
     });
   }
-  return entries;
+  return {
+    entries,
+    skippedLargeFiles:
+      numberField(resultRecord, 'skippedLargeFiles') ||
+      numberField(resultRecord, 'skipped_large_files'),
+    skippedUnreadableFiles:
+      numberField(resultRecord, 'skippedUnreadableFiles') ||
+      numberField(resultRecord, 'skipped_unreadable_files'),
+    scan: parseWorkspaceScanInfo(resultRecord.scan),
+  };
 }
 
 export async function desktopCreateWorkspaceFile(
@@ -220,12 +309,36 @@ export interface WorkspaceReplaceResult {
   filesChanged: number;
   replacements: number;
   files: string[];
+  failedFiles: string[];
+  scannedFiles: number;
+  skippedLargeFiles: number;
+  skippedUnreadableFiles: number;
+  scan: WorkspaceScanInfo;
+}
+
+export interface WorkspaceSearchResult {
+  matches: WorkspaceSearchMatch[];
+  filesScanned: number;
+  skippedLargeFiles: number;
+  skippedUnreadableFiles: number;
+  matchLimitReached: boolean;
+  scan: WorkspaceScanInfo;
+}
+
+export interface WorkspaceReplacePreview {
+  filesMatched: number;
+  replacements: number;
+  files: string[];
+  scannedFiles: number;
+  skippedLargeFiles: number;
+  skippedUnreadableFiles: number;
+  scan: WorkspaceScanInfo;
 }
 
 export async function desktopSearchWorkspace(
   root: string,
   options: WorkspaceSearchOptions,
-): Promise<WorkspaceSearchMatch[]> {
+): Promise<WorkspaceSearchResult> {
   const call = invoke();
   if (call === null) throw new Error(t('当前不是桌面环境'));
   const found = await call<unknown>('search_workspace', {
@@ -236,9 +349,11 @@ export async function desktopSearchWorkspace(
     wholeWord: options.wholeWord,
     fileFilter: options.fileFilter,
   });
-  if (!Array.isArray(found)) return [];
+  const record =
+    typeof found === 'object' && found !== null ? (found as Record<string, unknown>) : {};
+  const rawMatches = Array.isArray(record.matches) ? record.matches : [];
   const matches: WorkspaceSearchMatch[] = [];
-  for (const entry of found) {
+  for (const entry of rawMatches) {
     if (typeof entry !== 'object' || entry === null) continue;
     const record = entry as Record<string, unknown>;
     const { path, line, preview } = record;
@@ -246,7 +361,36 @@ export async function desktopSearchWorkspace(
     if (typeof line !== 'number' || !Number.isFinite(line) || line <= 0) continue;
     matches.push({ path, line, preview });
   }
-  return matches;
+  return {
+    matches,
+    filesScanned: numberField(record, 'filesScanned') || numberField(record, 'files_scanned'),
+    skippedLargeFiles:
+      numberField(record, 'skippedLargeFiles') || numberField(record, 'skipped_large_files'),
+    skippedUnreadableFiles:
+      numberField(record, 'skippedUnreadableFiles') ||
+      numberField(record, 'skipped_unreadable_files'),
+    matchLimitReached:
+      booleanField(record, 'matchLimitReached') || booleanField(record, 'match_limit_reached'),
+    scan: parseWorkspaceScanInfo(record.scan),
+  };
+}
+
+function parseWorkspaceReplaceResult(value: unknown): WorkspaceReplaceResult {
+  const record =
+    typeof value === 'object' && value !== null ? (value as Record<string, unknown>) : {};
+  return {
+    filesChanged: numberField(record, 'filesChanged') || numberField(record, 'files_changed'),
+    replacements: numberField(record, 'replacements'),
+    files: stringArray(record.files),
+    failedFiles: stringArray(record.failedFiles ?? record.failed_files),
+    scannedFiles: numberField(record, 'scannedFiles') || numberField(record, 'scanned_files'),
+    skippedLargeFiles:
+      numberField(record, 'skippedLargeFiles') || numberField(record, 'skipped_large_files'),
+    skippedUnreadableFiles:
+      numberField(record, 'skippedUnreadableFiles') ||
+      numberField(record, 'skipped_unreadable_files'),
+    scan: parseWorkspaceScanInfo(record.scan),
+  };
 }
 
 export async function desktopReplaceWorkspace(
@@ -265,17 +409,38 @@ export async function desktopReplaceWorkspace(
     wholeWord: options.wholeWord,
     fileFilter: options.fileFilter,
   });
+  return parseWorkspaceReplaceResult(result);
+}
+
+export async function desktopPreviewWorkspaceReplace(
+  root: string,
+  options: WorkspaceSearchOptions,
+  replacement: string,
+): Promise<WorkspaceReplacePreview> {
+  const call = invoke();
+  if (call === null) throw new Error(t('当前不是桌面环境'));
+  const result = await call<unknown>('preview_workspace_replace', {
+    root,
+    query: options.query,
+    replacement,
+    caseSensitive: options.caseSensitive,
+    regex: options.regex,
+    wholeWord: options.wholeWord,
+    fileFilter: options.fileFilter,
+  });
   const record =
     typeof result === 'object' && result !== null ? (result as Record<string, unknown>) : {};
-  const rawFilesChanged = record.filesChanged ?? record.files_changed;
-  const rawReplacements = record.replacements;
-  const rawFiles = Array.isArray(record.files) ? record.files : [];
   return {
-    filesChanged:
-      typeof rawFilesChanged === 'number' && Number.isFinite(rawFilesChanged) ? rawFilesChanged : 0,
-    replacements:
-      typeof rawReplacements === 'number' && Number.isFinite(rawReplacements) ? rawReplacements : 0,
-    files: rawFiles.filter((entry): entry is string => typeof entry === 'string'),
+    filesMatched: numberField(record, 'filesMatched') || numberField(record, 'files_matched'),
+    replacements: numberField(record, 'replacements'),
+    files: stringArray(record.files),
+    scannedFiles: numberField(record, 'scannedFiles') || numberField(record, 'scanned_files'),
+    skippedLargeFiles:
+      numberField(record, 'skippedLargeFiles') || numberField(record, 'skipped_large_files'),
+    skippedUnreadableFiles:
+      numberField(record, 'skippedUnreadableFiles') ||
+      numberField(record, 'skipped_unreadable_files'),
+    scan: parseWorkspaceScanInfo(record.scan),
   };
 }
 

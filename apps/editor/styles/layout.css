@@ -764,6 +764,10 @@ body.sidebar-resizing .panes {
   overflow-wrap: anywhere;
 }
 
+.workspace-status[data-tone="warning"] {
+  color: var(--warning);
+}
+
 .workspace-search {
   display: flex;
   flex-direction: column;
@@ -888,6 +892,12 @@ body.sidebar-resizing .panes {
 
 .workspace-search-status[data-tone="error"] {
   color: var(--danger);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.workspace-search-status[data-tone="warning"] {
+  color: var(--warning);
   white-space: normal;
   overflow-wrap: anywhere;
 }

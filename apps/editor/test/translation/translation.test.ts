@@ -155,6 +155,35 @@ describe('translation config', () => {
     );
   });
 
+  it('桌面端在请求前拒绝会被 CSP 阻止的明文私网地址', () => {
+    const target = window as unknown as {
+      __TAURI__?: { core?: { invoke?: () => Promise<unknown> } };
+    };
+    target.__TAURI__ = { core: { invoke: async () => null } };
+    try {
+      for (const baseUrl of [
+        'http://192.168.1.20:11434/v1',
+        'http://models.local/v1',
+        'http://0.0.0.0:11434/v1',
+      ]) {
+        expect(() => chatCompletionsUrl(baseUrl)).toThrow(TranslationError);
+        try {
+          chatCompletionsUrl(baseUrl);
+        } catch (error) {
+          expect((error as TranslationError).code).toBe('unsupported-endpoint');
+        }
+      }
+      expect(chatCompletionsUrl('http://localhost:11434/v1')).toBe(
+        'http://localhost:11434/v1/chat/completions',
+      );
+      expect(chatCompletionsUrl('https://192.168.1.20:11434/v1')).toBe(
+        'https://192.168.1.20:11434/v1/chat/completions',
+      );
+    } finally {
+      delete target.__TAURI__;
+    }
+  });
+
   it('自定义接口标识不在内置服务商目录中', () => {
     expect(CUSTOM_PROVIDER_ID).toBe('custom');
     const ids: readonly string[] = TRANSLATION_PROVIDERS.map((provider) => provider.id);

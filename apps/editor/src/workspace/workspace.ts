@@ -1,4 +1,11 @@
-import type { WorkspaceReplaceResult, WorkspaceSearchOptions } from '../app/bridge.js';
+import type {
+  WorkspaceReplacePreview,
+  WorkspaceReplaceResult,
+  WorkspaceScanInfo,
+  WorkspaceSearchOptions,
+  WorkspaceSearchResult,
+  WorkspaceTreeScan,
+} from '../app/bridge.js';
 import { joinPath, type WorkspaceSearchMatch } from '../app/bridge.js';
 import { errorMessage } from '../shared/errors.js';
 import { t } from '../shared/i18n.js';
@@ -15,6 +22,21 @@ export interface WorkspaceNode {
 type WorkspaceNotifyKind = 'info' | 'success' | 'warning' | 'error';
 
 const DRAG_MIME = 'application/x-mdleaf-workspace-path';
+
+function emptyScanInfo(): WorkspaceScanInfo {
+  return {
+    includedFiles: 0,
+    includedDirs: 0,
+    truncated: false,
+    depthLimitReached: false,
+    fileLimitReached: false,
+    dirLimitReached: false,
+    skippedHidden: 0,
+    skippedIgnoredDirs: 0,
+    skippedSymlinks: 0,
+    unreadableEntries: 0,
+  };
+}
 
 interface WorkspaceElements {
   panel: HTMLElement;
@@ -46,7 +68,8 @@ export interface WorkspacePromptOptions {
 
 export interface WorkspaceControllerOptions extends WorkspaceElements {
   pickFolder: () => Promise<string | null>;
-  listFiles: (root: string) => Promise<string[]>;
+  scanWorkspace?: (root: string) => Promise<WorkspaceTreeScan>;
+  listFiles?: (root: string) => Promise<string[]>;
   listDirs?: (root: string) => Promise<string[]>;
   createFile?: (root: string, path: string) => Promise<void>;
   createDir?: (root: string, path: string) => Promise<void>;
@@ -59,7 +82,12 @@ export interface WorkspaceControllerOptions extends WorkspaceElements {
   searchWorkspace?: (
     root: string,
     options: WorkspaceSearchOptions,
-  ) => Promise<WorkspaceSearchMatch[]>;
+  ) => Promise<WorkspaceSearchResult | readonly WorkspaceSearchMatch[]>;
+  previewWorkspaceReplace?: (
+    root: string,
+    options: WorkspaceSearchOptions,
+    replacement: string,
+  ) => Promise<WorkspaceReplacePreview>;
   replaceWorkspace?: (
     root: string,
     options: WorkspaceSearchOptions,
@@ -411,6 +439,7 @@ export function createWorkspaceController(
   let nodes: WorkspaceNode[] = [];
   let activeFile: string | null = null;
   let fileCount = 0;
+  let scanInfo: WorkspaceScanInfo | null = null;
   let loadToken = 0;
   let searchToken = 0;
   let searchTimer: ReturnType<typeof setTimeout> | null = null;
@@ -436,18 +465,18 @@ export function createWorkspaceController(
     };
   }
 
-  function setStatus(message: string, tone: 'info' | 'error' = 'info'): void {
+  function setStatus(message: string, tone: 'info' | 'warning' | 'error' = 'info'): void {
     status.textContent = message;
     status.hidden = message === '';
-    if (tone === 'error') status.dataset.tone = 'error';
-    else delete status.dataset.tone;
+    if (tone === 'info') delete status.dataset.tone;
+    else status.dataset.tone = tone;
   }
 
-  function setSearchStatus(message: string, tone: 'info' | 'error' = 'info'): void {
+  function setSearchStatus(message: string, tone: 'info' | 'warning' | 'error' = 'info'): void {
     searchStatus.textContent = message;
     searchStatus.hidden = message === '';
-    if (tone === 'error') searchStatus.dataset.tone = 'error';
-    else delete searchStatus.dataset.tone;
+    if (tone === 'info') delete searchStatus.dataset.tone;
+    else searchStatus.dataset.tone = tone;
   }
 
   function notifyFailure(error: unknown): void {
@@ -473,13 +502,47 @@ export function createWorkspaceController(
     if (rootPath !== null) render();
   }
 
-  function renderSearchResults(root: string, matches: readonly WorkspaceSearchMatch[]): void {
+  function renderSearchResults(root: string, result: WorkspaceSearchResult): void {
+    const matches = result.matches;
     searchResults.replaceChildren();
     if (matches.length === 0) {
-      setSearchStatus(t('未找到匹配'));
+      const notes: string[] = [];
+      if (result.skippedLargeFiles > 0) {
+        notes.push(t('跳过 {count} 个大文件', { count: String(result.skippedLargeFiles) }));
+      }
+      if (result.skippedUnreadableFiles > 0) {
+        notes.push(
+          t('跳过 {count} 个无法读取的文件', {
+            count: String(result.skippedUnreadableFiles),
+          }),
+        );
+      }
+      setSearchStatus(
+        notes.length === 0 ? t('未找到匹配') : `${t('未找到匹配')}；${notes.join('；')}`,
+        notes.length === 0 ? 'info' : 'warning',
+      );
       return;
     }
-    setSearchStatus(t('找到 {count} 处匹配', { count: matches.length }));
+    const notes: string[] = [];
+    if (result.matchLimitReached) {
+      notes.push(t('已达到 {count} 条显示上限，可能还有更多', { count: String(matches.length) }));
+    }
+    if (result.skippedLargeFiles > 0) {
+      notes.push(t('跳过 {count} 个大文件', { count: String(result.skippedLargeFiles) }));
+    }
+    if (result.skippedUnreadableFiles > 0) {
+      notes.push(
+        t('跳过 {count} 个无法读取的文件', {
+          count: String(result.skippedUnreadableFiles),
+        }),
+      );
+    }
+    setSearchStatus(
+      notes.length === 0
+        ? t('找到 {count} 处匹配', { count: matches.length })
+        : `${t('找到 {count} 处匹配', { count: matches.length })}；${notes.join('；')}`,
+      notes.length === 0 ? 'info' : 'warning',
+    );
     const groups = new Map<string, WorkspaceSearchMatch[]>();
     for (const match of matches) {
       const existing = groups.get(match.path);
@@ -549,12 +612,29 @@ export function createWorkspaceController(
     searchResults.replaceChildren();
     setSearchStatus(t('搜索中…'));
     try {
-      const matches =
+      const rawResult =
         options.searchWorkspace === undefined
-          ? []
+          ? {
+              matches: [],
+              filesScanned: 0,
+              skippedLargeFiles: 0,
+              skippedUnreadableFiles: 0,
+              matchLimitReached: false,
+              scan: emptyScanInfo(),
+            }
           : await options.searchWorkspace(root, searchOptions);
       if (token !== searchToken || rootPath !== root) return;
-      renderSearchResults(root, matches);
+      const result: WorkspaceSearchResult = Array.isArray(rawResult)
+        ? {
+            matches: [...(rawResult as readonly WorkspaceSearchMatch[])],
+            filesScanned: (rawResult as readonly WorkspaceSearchMatch[]).length,
+            skippedLargeFiles: 0,
+            skippedUnreadableFiles: 0,
+            matchLimitReached: false,
+            scan: emptyScanInfo(),
+          }
+        : (rawResult as WorkspaceSearchResult);
+      renderSearchResults(root, result);
     } catch (error) {
       if (token !== searchToken || rootPath !== root) return;
       searchResults.replaceChildren();
@@ -570,14 +650,70 @@ export function createWorkspaceController(
       return;
     }
     const replacement = replaceInput.value;
+    let preview: WorkspaceReplacePreview | null = null;
+    if (options.previewWorkspaceReplace !== undefined) {
+      replaceAllButton.disabled = true;
+      replaceAllButton.textContent = t('正在核对范围…');
+      try {
+        preview = await options.previewWorkspaceReplace(root, searchOptions, replacement);
+      } catch (error) {
+        replaceAllButton.disabled = false;
+        replaceAllButton.textContent = t('全部替换');
+        options.notify?.(t('无法核对替换范围：{error}', { error: errorMessage(error) }), 'error');
+        return;
+      }
+      replaceAllButton.disabled = false;
+      replaceAllButton.textContent = t('全部替换');
+      if (preview.filesMatched === 0) {
+        options.notify?.(t('没有可替换的内容'), 'info');
+        return;
+      }
+    }
     if (options.confirmAction !== undefined) {
       let confirmed = false;
       try {
-        confirmed = await options.confirmAction(
-          t('确定将工作区中匹配「{query}」的内容全部替换为「{replacement}」吗？此操作不可撤销。', {
+        const baseMessage = t(
+          '确定将工作区中匹配「{query}」的内容全部替换为「{replacement}」吗？此操作不可撤销。',
+          {
             query: searchOptions.query,
             replacement: replacement === '' ? t('（空）') : replacement,
-          }),
+          },
+        );
+        let scopeMessage = '';
+        if (preview !== null) {
+          const skipped = preview.skippedLargeFiles + preview.skippedUnreadableFiles;
+          const excludedByPolicy =
+            preview.scan.skippedHidden +
+            preview.scan.skippedIgnoredDirs +
+            preview.scan.skippedSymlinks;
+          scopeMessage =
+            skipped === 0
+              ? t(
+                  '将扫描 {count} 个候选文件，并修改其中 {files} 个文件的 {replacements} 处匹配。',
+                  {
+                    count: String(preview.scannedFiles),
+                    files: String(preview.filesMatched),
+                    replacements: String(preview.replacements),
+                  },
+                )
+              : t(
+                  '将扫描 {count} 个候选文件，并修改其中 {files} 个文件的 {replacements} 处匹配；另有 {skipped} 个文件因过大或无法读取不会被修改。',
+                  {
+                    count: String(preview.scannedFiles),
+                    files: String(preview.filesMatched),
+                    replacements: String(preview.replacements),
+                    skipped: String(skipped),
+                  },
+                );
+          if (excludedByPolicy > 0) {
+            scopeMessage += t(
+              ' 按工作区规则还会跳过 {count} 个隐藏项、依赖或构建目录及符号链接。',
+              { count: String(excludedByPolicy) },
+            );
+          }
+        }
+        confirmed = await options.confirmAction(
+          scopeMessage === '' ? baseMessage : `${baseMessage}\n\n${scopeMessage}`,
           t('全部替换'),
           t('批量替换'),
         );
@@ -591,13 +727,25 @@ export function createWorkspaceController(
     replaceAllButton.textContent = t('替换中…');
     try {
       const result = await replaceWorkspace(root, searchOptions, replacement);
-      options.notify?.(
-        t('已替换 {count} 处（{files} 个文件）', {
-          count: String(result.replacements),
-          files: String(result.filesChanged),
-        }),
-        'success',
-      );
+      const skipped = result.skippedLargeFiles + result.skippedUnreadableFiles;
+      const failed = result.failedFiles.length;
+      let summary = t('已替换 {count} 处（{files} 个文件）', {
+        count: String(result.replacements),
+        files: String(result.filesChanged),
+      });
+      if (skipped > 0) {
+        summary = t('{summary}；另有 {skipped} 个文件因过大或无法读取未处理', {
+          summary,
+          skipped: String(skipped),
+        });
+      }
+      if (failed > 0) {
+        summary = t('{summary}；{failed} 个文件写入失败', {
+          summary,
+          failed: String(failed),
+        });
+      }
+      options.notify?.(summary, skipped === 0 && failed === 0 ? 'success' : 'warning');
       await refresh();
     } catch (error) {
       options.notify?.(t('替换工作区失败：{error}', { error: errorMessage(error) }), 'error');
@@ -616,8 +764,32 @@ export function createWorkspaceController(
   }
 
   function updateCountStatus(): void {
-    if (fileCount === 0) setStatus('');
-    else setStatus(t('{count} 个文件', { count: fileCount }));
+    const scan = scanInfo ?? emptyScanInfo();
+    const reasons: string[] = [];
+    if (scan.depthLimitReached) reasons.push(t('目录深度'));
+    if (scan.fileLimitReached) reasons.push(t('文件数量'));
+    if (scan.dirLimitReached) reasons.push(t('目录数量'));
+    const incomplete = scan.truncated || scan.unreadableEntries > 0;
+    const policyNotes = t(
+      '已跳过隐藏项 {hidden} 个、依赖或构建目录 {ignored} 个、符号链接 {symlinks} 个；{unreadable} 项无法读取',
+      {
+        hidden: String(scan.skippedHidden),
+        ignored: String(scan.skippedIgnoredDirs),
+        symlinks: String(scan.skippedSymlinks),
+        unreadable: String(scan.unreadableEntries),
+      },
+    );
+    status.title =
+      reasons.length > 0
+        ? `${t('已达到 {reasons} 上限，以下内容不是完整工作区', { reasons: reasons.join(t('、')) })}。${policyNotes}`
+        : policyNotes;
+    if (incomplete) {
+      setStatus(t('{count} 个文件（扫描不完整）', { count: fileCount }), 'warning');
+    } else if (fileCount === 0) {
+      setStatus('');
+    } else {
+      setStatus(t('{count} 个文件', { count: fileCount }));
+    }
   }
 
   function focusRow(path: string): void {
@@ -760,22 +932,25 @@ export function createWorkspaceController(
     tree.append(makeList(nodes, 1));
   }
 
-  function listWorkspace(root: string): Promise<{ files: string[]; dirs: string[] }> {
+  async function listWorkspace(root: string): Promise<WorkspaceTreeScan> {
+    if (options.scanWorkspace !== undefined) return options.scanWorkspace(root);
+    if (options.listFiles === undefined) {
+      return { files: [], dirs: [], scan: emptyScanInfo() };
+    }
     const dirsPromise: Promise<string[]> =
       options.listDirs === undefined ? Promise.resolve([]) : options.listDirs(root);
-    return Promise.all([options.listFiles(root), dirsPromise]).then(([files, dirs]) => ({
-      files,
-      dirs,
-    }));
+    const [files, dirs] = await Promise.all([options.listFiles(root), dirsPromise]);
+    return { files, dirs, scan: emptyScanInfo() };
   }
 
   async function loadFolder(nextRoot: string): Promise<boolean> {
     const request = ++loadToken;
     try {
-      const { files, dirs } = await listWorkspace(nextRoot);
+      const { files, dirs, scan } = await listWorkspace(nextRoot);
       if (request !== loadToken) return false;
       const changedRoot = rootPath !== nextRoot;
       rootPath = nextRoot;
+      scanInfo = scan;
       nodes = buildWorkspaceTree(nextRoot, files, dirs);
       if (changedRoot) {
         collapsed.clear();
@@ -830,8 +1005,9 @@ export function createWorkspaceController(
     if (current === null) return;
     const request = ++loadToken;
     try {
-      const { files, dirs } = await listWorkspace(current);
+      const { files, dirs, scan } = await listWorkspace(current);
       if (request !== loadToken || rootPath !== current) return;
+      scanInfo = scan;
       nodes = buildWorkspaceTree(current, files, dirs);
       fileCount = countFiles(nodes);
       render();
@@ -849,11 +1025,14 @@ export function createWorkspaceController(
     if (current === null) return false;
     const request = loadToken;
     try {
-      const { files, dirs } = await listWorkspace(current);
+      const { files, dirs, scan } = await listWorkspace(current);
       if (request !== loadToken || rootPath !== current) return false;
       const nextNodes = buildWorkspaceTree(current, files, dirs);
-      if (sameTreePaths(nodes, nextNodes)) return false;
+      if (sameTreePaths(nodes, nextNodes) && JSON.stringify(scanInfo) === JSON.stringify(scan)) {
+        return false;
+      }
       nodes = nextNodes;
+      scanInfo = scan;
       fileCount = countFiles(nodes);
       render();
       updateCountStatus();
@@ -1166,6 +1345,7 @@ export function createWorkspaceController(
     nodes = [];
     activeFile = null;
     fileCount = 0;
+    scanInfo = null;
     collapsed.clear();
     clearDropHighlight();
     clearDragging();

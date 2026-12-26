@@ -1,3 +1,4 @@
+use serde::Serialize;
 use std::ffi::OsString;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -11,11 +12,158 @@ use crate::file_io::{ensure_extension, is_workspace_markdown};
 use crate::grants::*;
 use crate::path_security::{ensure_readable_file, is_remote_or_device_path};
 
-/// 递归收集工作区里的 Markdown 文件（相对路径排序，大小写不敏感）。
-///
-/// 跳过符号链接（文件与目录都看 `symlink_metadata`，避免跟随链接越出工作区）、
-/// 隐藏条目（`.` 开头）以及 `node_modules` / `target` / `dist` 目录。
-/// 深度与文件数都有上限，超出即停止。
+/// 工作区扫描状态。展示型目录树可以截断，但调用方必须能区分“没有更多文件”和“没有继续扫描”。
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub(crate) struct WorkspaceScanInfo {
+    pub(crate) included_files: usize,
+    pub(crate) included_dirs: usize,
+    pub(crate) truncated: bool,
+    pub(crate) depth_limit_reached: bool,
+    pub(crate) file_limit_reached: bool,
+    pub(crate) dir_limit_reached: bool,
+    pub(crate) skipped_hidden: usize,
+    pub(crate) skipped_ignored_dirs: usize,
+    pub(crate) skipped_symlinks: usize,
+    pub(crate) unreadable_entries: usize,
+}
+
+#[derive(Debug, Serialize)]
+pub(crate) struct WorkspaceTreeScan {
+    pub(crate) files: Vec<String>,
+    pub(crate) dirs: Vec<String>,
+    pub(crate) scan: WorkspaceScanInfo,
+}
+
+#[derive(Debug, Serialize)]
+pub(crate) struct WorkspaceFileScan {
+    pub(crate) files: Vec<String>,
+    pub(crate) scan: WorkspaceScanInfo,
+}
+
+#[derive(Debug)]
+pub(crate) struct WorkspacePathScan {
+    pub(crate) files: Vec<PathBuf>,
+    pub(crate) scan: WorkspaceScanInfo,
+}
+
+#[derive(Debug, Clone, Copy, Default)]
+struct WorkspaceScanLimits {
+    max_depth: Option<usize>,
+    max_files: Option<usize>,
+    max_dirs: Option<usize>,
+}
+
+struct CollectedWorkspace {
+    files: Vec<PathBuf>,
+    dirs: Vec<PathBuf>,
+    scan: WorkspaceScanInfo,
+}
+
+fn limit_reached(current: usize, limit: Option<usize>) -> bool {
+    limit.is_some_and(|limit| current >= limit)
+}
+
+fn collect_workspace(
+    root: &Path,
+    limits: WorkspaceScanLimits,
+    collect_dirs: bool,
+) -> CollectedWorkspace {
+    let mut collected = CollectedWorkspace {
+        files: Vec::new(),
+        dirs: Vec::new(),
+        scan: WorkspaceScanInfo::default(),
+    };
+    let mut stack: Vec<(PathBuf, usize)> = vec![(root.to_path_buf(), 0)];
+    'walk: while let Some((dir, depth)) = stack.pop() {
+        let raw_entries = match fs::read_dir(&dir) {
+            Ok(entries) => entries,
+            Err(_) => {
+                collected.scan.unreadable_entries += 1;
+                continue;
+            }
+        };
+        let mut entries: Vec<fs::DirEntry> = Vec::new();
+        for entry in raw_entries {
+            match entry {
+                Ok(entry) => entries.push(entry),
+                Err(_) => collected.scan.unreadable_entries += 1,
+            }
+        }
+        entries.sort_by_key(|entry| entry.file_name());
+
+        let mut child_dirs = Vec::new();
+        for entry in entries {
+            let name = entry.file_name();
+            let name_text = name.to_string_lossy();
+            if name_text.starts_with('.') {
+                collected.scan.skipped_hidden += 1;
+                continue;
+            }
+            let path = entry.path();
+            let metadata = match fs::symlink_metadata(&path) {
+                Ok(metadata) => metadata,
+                Err(_) => {
+                    collected.scan.unreadable_entries += 1;
+                    continue;
+                }
+            };
+            let file_type = metadata.file_type();
+            if file_type.is_symlink() {
+                collected.scan.skipped_symlinks += 1;
+                continue;
+            }
+            if file_type.is_dir() {
+                if is_workspace_skipped_dir(&name_text) {
+                    collected.scan.skipped_ignored_dirs += 1;
+                    continue;
+                }
+                if collect_dirs {
+                    if limit_reached(collected.dirs.len(), limits.max_dirs) {
+                        collected.scan.dir_limit_reached = true;
+                        break 'walk;
+                    }
+                    collected.dirs.push(path.clone());
+                }
+                if limits
+                    .max_depth
+                    .is_some_and(|max_depth| depth + 1 >= max_depth)
+                {
+                    collected.scan.depth_limit_reached = true;
+                    continue;
+                }
+                child_dirs.push(path);
+            } else if file_type.is_file() && is_workspace_markdown(&path) {
+                if limit_reached(collected.files.len(), limits.max_files) {
+                    collected.scan.file_limit_reached = true;
+                    break 'walk;
+                }
+                collected.files.push(path);
+            }
+        }
+        for child in child_dirs.into_iter().rev() {
+            stack.push((child, depth + 1));
+        }
+    }
+
+    collected.files.sort_by(|left, right| {
+        workspace_sort_key(root, left)
+            .cmp(&workspace_sort_key(root, right))
+            .then_with(|| left.cmp(right))
+    });
+    collected.dirs.sort_by(|left, right| {
+        workspace_sort_key(root, left)
+            .cmp(&workspace_sort_key(root, right))
+            .then_with(|| left.cmp(right))
+    });
+    collected.scan.included_files = collected.files.len();
+    collected.scan.included_dirs = collected.dirs.len();
+    collected.scan.truncated = collected.scan.depth_limit_reached
+        || collected.scan.file_limit_reached
+        || collected.scan.dir_limit_reached;
+    collected
+}
+
+/// 递归收集展示用工作区文件；深度或数量超过上限时停止。
 pub(crate) fn collect_workspace_files(root: &Path) -> Vec<PathBuf> {
     collect_workspace_files_with_limits(root, WORKSPACE_MAX_DEPTH, WORKSPACE_MAX_FILES)
 }
@@ -33,56 +181,25 @@ pub(crate) fn collect_workspace_files_with_limits(
     max_depth: usize,
     max_files: usize,
 ) -> Vec<PathBuf> {
-    let mut files: Vec<PathBuf> = Vec::new();
-    if max_files == 0 {
-        return files;
+    collect_workspace(
+        root,
+        WorkspaceScanLimits {
+            max_depth: Some(max_depth),
+            max_files: Some(max_files),
+            ..WorkspaceScanLimits::default()
+        },
+        false,
+    )
+    .files
+}
+
+/// 完整遍历工作区 Markdown 文件，不按展示深度或文件数截断。
+pub(crate) fn collect_workspace_files_exhaustive(root: &Path) -> WorkspacePathScan {
+    let collected = collect_workspace(root, WorkspaceScanLimits::default(), false);
+    WorkspacePathScan {
+        files: collected.files,
+        scan: collected.scan,
     }
-    let mut stack: Vec<(PathBuf, usize)> = vec![(root.to_path_buf(), 0)];
-    while let Some((dir, depth)) = stack.pop() {
-        if depth >= max_depth || files.len() >= max_files {
-            continue;
-        }
-        let Ok(entries) = fs::read_dir(&dir) else {
-            continue;
-        };
-        let mut entries: Vec<_> = entries.filter_map(Result::ok).collect();
-        entries.sort_by_key(|entry| entry.file_name());
-        for entry in entries {
-            if files.len() >= max_files {
-                break;
-            }
-            let name = entry.file_name();
-            let name_text = name.to_string_lossy();
-            if name_text.starts_with('.') {
-                continue;
-            }
-            let path = entry.path();
-            let Ok(metadata) = fs::symlink_metadata(&path) else {
-                continue;
-            };
-            let file_type = metadata.file_type();
-            if file_type.is_symlink() {
-                continue;
-            }
-            if file_type.is_dir() {
-                if name_text.eq_ignore_ascii_case("node_modules")
-                    || name_text.eq_ignore_ascii_case("target")
-                    || name_text.eq_ignore_ascii_case("dist")
-                {
-                    continue;
-                }
-                stack.push((path, depth + 1));
-            } else if file_type.is_file() && is_workspace_markdown(&path) {
-                files.push(path);
-            }
-        }
-    }
-    files.sort_by(|left, right| {
-        workspace_sort_key(root, left)
-            .cmp(&workspace_sort_key(root, right))
-            .then_with(|| left.cmp(right))
-    });
-    files
 }
 
 /// 解析工作区根目录：必须真实存在、是文件夹，并经过调用方指定的授权检查。
@@ -374,6 +491,69 @@ pub(crate) fn list_workspace_markdown(
         .into_iter()
         .map(|path| path.to_string_lossy().into_owned())
         .collect())
+}
+
+/// 一次扫描目录树所需的文件和目录，并返回完整性状态，避免两次扫描各自截断。
+#[tauri::command]
+pub(crate) fn scan_workspace_tree(
+    root: String,
+    grants: tauri::State<'_, Grants>,
+) -> Result<WorkspaceTreeScan, String> {
+    let canonical = canonical_workspace_root(&root)?;
+    grants.ensure_readable_dir(&canonical)?;
+    Ok(scan_workspace_tree_with_limits(
+        &canonical,
+        WORKSPACE_MAX_DEPTH,
+        WORKSPACE_MAX_FILES,
+    ))
+}
+
+pub(crate) fn scan_workspace_tree_with_limits(
+    root: &Path,
+    max_depth: usize,
+    max_files: usize,
+) -> WorkspaceTreeScan {
+    let collected = collect_workspace(
+        root,
+        WorkspaceScanLimits {
+            max_depth: Some(max_depth),
+            max_files: Some(max_files),
+            max_dirs: Some(max_files),
+        },
+        true,
+    );
+    WorkspaceTreeScan {
+        files: collected
+            .files
+            .into_iter()
+            .map(|path| path.to_string_lossy().into_owned())
+            .collect(),
+        dirs: collected
+            .dirs
+            .into_iter()
+            .map(|path| path.to_string_lossy().into_owned())
+            .collect(),
+        scan: collected.scan,
+    }
+}
+
+/// 完整列出工作区 Markdown 文件，供批量导出等不能被展示上限截断的操作使用。
+#[tauri::command]
+pub(crate) fn scan_workspace_files(
+    root: String,
+    grants: tauri::State<'_, Grants>,
+) -> Result<WorkspaceFileScan, String> {
+    let canonical = canonical_workspace_root(&root)?;
+    grants.ensure_readable_dir(&canonical)?;
+    let collected = collect_workspace_files_exhaustive(&canonical);
+    Ok(WorkspaceFileScan {
+        files: collected
+            .files
+            .into_iter()
+            .map(|path| path.to_string_lossy().into_owned())
+            .collect(),
+        scan: collected.scan,
+    })
 }
 
 pub(crate) fn is_workspace_skipped_dir(name: &str) -> bool {

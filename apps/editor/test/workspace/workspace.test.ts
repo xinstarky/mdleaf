@@ -1,9 +1,12 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type {
+  WorkspaceReplacePreview,
   WorkspaceReplaceResult,
+  WorkspaceScanInfo,
   WorkspaceSearchMatch,
   WorkspaceSearchOptions,
+  WorkspaceTreeScan,
 } from '../../src/app/bridge.js';
 import { setUiLanguage } from '../../src/shared/i18n.js';
 import type { ContextMenuEntry } from '../../src/ui/context-menu.js';
@@ -71,7 +74,22 @@ describe('buildWorkspaceTree', () => {
   });
 });
 
-function setup(withOpenAtLine = true) {
+function completeScan(): WorkspaceScanInfo {
+  return {
+    includedFiles: 0,
+    includedDirs: 0,
+    truncated: false,
+    depthLimitReached: false,
+    fileLimitReached: false,
+    dirLimitReached: false,
+    skippedHidden: 0,
+    skippedIgnoredDirs: 0,
+    skippedSymlinks: 0,
+    unreadableEntries: 0,
+  };
+}
+
+function setup(withOpenAtLine = true, withScanner = false, withPreview = false) {
   document.body.innerHTML = `
     <section id="workspace-panel" hidden>
       <div class="panel-head workspace-head">
@@ -131,6 +149,13 @@ function setup(withOpenAtLine = true) {
   const searchResults = document.getElementById('workspace-search-results')!;
   const pickFolder = vi.fn(async (): Promise<string | null> => null);
   const listFiles = vi.fn(async (_root: string): Promise<string[]> => []);
+  const scanWorkspace = vi.fn(
+    async (_root: string): Promise<WorkspaceTreeScan> => ({
+      files: [],
+      dirs: [],
+      scan: completeScan(),
+    }),
+  );
   const openFile = vi.fn((_path: string): void => {});
   const searchWorkspace = vi.fn(
     async (_root: string, _options: WorkspaceSearchOptions): Promise<WorkspaceSearchMatch[]> => [],
@@ -140,7 +165,42 @@ function setup(withOpenAtLine = true) {
       _root: string,
       _options: WorkspaceSearchOptions,
       _replacement: string,
-    ): Promise<WorkspaceReplaceResult> => ({ filesChanged: 0, replacements: 0, files: [] }),
+    ): Promise<WorkspaceReplaceResult> => ({
+      filesChanged: 0,
+      replacements: 0,
+      files: [],
+      failedFiles: [],
+      scannedFiles: 0,
+      skippedLargeFiles: 0,
+      skippedUnreadableFiles: 0,
+      scan: {
+        includedFiles: 0,
+        includedDirs: 0,
+        truncated: false,
+        depthLimitReached: false,
+        fileLimitReached: false,
+        dirLimitReached: false,
+        skippedHidden: 0,
+        skippedIgnoredDirs: 0,
+        skippedSymlinks: 0,
+        unreadableEntries: 0,
+      },
+    }),
+  );
+  const previewWorkspaceReplace = vi.fn(
+    async (
+      _root: string,
+      _options: WorkspaceSearchOptions,
+      _replacement: string,
+    ): Promise<WorkspaceReplacePreview> => ({
+      filesMatched: 0,
+      replacements: 0,
+      files: [],
+      scannedFiles: 0,
+      skippedLargeFiles: 0,
+      skippedUnreadableFiles: 0,
+      scan: completeScan(),
+    }),
   );
   const openFileAtLine = vi.fn((_path: string, _line: number): void => {});
   const onFolderChange = vi.fn((_root: string | null): void => {});
@@ -179,6 +239,7 @@ function setup(withOpenAtLine = true) {
     pickFolder,
     listFiles,
     listDirs,
+    ...(withScanner ? { scanWorkspace } : {}),
     createFile,
     createDir,
     renameEntry,
@@ -188,6 +249,7 @@ function setup(withOpenAtLine = true) {
     openMenu,
     openFile,
     searchWorkspace,
+    ...(withPreview ? { previewWorkspaceReplace } : {}),
     replaceWorkspace,
     ...(withOpenAtLine ? { openFileAtLine } : {}),
     onFolderChange,
@@ -213,6 +275,7 @@ function setup(withOpenAtLine = true) {
     pickFolder,
     listFiles,
     listDirs,
+    scanWorkspace,
     createFile,
     createDir,
     renameEntry,
@@ -222,6 +285,7 @@ function setup(withOpenAtLine = true) {
     openMenu,
     openFile,
     searchWorkspace,
+    previewWorkspaceReplace,
     replaceWorkspace,
     openFileAtLine,
     onFolderChange,
@@ -277,6 +341,30 @@ describe('createWorkspaceController', () => {
     expect(fileButtons[1]?.title).toBe('notes/b.md');
     expect(fileButtons[2]?.title).toBe('zeta.md');
     expect(ctx.tree.querySelectorAll('[role="treeitem"]').length).toBe(4);
+  });
+
+  it('扫描被截断时明确标记工作区不完整', async () => {
+    const ctx = setup(true, true);
+    ctx.scanWorkspace.mockResolvedValue({
+      files: ['/docs/a.md', '/docs/b.md'],
+      dirs: [],
+      scan: {
+        ...completeScan(),
+        includedFiles: 2,
+        truncated: true,
+        fileLimitReached: true,
+        skippedHidden: 3,
+      },
+    });
+
+    await expect(ctx.controller.openFolder('/docs')).resolves.toBe(true);
+
+    expect(ctx.status.textContent).toBe('2 个文件（扫描不完整）');
+    expect(ctx.status.dataset.tone).toBe('warning');
+    expect(ctx.status.title).toContain('已达到 文件数量 上限');
+    expect(ctx.status.title).toContain('已跳过隐藏项 3 个');
+    expect(ctx.scanWorkspace).toHaveBeenCalledWith('/docs');
+    expect(ctx.listFiles).not.toHaveBeenCalled();
   });
 
   it('取消选择时不做任何改动', async () => {
@@ -827,6 +915,22 @@ describe('workspace search', () => {
       filesChanged: 2,
       replacements: 3,
       files: ['/docs/a.md', '/docs/b.md'],
+      failedFiles: [],
+      scannedFiles: 2,
+      skippedLargeFiles: 0,
+      skippedUnreadableFiles: 0,
+      scan: {
+        includedFiles: 2,
+        includedDirs: 0,
+        truncated: false,
+        depthLimitReached: false,
+        fileLimitReached: false,
+        dirLimitReached: false,
+        skippedHidden: 0,
+        skippedIgnoredDirs: 0,
+        skippedSymlinks: 0,
+        unreadableEntries: 0,
+      },
     });
     await vi.waitFor(() => {
       expect(ctx.notify).toHaveBeenCalledWith('已替换 3 处（2 个文件）', 'success');
@@ -839,6 +943,41 @@ describe('workspace search', () => {
       expect(ctx.replaceAllButton.disabled).toBe(false);
     });
     expect(ctx.replaceAllButton.textContent).toBe('全部替换');
+  });
+
+  it('全部替换前核对完整范围，并说明不会处理的文件', async () => {
+    const ctx = setup(true, false, true);
+    ctx.listFiles.mockResolvedValue(['/docs/a.md']);
+    await ctx.controller.openFolder('/docs');
+    ctx.searchWorkspace.mockResolvedValue([{ path: '/docs/a.md', line: 1, preview: 'hello' }]);
+    typeQuery(ctx, 'hello');
+    pressEnter(ctx);
+    await vi.waitFor(() => {
+      expect(ctx.searchStatus.textContent).toBe('找到 1 处匹配');
+    });
+
+    ctx.previewWorkspaceReplace.mockResolvedValue({
+      filesMatched: 4,
+      replacements: 7,
+      files: [],
+      scannedFiles: 12,
+      skippedLargeFiles: 2,
+      skippedUnreadableFiles: 1,
+      scan: completeScan(),
+    });
+    ctx.confirmAction.mockResolvedValueOnce(false);
+    ctx.replaceInput.value = 'world';
+    ctx.replaceAllButton.click();
+
+    await vi.waitFor(() => {
+      expect(ctx.confirmAction).toHaveBeenCalledTimes(1);
+    });
+    const message = ctx.confirmAction.mock.calls[0]?.[0] ?? '';
+    expect(message).toContain('将扫描 12 个候选文件');
+    expect(message).toContain('修改其中 4 个文件的 7 处匹配');
+    expect(message).toContain('另有 3 个文件因过大或无法读取不会被修改');
+    expect(ctx.replaceWorkspace).not.toHaveBeenCalled();
+    expect(ctx.replaceAllButton.disabled).toBe(false);
   });
 
   it('全部替换失败时通知错误并恢复按钮', async () => {

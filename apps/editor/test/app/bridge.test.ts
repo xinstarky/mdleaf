@@ -6,7 +6,6 @@ import {
   desktopInitialFile,
   desktopInstallUpdate,
   desktopListen,
-  desktopListWorkspace,
   desktopOnFileDrop,
   desktopOpen,
   desktopPickFolder,
@@ -14,6 +13,8 @@ import {
   desktopReadBinary,
   desktopReplaceWorkspace,
   desktopSave,
+  desktopScanWorkspaceFiles,
+  desktopScanWorkspaceTree,
   desktopSearchWorkspace,
   desktopSetAlwaysOnTop,
   desktopUpdateMode,
@@ -194,31 +195,59 @@ describe('bridge 桌面调用', () => {
     await expect(desktopPickFolder()).resolves.toBeNull();
   });
 
-  it('列出工作区文件走 list_workspace_markdown 并校验返回数组', async () => {
-    const invoke = invokeOf(async () => ['/docs/a.md', 1, '/docs/b.md']);
+  it('扫描工作区走带状态的树与完整文件命令', async () => {
+    const invoke = invokeOf(async (command) => ({
+      files: ['/docs/a.md', 1, '/docs/b.md'],
+      dirs: ['/docs/sub', null],
+      scan: {
+        included_files: 2,
+        included_dirs: 1,
+        truncated: command === 'scan_workspace_tree',
+        file_limit_reached: true,
+        skipped_hidden: 3,
+      },
+    }));
     setTauri({ core: { invoke } });
-    await expect(desktopListWorkspace('/docs')).resolves.toEqual(['/docs/a.md', '/docs/b.md']);
-    expect(invoke).toHaveBeenCalledWith('list_workspace_markdown', { root: '/docs' });
-
-    setTauri({ core: { invoke: invokeOf(async () => 'not an array') } });
-    await expect(desktopListWorkspace('/docs')).resolves.toEqual([]);
+    await expect(desktopScanWorkspaceTree('/docs')).resolves.toMatchObject({
+      files: ['/docs/a.md', '/docs/b.md'],
+      dirs: ['/docs/sub'],
+      scan: {
+        includedFiles: 2,
+        includedDirs: 1,
+        truncated: true,
+        fileLimitReached: true,
+        skippedHidden: 3,
+      },
+    });
+    await expect(desktopScanWorkspaceFiles('/docs')).resolves.toMatchObject({
+      files: ['/docs/a.md', '/docs/b.md'],
+      scan: { truncated: false, fileLimitReached: true },
+    });
+    expect(invoke).toHaveBeenCalledWith('scan_workspace_tree', { root: '/docs' });
+    expect(invoke).toHaveBeenCalledWith('scan_workspace_files', { root: '/docs' });
 
     setTauri(undefined);
-    await expect(desktopListWorkspace('/docs')).rejects.toThrow('当前不是桌面环境');
+    await expect(desktopScanWorkspaceTree('/docs')).rejects.toThrow('当前不是桌面环境');
   });
 
   it('搜索工作区走 search_workspace 并过滤非法条目', async () => {
-    const invoke = invokeOf(async () => [
-      { path: '/docs/a.md', line: 2, preview: 'hello' },
-      { path: '/docs/b.md', line: 0, preview: 'bad line' },
-      { path: '/docs/c.md', line: -1, preview: 'bad line' },
-      { path: '/docs/d.md', line: '2', preview: 'bad line' },
-      { path: 42, line: 1, preview: 'bad path' },
-      { path: '/docs/e.md', line: 1, preview: null },
-      { path: '/docs/f.md', line: 3, preview: 'world' },
-      null,
-      'not an object',
-    ]);
+    const invoke = invokeOf(async () => ({
+      matches: [
+        { path: '/docs/a.md', line: 2, preview: 'hello' },
+        { path: '/docs/b.md', line: 0, preview: 'bad line' },
+        { path: '/docs/c.md', line: -1, preview: 'bad line' },
+        { path: '/docs/d.md', line: '2', preview: 'bad line' },
+        { path: 42, line: 1, preview: 'bad path' },
+        { path: '/docs/e.md', line: 1, preview: null },
+        { path: '/docs/f.md', line: 3, preview: 'world' },
+        null,
+        'not an object',
+      ],
+      files_scanned: 7,
+      skipped_large_files: 1,
+      skipped_unreadable_files: 2,
+      match_limit_reached: true,
+    }));
     setTauri({ core: { invoke } });
     const options = {
       query: 'hello',
@@ -227,10 +256,16 @@ describe('bridge 桌面调用', () => {
       wholeWord: true,
       fileFilter: '*.md',
     };
-    await expect(desktopSearchWorkspace('/docs', options)).resolves.toEqual([
-      { path: '/docs/a.md', line: 2, preview: 'hello' },
-      { path: '/docs/f.md', line: 3, preview: 'world' },
-    ]);
+    await expect(desktopSearchWorkspace('/docs', options)).resolves.toMatchObject({
+      matches: [
+        { path: '/docs/a.md', line: 2, preview: 'hello' },
+        { path: '/docs/f.md', line: 3, preview: 'world' },
+      ],
+      filesScanned: 7,
+      skippedLargeFiles: 1,
+      skippedUnreadableFiles: 2,
+      matchLimitReached: true,
+    });
     expect(invoke).toHaveBeenCalledWith('search_workspace', {
       root: '/docs',
       query: 'hello',
@@ -248,7 +283,10 @@ describe('bridge 桌面调用', () => {
       fileFilter: '',
     };
     setTauri({ core: { invoke: invokeOf(async () => 'not an array') } });
-    await expect(desktopSearchWorkspace('/docs', fallback)).resolves.toEqual([]);
+    await expect(desktopSearchWorkspace('/docs', fallback)).resolves.toMatchObject({
+      matches: [],
+      filesScanned: 0,
+    });
 
     setTauri(undefined);
     await expect(desktopSearchWorkspace('/docs', fallback)).rejects.toThrow('当前不是桌面环境');
@@ -259,6 +297,10 @@ describe('bridge 桌面调用', () => {
       filesChanged: 2,
       replacements: 3,
       files: ['/docs/a.md', 42, '/docs/b.md', null],
+      failed_files: ['/docs/c.md', 42],
+      scanned_files: 8,
+      skipped_large_files: 1,
+      skipped_unreadable_files: 2,
     }));
     setTauri({ core: { invoke } });
     const options = {
@@ -268,10 +310,14 @@ describe('bridge 桌面调用', () => {
       wholeWord: false,
       fileFilter: 'notes/*.md',
     };
-    await expect(desktopReplaceWorkspace('/docs', options, 'world')).resolves.toEqual({
+    await expect(desktopReplaceWorkspace('/docs', options, 'world')).resolves.toMatchObject({
       filesChanged: 2,
       replacements: 3,
       files: ['/docs/a.md', '/docs/b.md'],
+      failedFiles: ['/docs/c.md'],
+      scannedFiles: 8,
+      skippedLargeFiles: 1,
+      skippedUnreadableFiles: 2,
     });
     expect(invoke).toHaveBeenCalledWith('replace_workspace', {
       root: '/docs',
@@ -284,10 +330,12 @@ describe('bridge 桌面调用', () => {
     });
 
     setTauri({ core: { invoke: invokeOf(async () => null) } });
-    await expect(desktopReplaceWorkspace('/docs', options, 'world')).resolves.toEqual({
+    await expect(desktopReplaceWorkspace('/docs', options, 'world')).resolves.toMatchObject({
       filesChanged: 0,
       replacements: 0,
       files: [],
+      failedFiles: [],
+      scannedFiles: 0,
     });
 
     setTauri(undefined);

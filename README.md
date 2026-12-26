@@ -4,7 +4,7 @@
 
 [简体中文](README.md) · [English](README.en.md) · [下载最新版](https://github.com/xinstarky/mdleaf/releases/latest) · [问题反馈](https://github.com/xinstarky/mdleaf/issues)
 
-当前版本：**v1.0.35**　变更记录见 [CHANGELOG.md](CHANGELOG.md)。
+当前版本：**v1.0.36**　变更记录见 [CHANGELOG.md](CHANGELOG.md)。
 
 Mdleaf 将可靠的 Markdown 编译内核、命令行工具与日常写作编辑器整合在同一套仓库中。无需账号或云端托管，即可在本地完成写作、知识整理、翻译、导出与发布。
 
@@ -81,7 +81,7 @@ pnpm --filter @mdleaf/cli exec mdleaf check-links notes/*.md
 - 支持翻译选区或全文、批量翻译标签页、缓存译文、在预览中对照原文与译文，以及导出双语静态 HTML。
 - 主工具栏提供「AI 问答」入口，宽屏下问答面板停靠在编辑区右侧并让正文自动收窄，窄屏下切换为全屏侧栏；支持拖动调宽、引用编辑器选区、按服务商与具体模型匹配的官方思考开关/强度/预算、失败后原地重试，以及按文档保存在本机的可搜索对话历史。
 - AI 写作复用同一配置，提供润色、改写、摘要、校对、续写、差异确认、文档问答侧栏和自定义提示词。
-- 翻译与 AI 内容只会在你明确触发对应操作时发送；本地和私有网段服务可以不填写 API Key。
+- 翻译与 AI 内容只会在你明确触发对应操作时发送；本地和私有网段服务可以不填写 API Key。桌面端的安全策略只允许 HTTPS，或 `localhost` / `127.0.0.1` 上的 HTTP 服务，其他明文地址会在请求前明确提示。
 
 ### 桌面集成与安全
 

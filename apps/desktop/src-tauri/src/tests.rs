@@ -1255,6 +1255,57 @@ fn collect_workspace_files_respects_depth_and_file_limits() {
 }
 
 #[test]
+fn workspace_tree_scan_reports_incomplete_results() {
+    let root = temp_tree("workspace-scan-report");
+    fs::create_dir_all(root.join("nested")).unwrap();
+    fs::write(root.join("a.md"), "x").unwrap();
+    fs::write(root.join("b.md"), "x").unwrap();
+    fs::write(root.join("c.md"), "x").unwrap();
+    fs::write(root.join("nested").join("deep.md"), "x").unwrap();
+    let canonical = root.canonicalize().unwrap();
+
+    let files_limited = scan_workspace_tree_with_limits(&canonical, 8, 2);
+    assert_eq!(files_limited.files.len(), 2);
+    assert!(files_limited.scan.file_limit_reached);
+    assert!(files_limited.scan.truncated);
+
+    let depth_limited = scan_workspace_tree_with_limits(&canonical, 0, 100);
+    assert!(depth_limited.scan.depth_limit_reached);
+    assert!(depth_limited.scan.truncated);
+    assert!(depth_limited
+        .dirs
+        .iter()
+        .any(|path| path.ends_with("nested")));
+
+    let complete = scan_workspace_tree_with_limits(&canonical, 8, 100);
+    assert!(!complete.scan.truncated);
+    assert_eq!(complete.files.len(), 4);
+
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn exhaustive_workspace_scan_ignores_display_limits() {
+    let root = temp_tree("workspace-exhaustive");
+    for index in 0..WORKSPACE_MAX_FILES + 3 {
+        fs::write(root.join(format!("{index:05}.md")), "x").unwrap();
+    }
+    fs::create_dir_all(root.join(".hidden")).unwrap();
+    fs::create_dir_all(root.join("node_modules")).unwrap();
+    fs::write(root.join(".hidden").join("hidden.md"), "x").unwrap();
+    fs::write(root.join("node_modules").join("dep.md"), "x").unwrap();
+    let canonical = root.canonicalize().unwrap();
+
+    let scanned = collect_workspace_files_exhaustive(&canonical);
+    assert_eq!(scanned.files.len(), WORKSPACE_MAX_FILES + 3);
+    assert!(!scanned.scan.truncated);
+    assert_eq!(scanned.scan.skipped_hidden, 1);
+    assert_eq!(scanned.scan.skipped_ignored_dirs, 1);
+
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
 fn ensure_readable_dir_checks_granted_subtree_by_components() {
     let root = temp_tree("workspace-dir-auth");
     let docs = root.join("docs");
@@ -1923,6 +1974,51 @@ fn replace_in_workspace_files_handles_literal_regex_and_unchanged_files() {
         allow,
     );
     assert!(invalid.unwrap_err().starts_with("正则表达式无效："));
+
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn replace_reports_skipped_and_failed_files() {
+    let root = temp_tree("workspace-replace-report");
+    let writable = write_search_fixture(&root, "writable.md", "x\n");
+    let denied = write_search_fixture(&root, "denied.md", "x\n");
+    let large = write_search_fixture(&root, "large.md", "xx\n");
+    let files = vec![writable.clone(), denied.clone(), large];
+    let mut ensure_write = |path: &Path| {
+        if path == denied {
+            Err("拒绝写入".to_string())
+        } else {
+            Ok(())
+        }
+    };
+
+    let result = replace_in_workspace_files(
+        &root,
+        &files,
+        "x",
+        "y",
+        true,
+        false,
+        false,
+        "",
+        2,
+        &mut ensure_write,
+    )
+    .unwrap();
+    assert_eq!(result.scanned_files, 2);
+    assert_eq!(result.files_changed, 1);
+    assert_eq!(result.failed_files, vec![denied.to_string_lossy()]);
+    assert_eq!(result.skipped_large_files, 1);
+    assert_eq!(fs::read_to_string(&writable).unwrap(), "y\n");
+    assert_eq!(fs::read_to_string(&denied).unwrap(), "x\n");
+
+    let skipped =
+        replace_in_workspace_files(&root, &files, "x", "z", true, false, false, "", 1, |_| {
+            Ok(())
+        })
+        .unwrap();
+    assert!(skipped.skipped_large_files >= 1);
 
     let _ = fs::remove_dir_all(&root);
 }
