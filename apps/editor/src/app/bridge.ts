@@ -996,6 +996,13 @@ export function desktopSignalReady(): void {
   void Promise.resolve(call('smoke_ready')).catch(() => undefined);
 }
 
+/** 单实例验收：仅当原生壳以 `--smoke-forward` 启动时生效，其余情况为空操作。 */
+export function desktopSmokeFileOpened(path: string): void {
+  const call = invoke();
+  if (call === null) return;
+  void Promise.resolve(call('smoke_file_opened', { path })).catch(() => undefined);
+}
+
 export async function openExternal(url: string): Promise<void> {
   const target = url.trim();
   if (!/^(https?:|mailto:)/iu.test(target)) throw new Error(t('只允许打开 http(s) / mailto 链接'));

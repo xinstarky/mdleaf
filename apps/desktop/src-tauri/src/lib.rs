@@ -50,8 +50,8 @@ use replace_recovery::{
 use share::{create_share_temp_dir, start_lan_share, stop_lan_share, ShareServer};
 use shell::{
     hide_main_window, initial_file, is_allowed_app_navigation, markdown_path_from_strings,
-    open_external, quit_app, set_ui_language, setup_tray, show_main_window, smoke_ready,
-    smoke_test_requested, SmokeMode,
+    open_external, quit_app, set_ui_language, setup_tray, show_main_window, smoke_file_opened,
+    smoke_mode_requested, smoke_ready,
 };
 use update::{download_update, install_update, update_target_mode, UpdateDownload};
 use window_state::{load_saved_window_state, resolve_window_geometry, WorkArea};
@@ -71,7 +71,13 @@ pub(crate) use temp::{create_private_temp_dir, create_private_temp_file, unique_
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    let smoke_test = smoke_test_requested();
+    let smoke_mode = smoke_mode_requested();
+    let smoke_test = smoke_mode.active;
+    let smoke_timeout = if smoke_mode.forward_marker.is_some() {
+        60
+    } else {
+        20
+    };
     let app = tauri::Builder::default()
         // 单实例必须最先注册：第二次启动时把文件路径转交给已运行的窗口
         .plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
@@ -91,7 +97,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_clipboard_manager::init())
         .setup(move |app| {
-            app.manage(SmokeMode(smoke_test));
+            app.manage(smoke_mode);
             // 授权清单放在应用数据目录，跨重启保留：恢复上次会话后 Ctrl+S 仍要能写回原文件。
             // 清单里只会出现用户亲手给过应用的目录，不会自己长出新的条目。
             let store = app
@@ -198,7 +204,7 @@ pub fn run() {
                 // 等待前端初始化完成后调用 smoke_ready；超时说明前端未能启动，按失败退出
                 let handle = app.handle().clone();
                 std::thread::spawn(move || {
-                    std::thread::sleep(std::time::Duration::from_secs(20));
+                    std::thread::sleep(std::time::Duration::from_secs(smoke_timeout));
                     handle.exit(1);
                 });
             }
@@ -273,6 +279,7 @@ pub fn run() {
             stop_lan_share,
             initial_file,
             smoke_ready,
+            smoke_file_opened,
             update_target_mode,
             download_update,
             install_update

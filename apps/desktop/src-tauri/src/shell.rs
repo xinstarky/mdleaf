@@ -1,4 +1,5 @@
 use std::ffi::OsString;
+use std::fs;
 use std::path::{Path, PathBuf};
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
@@ -185,19 +186,62 @@ pub(crate) fn initial_file(grants: tauri::State<'_, Grants>) -> Option<String> {
     Some(path)
 }
 
-pub(crate) struct SmokeMode(pub(crate) bool);
+#[derive(Clone)]
+pub(crate) struct SmokeMode {
+    pub(crate) active: bool,
+    pub(crate) forward_marker: Option<PathBuf>,
+}
 
-pub(crate) fn smoke_test_requested() -> bool {
-    std::env::args_os()
-        .skip(1)
-        .any(|argument| argument == "--smoke-test")
+pub(crate) fn smoke_mode_from_args(arguments: impl IntoIterator<Item = OsString>) -> SmokeMode {
+    let arguments: Vec<OsString> = arguments.into_iter().collect();
+    let forward_marker = arguments.iter().enumerate().find_map(|(index, argument)| {
+        (argument == "--smoke-forward")
+            .then(|| arguments.get(index + 1))
+            .flatten()
+            .map(PathBuf::from)
+    });
+    SmokeMode {
+        active: forward_marker.is_some() || arguments.iter().any(|arg| arg == "--smoke-test"),
+        forward_marker,
+    }
+}
+
+pub(crate) fn smoke_mode_requested() -> SmokeMode {
+    smoke_mode_from_args(std::env::args_os().skip(1))
+}
+
+fn smoke_ready_marker(marker: &Path) -> PathBuf {
+    let mut value = marker.as_os_str().to_os_string();
+    value.push(".ready");
+    PathBuf::from(value)
 }
 
 /// 启动冒烟时由前端在初始化完成后调用：只有真正收到前端信号才以 0 退出，
 /// 给 `smoke-windows*.mjs` 提供“WebView 与前端脚本确实启动成功”的证据。
 #[tauri::command]
 pub(crate) fn smoke_ready(app: AppHandle) {
-    if app.try_state::<SmokeMode>().is_some_and(|state| state.0) {
+    let Some(mode) = app.try_state::<SmokeMode>() else {
+        return;
+    };
+    if let Some(marker) = mode.forward_marker.as_ref() {
+        let _ = fs::write(smoke_ready_marker(marker), b"ready");
+        return;
+    }
+    if mode.active {
+        app.exit(0);
+    }
+}
+
+/// 单实例验收：前端确实打开转发路径后才写标记并退出首个实例。
+#[tauri::command]
+pub(crate) fn smoke_file_opened(app: AppHandle, path: String) {
+    let Some(mode) = app.try_state::<SmokeMode>() else {
+        return;
+    };
+    let Some(marker) = mode.forward_marker.as_ref() else {
+        return;
+    };
+    if fs::write(marker, path.as_bytes()).is_ok() {
         app.exit(0);
     }
 }

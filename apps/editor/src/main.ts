@@ -27,6 +27,7 @@ import {
   desktopScanWorkspaceTree,
   desktopSearchWorkspace,
   desktopSignalReady,
+  desktopSmokeFileOpened,
   desktopStoreApiKey,
   inDesktop,
 } from './app/bridge.js';
@@ -2118,7 +2119,11 @@ if (inDesktop()) {
   });
   // 单实例插件把第二次启动的路径发过来；首次启动则从命令行参数读取
   desktopListen('open-file', (payload) => {
-    if (typeof payload === 'string' && payload !== '') void openPath(payload);
+    if (typeof payload !== 'string' || payload === '') return;
+    void openPath(payload).then(() => {
+      const opened = activeTab()?.path ?? null;
+      if (opened !== null && sameFsPath(opened, payload)) desktopSmokeFileOpened(payload);
+    });
   });
   // 托盘菜单「退出」：Rust 已先显示窗口，这里走既有退出确认与 quit_app
   desktopListen('tray-quit', () => void requestQuit());

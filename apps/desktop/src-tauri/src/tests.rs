@@ -360,6 +360,27 @@ fn command_line_markdown_path_is_detected() {
     let _ = fs::remove_dir_all(&dir);
 }
 
+#[test]
+fn smoke_mode_parses_normal_and_forwarding_requests() {
+    let normal = smoke_mode_from_args(vec![OsString::from("--smoke-test")]);
+    assert!(normal.active);
+    assert!(normal.forward_marker.is_none());
+
+    let forwarding = smoke_mode_from_args(vec![
+        OsString::from("--smoke-forward"),
+        OsString::from("C:\\temp\\forwarded.txt"),
+    ]);
+    assert!(forwarding.active);
+    assert_eq!(
+        forwarding.forward_marker,
+        Some(PathBuf::from("C:\\temp\\forwarded.txt"))
+    );
+
+    let regular = smoke_mode_from_args(vec![OsString::from("note.md")]);
+    assert!(!regular.active);
+    assert!(regular.forward_marker.is_none());
+}
+
 /// 为单个用例建一棵独立的临时目录树
 fn temp_tree(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("mdleaf-grant-{name}-{}", std::process::id()));

@@ -21,6 +21,7 @@ import {
   desktopScanWorkspaceTree,
   desktopSearchWorkspace,
   desktopSetAlwaysOnTop,
+  desktopSmokeFileOpened,
   desktopUpdateMode,
   desktopWriteBinary,
   directoryOf,
@@ -579,6 +580,16 @@ describe('bridge 桌面调用', () => {
 
     setTauri(undefined);
     await expect(desktopHideWindow()).resolves.toBeUndefined();
+  });
+
+  it('单实例验收仅在桌面端通知已打开路径', () => {
+    const invoke = invokeOf(async () => undefined);
+    setTauri({ core: { invoke } });
+    desktopSmokeFileOpened('/docs/a.md');
+    expect(invoke).toHaveBeenCalledWith('smoke_file_opened', { path: '/docs/a.md' });
+
+    setTauri(undefined);
+    expect(() => desktopSmokeFileOpened('/docs/a.md')).not.toThrow();
   });
 });
 

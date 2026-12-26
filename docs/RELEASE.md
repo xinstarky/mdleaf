@@ -110,7 +110,7 @@ node tooling/publish-updates.mjs --tag vX.Y.Z
 - [ ] `pnpm test:e2e` 通过
 - [ ] `MDLEAF_BENCH_GATE=1 pnpm bench` 通过（包含病态链接输入）
 - [ ] `cargo fmt --check`、`cargo clippy -D warnings`、`cargo test` 通过
-- [ ] `pnpm smoke:windows` 与 `pnpm smoke:windows-installer` 通过（CI 的 `windows-release-smoke` 任务会构建 NSIS 安装包，并执行启动、静默安装、安装版启动和卸载检查）
+- [ ] `pnpm smoke:windows`、`pnpm smoke:windows-installer`、`pnpm smoke:windows-association` 与 `pnpm smoke:windows-upgrade` 通过（CI 的 `windows-release-smoke` 任务会构建 NSIS 安装包，并执行启动、静默安装/卸载、文件关联单实例转发和上一稳定版覆盖升级检查）
 - [ ] 在干净的 Windows 10/11 虚拟机上完成安装、打开、保存和卸载
 - [ ] 验证 `.md` 文件关联与单实例行为（安装包）
 - [ ] 确认 `SHA256SUMS.txt` 与发布的安装包、便携版一致

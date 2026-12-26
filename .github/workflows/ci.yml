@@ -83,3 +83,7 @@ jobs:
       - run: pnpm --filter @mdleaf/desktop exec tauri bundle --bundles nsis --no-binary-patching
       - run: pnpm smoke:windows
       - run: pnpm smoke:windows-installer
+      - run: pnpm smoke:windows-association
+      - run: pnpm smoke:windows-upgrade
+        env:
+          GH_TOKEN: ${{ github.token }}

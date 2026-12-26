@@ -1,6 +1,6 @@
 [package]
 name = "mdleaf-desktop"
-version = "1.0.47"
+version = "1.0.48"
 description = "Mdleaf 桌面编辑器"
 edition = "2021"
 rust-version = "1.94"
